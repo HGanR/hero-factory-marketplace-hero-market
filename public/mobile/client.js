@@ -1,8 +1,70 @@
 const $ = id => document.getElementById(id);
 let generation = 0;
 let busy = false;
+
+let appearanceBusy = false;
+function paintAppearance(kind, data) {
+  const el = $(kind === 'banner' ? 'profileBanner' : 'profileAvatar');
+  const valid = typeof data === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(data);
+  el.style.backgroundImage = valid ? 'url("' + data + '")' : '';
+  el.style.backgroundSize = 'cover';
+  el.style.backgroundPosition = 'center';
+  el.textContent = valid ? '' : kind === 'banner' ? 'PROFILE BANNER' : 'AVATAR';
+}
+async function appearanceRequest(body) {
+  const response = await fetch('/api/mobile/profile', {method: body ? 'POST' : 'GET', credentials:'same-origin', cache:'no-store', signal:AbortSignal.timeout(20000), headers:body ? {'Content-Type':'application/json'} : {}, body:body ? JSON.stringify(body) : undefined});
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'Profile storage unavailable.');
+  return data;
+}
+async function loadAppearance(current) {
+  try {
+    const data = await appearanceRequest();
+    if (current !== generation) return;
+    paintAppearance('banner',data.banner); paintAppearance('avatar',data.avatar);
+  } catch (error) { if (current === generation) $('appearanceStatus').textContent = error.message; }
+}
+async function compressAppearance(file, kind) {
+  if (!file || !file.type.startsWith('image/') || file.size > 20000000) throw new Error('Choose an image under 20 MB.');
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image(); img.src = url; await img.decode();
+    const w = kind === 'banner' ? 1200 : 512, h = kind === 'banner' ? 400 : 512;
+    const canvas = document.createElement('canvas'); canvas.width=w; canvas.height=h;
+    const ctx=canvas.getContext('2d'); if (!ctx) throw new Error('Image processing unavailable.');
+    ctx.fillStyle='#1c150b'; ctx.fillRect(0,0,w,h);
+    const scale=Math.max(w/img.naturalWidth,h/img.naturalHeight);
+    ctx.drawImage(img,(w-img.naturalWidth*scale)/2,(h-img.naturalHeight*scale)/2,img.naturalWidth*scale,img.naturalHeight*scale);
+    for (const quality of [0.85,0.7,0.5,0.3]) {
+      const data=canvas.toDataURL('image/jpeg',quality);
+      if (data.length <= 1000000) return data;
+    }
+    throw new Error('Image could not be compressed.');
+  } finally { URL.revokeObjectURL(url); }
+}
+async function saveAppearance(kind,file) {
+  if (appearanceBusy || $('account').hidden) return;
+  const current=generation; appearanceBusy=true;
+  $('appearanceStatus').textContent='Saving image…';
+  try {
+    const data=file ? await compressAppearance(file,kind) : null;
+    if (current !== generation || $('account').hidden) return;
+    await appearanceRequest({kind,data});
+    if (current !== generation) return;
+    paintAppearance(kind,data); $('appearanceStatus').textContent=file ? 'Image saved.' : 'Image removed.';
+  } catch(error) { if (current === generation) $('appearanceStatus').textContent=error.message; }
+  finally { appearanceBusy=false; }
+}
+for (const kind of ['banner','avatar']) {
+  const cap=kind[0].toUpperCase()+kind.slice(1);
+  $('change'+cap).addEventListener('click',()=>{if(!appearanceBusy) $(kind+'File').click();});
+  $('remove'+cap).addEventListener('click',()=>saveAppearance(kind,null));
+  $(kind+'File').addEventListener('change',event=>{const file=event.target.files[0];event.target.value='';if(file) saveAppearance(kind,file);});
+}
+
 function clearAccount() {
   $('account').hidden = true;
+  paintAppearance('banner',null); paintAppearance('avatar',null); $('appearanceStatus').textContent=''; $('bannerFile').value=''; $('avatarFile').value='';
   for (const id of ['username', 'email', 'memberId', 'wallet', 'welcome']) $(id).textContent = '';
 }
 function status(message) { $('status').textContent = message; }
@@ -30,6 +92,7 @@ async function refreshSession() {
     $('memberId').textContent = user.role === 'administrator' ? 'Account type: Administrator' : 'Account ID: ' + user.id;
     $('wallet').textContent = user.role === 'administrator' ? 'Administrator account (member wallet separate).' : user.walletAddress ? 'Saved wallet: ' + user.walletAddress : 'No wallet address saved.';
     $('account').hidden = false; status('Website session confirmed.');
+    await loadAppearance(current);
   } catch (error) {
     if (current !== generation) return;
     clearAccount(); $('signin').hidden = false;
