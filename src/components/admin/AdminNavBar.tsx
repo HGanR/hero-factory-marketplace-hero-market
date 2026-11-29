@@ -13,6 +13,7 @@ const NAV_ITEMS = [
   { href: "/modeling", label: "Modeling", external: true },
   { href: "/admin/besu-bundle", label: "Besu" },
   { href: "/admin/xrpl", label: "XRPL" },
+  { href: "/admin/nft-studio", label: "NFT Studio" },
   { href: "/admin/npc", label: "NPCs" },
   { href: "/admin/appointments", label: "Appointments", icon: Calendar },
   { href: "/admin/executive-agent", label: "Executive Agent" },
