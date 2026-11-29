@@ -1,0 +1,11 @@
+CREATE TABLE IF NOT EXISTS nft_studio_projects (
+ id CHAR(36) NOT NULL,
+ owner_key VARBINARY(400) NOT NULL,
+ title VARCHAR(160) NOT NULL,
+ kind ENUM('draft','template') NOT NULL DEFAULT 'draft',
+ project_json MEDIUMTEXT NOT NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ PRIMARY KEY (id),
+ KEY idx_nft_studio_owner (owner_key, updated_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
