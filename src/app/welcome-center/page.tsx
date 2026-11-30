@@ -16,7 +16,9 @@ export default function WelcomeCenterPage() {
   return <main className="fixed inset-0 z-40 bg-slate-950 text-white">
     <iframe ref={frame} title="TROO-TOWN Welcome Center" src="/welcome-center/scene.html" sandbox="allow-scripts" className="h-full w-full border-0" />
     <nav className="absolute left-3 top-10 flex flex-wrap gap-2">
-      <Link href="/" className="rounded-full bg-slate-950/90 px-4 py-2 text-sm text-amber-200">Website / Register / Login</Link>
+      <Link href="/?auth=register#hero-auth" className="rounded-full bg-amber-300 px-4 py-2 text-sm font-semibold text-slate-950">Register</Link>
+      <Link href="/?auth=login#hero-auth" className="rounded-full bg-slate-950/90 px-4 py-2 text-sm text-amber-200">Login</Link>
+      <Link href="/" className="rounded-full bg-slate-950/90 px-4 py-2 text-sm text-white">Explore Website</Link>
       <button className="rounded-full bg-slate-950/90 px-4 py-2 text-sm text-amber-200" onClick={() => setOpenRequest(n => n + 1)}>Chat with Reality</button>
     </nav>
     <RealityChatBot openRequest={openRequest} />
