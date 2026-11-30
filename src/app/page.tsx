@@ -62,7 +62,14 @@ function HomePageContent() {
   const searchParams = useSearchParams();
   const returnToSafe = sanitizeReturnTo(searchParams.get("returnTo"));
   const [showStartArrow, setShowStartArrow] = useState(true);
-  const [isRegistering, setIsRegistering] = useState(true);
+  const requestedAuth = searchParams.get("auth");
+  const [isRegistering, setIsRegistering] = useState(requestedAuth !== "login");
+  useEffect(() => {
+    if (requestedAuth !== "register" && requestedAuth !== "login") return;
+    setIsRegistering(requestedAuth === "register");
+    const frame = requestAnimationFrame(() => document.getElementById("hero-auth")?.scrollIntoView({ block: "start" }));
+    return () => cancelAnimationFrame(frame);
+  }, [requestedAuth]);
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
   const [phone, setPhone] = useState("");
