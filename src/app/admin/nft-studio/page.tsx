@@ -1,6 +1,8 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
+const RoyalGold=dynamic(()=>import("@/components/admin/RoyalGold"),{ssr:false});
 type Project={id:string;title:string;kind:"draft"|"template"};
 const workspaces=["Design","Animate","Generate","Gallery","Contracts","Rights","Export"] as const;
 type Workspace=typeof workspaces[number];
@@ -16,6 +18,9 @@ export default function NftStudio(){
  const [status,setStatus]=useState("");
  const [busy,setBusy]=useState(false);
  const frame=useRef<HTMLIFrameElement>(null);
+ const [artwork,setArtwork]=useState("");
+ const artworkNonce=useRef("");
+ function previewContainer(){const nonce=crypto.randomUUID();artworkNonce.current=nonce;setArtwork("");setStatus("Preparing 3D artwork…");frame.current?.contentWindow?.postMessage({type:"nft-artwork-request",nonce},"*");setTimeout(()=>{if(artworkNonce.current===nonce){artworkNonce.current="";setStatus("Artwork preview timed out. Try again from Design.")}},5000)}
  const pending=useRef<{nonce:string;resolve:(p:unknown)=>void}|null>(null);
  async function api(url:string,body?:unknown){
  const r=await fetch(url,{credentials:"same-origin",cache:"no-store",...(body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});
@@ -24,8 +29,8 @@ export default function NftStudio(){
  async function refresh(){const d=await api(endpoint);setProjects(d.projects);}
  useEffect(()=>{let active=true;
  fetch("/api/admin/check",{cache:"no-store",credentials:"same-origin"}).then(async r=>{const d=await r.json();if(active)setState(r.ok&&d.isAdmin===true?"ready":"denied")}).catch(()=>{if(active)setState("denied")});
- const logout=()=>{active=false;setState("denied");setWorkspace("Design");setProjects([]);setSelected("");setTitle("");pending.current=null};
- const message=(e:MessageEvent)=>{if(e.source!==frame.current?.contentWindow||e.origin!=="null")return;const p=pending.current;if(p&&e.data?.type==="nft-project-snapshot"&&e.data.nonce===p.nonce){pending.current=null;p.resolve(e.data.project)}if(e.data?.type==="nft-project-result")setStatus(e.data.ok?"Project opened":"Editor rejected project")};
+ const logout=()=>{active=false;setState("denied");setWorkspace("Design");setProjects([]);setSelected("");setTitle("");setArtwork("");artworkNonce.current="";pending.current=null};
+ const message=(e:MessageEvent)=>{if(e.source!==frame.current?.contentWindow||e.origin!=="null")return;if(e.data?.type==="nft-artwork-snapshot"&&artworkNonce.current&&e.data.nonce===artworkNonce.current){artworkNonce.current="";const a=e.data.artwork;if(typeof a==="string"&&a.startsWith("data:image/png;base64,")&&a.length<16000000){setArtwork(a);setWorkspace("Animate");setStatus("Royal Gold snapshot ready")}else setStatus("Artwork snapshot unavailable");return}const p=pending.current;if(p&&e.data?.type==="nft-project-snapshot"&&e.data.nonce===p.nonce){pending.current=null;p.resolve(e.data.project)}if(e.data?.type==="nft-project-result")setStatus(e.data.ok?"Project opened":"Editor rejected project")};
  window.addEventListener("admin-logout",logout);window.addEventListener("message",message);
  return()=>{active=false;window.removeEventListener("admin-logout",logout);window.removeEventListener("message",message)};
  },[]);
@@ -45,8 +50,9 @@ export default function NftStudio(){
  <input aria-label="Project title" className="min-w-0 max-w-full rounded bg-slate-900 px-2 py-1 text-sm" value={title} maxLength={160} onChange={e=>setTitle(e.target.value)} placeholder="Project title"/>
  <select aria-label="Project type" className="min-w-0 max-w-full rounded bg-slate-900 px-2 py-1 text-sm" value={kind} onChange={e=>setKind(e.target.value==="template"?"template":"draft")}><option value="draft">Draft</option><option value="template">Template</option></select>
  {["create","open","update","rename","duplicate","delete"].map(a=><button key={a} className="rounded border border-cyan-800 px-2 py-1 text-sm disabled:opacity-40" disabled={busy||(a!=="create"&&!selected)||(["create","update","rename"].includes(a)&&!title.trim())} onClick={()=>void run(a)}>{a==="create"?"Save new":a[0].toUpperCase()+a.slice(1)}</button>)}</div><p role="status" className="text-xs text-slate-300 empty:hidden">{status}</p></section>
+ <div className="flex gap-2"><button type="button" className="rounded border border-amber-400 px-3 py-1 text-amber-200" onClick={previewContainer}>Preview Royal Gold in 3D</button></div>
  <iframe ref={frame} title="Holo Mint Forge" src="/api/admin/nft-studio/editor" sandbox="allow-scripts allow-downloads" referrerPolicy="no-referrer" className="min-h-0 w-full flex-1 rounded-lg border border-cyan-900" style={{display:workspace==="Design"?"block":"none"}}/>
- {workspace!=="Design"&&<section className="forge-workspace min-h-0 flex-1 overflow-auto rounded-xl border border-cyan-800 p-5"><h2 className="text-xl font-semibold text-cyan-200">{workspace}</h2><p className="my-3 text-sm text-slate-300">{descriptions[workspace]}</p><p className="text-sm">Project: {title||"Untitled project"} · {kind}</p><p className="my-2 text-xs text-cyan-200">Design session remains open. Save changes using Project Library.</p>{workspace==="Gallery"&&<div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{projects.length===0?<p>No saved projects.</p>:projects.map(p=><button key={p.id} type="button" className="rounded-lg border border-cyan-700 bg-slate-900 p-4 text-left" onClick={()=>{setSelected(p.id);setTitle(p.title);setKind(p.kind);setStatus("Project selected. Choose Open to replace the current design.")}}><strong>{p.title}</strong><p className="text-xs">{p.kind}</p></button>)}</div>}<button type="button" className="mt-5 rounded-lg border border-cyan-500 px-4 py-2" onClick={()=>setWorkspace("Design")}>Return to Design</button></section>}</>}<style jsx global>{`
+ {workspace==="Animate"&&artwork?<RoyalGold artwork={artwork}/>:workspace!=="Design"&&<section className="forge-workspace min-h-0 flex-1 overflow-auto rounded-xl border border-cyan-800 p-5"><h2 className="text-xl font-semibold text-cyan-200">{workspace}</h2><p className="my-3 text-sm text-slate-300">{descriptions[workspace]}</p><p className="text-sm">Project: {title||"Untitled project"} · {kind}</p><p className="my-2 text-xs text-cyan-200">Design session remains open. Save changes using Project Library.</p>{workspace==="Gallery"&&<div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{projects.length===0?<p>No saved projects.</p>:projects.map(p=><button key={p.id} type="button" className="rounded-lg border border-cyan-700 bg-slate-900 p-4 text-left" onClick={()=>{setSelected(p.id);setTitle(p.title);setKind(p.kind);setStatus("Project selected. Choose Open to replace the current design.")}}><strong>{p.title}</strong><p className="text-xs">{p.kind}</p></button>)}</div>}<button type="button" className="mt-5 rounded-lg border border-cyan-500 px-4 py-2" onClick={()=>setWorkspace("Design")}>Return to Design</button></section>}</>}<style jsx global>{`
 .forge-workspace{background:radial-gradient(ellipse at 50% 100%,#10354a,transparent 70%),#061321}.forge-brand nav button:hover{box-shadow:0 0 10px #00dfff88}
 .forge2060{background:#020a17;color:#eafaff}
 .forge-brand{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:8px 18px;flex-shrink:0;border-bottom:2px solid #66eaff;background:radial-gradient(ellipse at 96% 140%,#64baff88,transparent 22%),linear-gradient(115deg,#17143c,#03101e 28%,#071a2c 75%,#16264c);box-shadow:0 3px 12px #00dfff55,0 5px 14px #a34dff33}
