@@ -1,0 +1,24 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import Link from "next/link";
+const RealityChatBot = dynamic(() => import("@/components/landing/RealityChatBot"), { ssr: false });
+export default function WelcomeCenterPage() {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [openRequest, setOpenRequest] = useState(0);
+  useEffect(() => {
+    const receive = (event: MessageEvent) => {
+      if (event.source === frame.current?.contentWindow && event.origin === "null" && event.data?.type === "welcome-center:chat") setOpenRequest(n => n + 1);
+    };
+    window.addEventListener("message", receive);
+    return () => window.removeEventListener("message", receive);
+  }, []);
+  return <main className="fixed inset-0 z-40 bg-slate-950 text-white">
+    <iframe ref={frame} title="TROO-TOWN Welcome Center" src="/welcome-center/scene.html" sandbox="allow-scripts" className="h-full w-full border-0" />
+    <nav className="absolute left-3 top-10 flex flex-wrap gap-2">
+      <Link href="/" className="rounded-full bg-slate-950/90 px-4 py-2 text-sm text-amber-200">Website / Register / Login</Link>
+      <button className="rounded-full bg-slate-950/90 px-4 py-2 text-sm text-amber-200" onClick={() => setOpenRequest(n => n + 1)}>Chat with Reality</button>
+    </nav>
+    <RealityChatBot openRequest={openRequest} />
+  </main>;
+}
