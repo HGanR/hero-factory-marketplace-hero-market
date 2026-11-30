@@ -3,6 +3,8 @@ let generation = 0;
 let busy = false;
 
 let appearanceBusy = false;
+let pickerOpen = false;
+let appearanceLoad = 0;
 function paintAppearance(kind, data) {
   const el = $(kind === 'banner' ? 'profileBanner' : 'profileAvatar');
   const valid = typeof data === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(data);
@@ -18,9 +20,10 @@ async function appearanceRequest(body) {
   return data;
 }
 async function loadAppearance(current) {
+  const load = ++appearanceLoad;
   try {
     const data = await appearanceRequest();
-    if (current !== generation) return;
+    if (current !== generation || load !== appearanceLoad || appearanceBusy) return;
     paintAppearance('banner',data.banner); paintAppearance('avatar',data.avatar);
   } catch (error) { if (current === generation) $('appearanceStatus').textContent = error.message; }
 }
@@ -44,7 +47,7 @@ async function compressAppearance(file, kind) {
 }
 async function saveAppearance(kind,file) {
   if (appearanceBusy || $('account').hidden) return;
-  const current=generation; appearanceBusy=true;
+  const current=generation; appearanceBusy=true; ++appearanceLoad;
   $('appearanceStatus').textContent='Saving image…';
   try {
     const data=file ? await compressAppearance(file,kind) : null;
@@ -57,9 +60,10 @@ async function saveAppearance(kind,file) {
 }
 for (const kind of ['banner','avatar']) {
   const cap=kind[0].toUpperCase()+kind.slice(1);
-  $('change'+cap).addEventListener('click',()=>{if(!appearanceBusy) $(kind+'File').click();});
+  $('change'+cap).addEventListener('click',()=>{if(!appearanceBusy && !busy) { pickerOpen=true; $(kind+'File').click(); }});
   $('remove'+cap).addEventListener('click',()=>saveAppearance(kind,null));
-  $(kind+'File').addEventListener('change',event=>{const file=event.target.files[0];event.target.value='';if(file) saveAppearance(kind,file);});
+  $(kind+'File').addEventListener('cancel',()=>{pickerOpen=false; if(!busy) refreshSession();});
+  $(kind+'File').addEventListener('change',event=>{pickerOpen=false; const file=event.target.files[0];event.target.value='';if(file) saveAppearance(kind,file);});
 }
 
 function clearAccount() {
@@ -109,15 +113,16 @@ $('loginForm').addEventListener('submit', async event => {
   finally { busy = false; $('loginButton').disabled = false; }
 });
 $('logout').addEventListener('click', async () => {
-  if (busy) return; busy = true; ++generation; clearAccount();
+  if (busy || appearanceBusy) return; pickerOpen=false; busy = true; ++generation; clearAccount();
   try { await request('DELETE'); $('signin').hidden = false; status('Signed out of the website member session in this browser.'); }
   catch { $('signin').hidden = true; status('Sign-out could not be confirmed. Reconnect and retry.'); }
   finally { busy = false; }
 });
-$('retry').addEventListener('click', () => { if (!busy) refreshSession(); });
+$('retry').addEventListener('click', () => { if (!busy && !appearanceBusy) {pickerOpen=false; refreshSession();} });
 window.addEventListener('pagehide', () => { ++generation; clearAccount(); $('password').value = ''; });
 window.addEventListener('pageshow', () => { if (!busy) refreshSession(); });
 document.addEventListener('visibilitychange', () => {
+  if (pickerOpen || appearanceBusy) return;
   if (document.hidden) { ++generation; clearAccount(); }
   else if (!busy) refreshSession();
 });
