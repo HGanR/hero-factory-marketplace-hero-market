@@ -6,6 +6,6 @@ export default {
   outputFileTracingRoot: fileURLToPath(new URL(".", import.meta.url)),
   experimental: { cpus: 2 },
   async redirects() {
-    return ['/app/dashboard', '/troo-town', '/wallet-dashboard'].map(source => ({ source, destination: `https://troothhurtz.app${source}`, permanent: false }));
+    return [{ source: '/mobile.welcome', destination: 'https://troothhurtz.app/welcome-center', permanent: false }, ...['/app/dashboard', '/troo-town', '/wallet-dashboard'].map(source => ({ source, destination: `https://troothhurtz.app${source}`, permanent: false }))];
   }
 };
