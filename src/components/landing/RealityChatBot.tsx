@@ -224,8 +224,9 @@ type BookingStep = "idle" | "collecting_name" | "collecting_email" | "collecting
 // Onboarding flow states
 type OnboardingStep = "asked_if_know" | "asked_other_questions" | "complete";
 
-export default function RealityChatBot() {
+export default function RealityChatBot({ openRequest = 0 }: { openRequest?: number } = {}) {
   const [isOpen, setIsOpen] = useState(false);
+  useEffect(() => { if (openRequest > 0) setIsOpen(true); }, [openRequest]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [isPending, setIsPending] = useState(false);
