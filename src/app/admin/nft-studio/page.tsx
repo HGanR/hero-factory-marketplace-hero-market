@@ -21,6 +21,7 @@ export default function NftStudio(){
  const [artwork,setArtwork]=useState("");
  const artworkNonce=useRef("");
  function previewContainer(){const nonce=crypto.randomUUID();artworkNonce.current=nonce;setArtwork("");setStatus("Preparing 3D artwork…");frame.current?.contentWindow?.postMessage({type:"nft-artwork-request",nonce},"*");setTimeout(()=>{if(artworkNonce.current===nonce){artworkNonce.current="";setStatus("Artwork preview timed out. Try again from Design.")}},5000)}
+ useEffect(()=>{if(workspace!=="Animate"||!artwork)return;const timer=window.setInterval(()=>{if(artworkNonce.current)return;const nonce=crypto.randomUUID();artworkNonce.current=nonce;frame.current?.contentWindow?.postMessage({type:"nft-artwork-request",nonce},"*");},150);return()=>{window.clearInterval(timer);artworkNonce.current=""}},[workspace,Boolean(artwork)]);
  const pending=useRef<{nonce:string;resolve:(p:unknown)=>void}|null>(null);
  async function api(url:string,body?:unknown){
  const r=await fetch(url,{credentials:"same-origin",cache:"no-store",...(body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});
