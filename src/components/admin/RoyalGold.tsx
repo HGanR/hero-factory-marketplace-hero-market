@@ -8,6 +8,11 @@ export default function RoyalGold({artwork}:{artwork:string}){
  const textureRef=useRef<THREE.Texture|null>(null);
  useEffect(()=>{let active=true;const img=new Image();img.onload=()=>{if(active&&textureRef.current){textureRef.current.image=img;textureRef.current.needsUpdate=true}};img.src=artwork;return()=>{active=false}},[artwork]);
  const [error,setError]=useState("");
+ const [media,setMedia]=useState<File|null>(null);
+ const [playing,setPlaying]=useState(true);
+ const [speed,setSpeed]=useState(1);
+ const playback=useRef({playing:true,speed:1});
+ useEffect(()=>{playback.current={playing,speed}},[playing,speed]);
  const [motion,setMotion]=useState(true);
  const [template,setTemplate]=useState<"royal"|"electric">("royal");
  const moving=useRef(true);
@@ -36,7 +41,21 @@ export default function RoyalGold({artwork}:{artwork:string}){
  mesh(new THREE.BoxGeometry(2.7,3.55,.12),black,0,0,-.12);
  if(electric){const rail=outline(2.77,3.64);rail.holes.push(new THREE.Path(outline(2.70,3.57).getPoints().reverse()));mesh(new THREE.ExtrudeGeometry(rail,{depth:.018,bevelEnabled:false}),cyan,0,0,.19);for(const x of [-1.35,1.35])for(const y of [-1.2,-.6,0,.6,1.2])mesh(new THREE.BoxGeometry(.055,.26,.04),violet,x,y,.22);const halo=mesh(new THREE.TorusGeometry(1.78,.035,12,96),violet,0,-1.83,0,scene);halo.rotation.x=Math.PI/2;}
  const texture=new THREE.Texture();textureRef.current=texture;const initial=new Image();initial.onload=()=>{if(textureRef.current===texture&&!texture.image){texture.image=initial;texture.needsUpdate=true}};initial.src=artwork;texture.colorSpace=THREE.SRGBColorSpace;
- mesh(new THREE.PlaneGeometry(2.42,3.23312),new THREE.MeshBasicMaterial({map:texture}),0,0,.15);
+ const face=new THREE.MeshBasicMaterial({map:texture});
+ mesh(new THREE.PlaneGeometry(2.42,3.23312),face,0,0,.15);
+ let video:HTMLVideoElement|undefined;let videoTexture:THREE.VideoTexture|undefined;let url:string|undefined;
+ let disposed=false;let decoder:any;let gifFrame:any;let gifBusy=false;let gifIndex=0;let gifDue=0;let gifCount=0;
+ const canvas=document.createElement("canvas");const ctx=canvas.getContext("2d");let gifTexture:THREE.CanvasTexture|undefined;
+ if(media?.type.startsWith("video/")){
+ url=URL.createObjectURL(media);video=document.createElement("video");video.muted=true;video.loop=true;video.playsInline=true;video.src=url;
+ videoTexture=new THREE.VideoTexture(video);videoTexture.colorSpace=THREE.SRGBColorSpace;face.map=videoTexture;face.needsUpdate=true;
+ video.addEventListener("error",()=>{if(!disposed)setError("Video codec could not be played.")});
+ void video.play().catch(()=>{if(!disposed)setError("Press Play to start video.")});
+ }else if(media?.type==="image/gif"){
+ const Decoder=(globalThis as any).ImageDecoder;
+ if(!Decoder||!ctx)setError("Animated GIF decoding is unavailable in this browser. Try MP4 or WebM.");
+ else void media.arrayBuffer().then(async data=>{if(disposed)return;decoder=new Decoder({data,type:"image/gif"});await decoder.tracks.ready;if(disposed)return;gifCount=decoder.tracks.selectedTrack?.frameCount||1;}).catch(()=>{if(!disposed)setError("GIF decoding failed.")});
+ }
  for(const x of [-1.32,1.32])for(const y of [-1.73,1.73]){const gem=mesh(new THREE.OctahedronGeometry(.14),ruby,x,y,.24);gem.scale.z=.65;}
  for(const y of [-1.74,1.74])for(const x of [-.85,-.42,0,.42,.85])mesh(new THREE.OctahedronGeometry(.065),diamond,x,y,.23);
  mesh(new THREE.CylinderGeometry(1.8,1.95,.27,96),black,0,-2.02,0,scene);
@@ -47,8 +66,11 @@ export default function RoyalGold({artwork}:{artwork:string}){
  const rim=new THREE.DirectionalLight(0x66dfff,3);rim.position.set(-4,2,-3);scene.add(rim);
  const resize=()=>{const w=Math.max(1,el.clientWidth),h=Math.max(1,el.clientHeight);renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()};const observer=new ResizeObserver(resize);observer.observe(el);resize();
  let id=0;const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
- let angle=0;const tick=(t:number)=>{if(moving.current&&!reduced){angle=Math.sin(t*.00065)*.55;card.position.y=.45+Math.sin(t*.0012)*.08;}card.rotation.y=angle;renderer.render(scene,camera);id=requestAnimationFrame(tick)};id=requestAnimationFrame(tick);
- return()=>{cancelAnimationFrame(id);observer.disconnect();scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const mats=Array.isArray(o.material)?o.material:[o.material];mats.forEach(m=>m.dispose())}});textureRef.current=null;texture.dispose();env.dispose();renderer.dispose();renderer.domElement.remove()};
- },[template]);
- return <section className="flex min-h-0 flex-1 flex-col gap-2"><div className="flex items-center gap-3"><strong className="text-cyan-200">Container template</strong><select aria-label="Container template" className="rounded border border-cyan-500 bg-slate-900 p-1" value={template} onChange={e=>setTemplate(e.target.value==="electric"?"electric":"royal")}><option value="royal">Royal Gold</option><option value="electric">Electric Sovereign</option></select><label><input type="checkbox" checked={motion} onChange={e=>setMotion(e.target.checked)}/> Floating rotation</label></div>{error&&<p role="alert">{error}</p>}<div ref={host} className="min-h-[360px] flex-1 overflow-hidden rounded-xl"/><p className="text-xs text-slate-300">Live artwork texture preview. Interactive links and saved container settings are not enabled in this prototype.</p></section>
+ let angle=0;const tick=(t:number)=>{if(moving.current&&!reduced){angle=Math.sin(t*.00065)*.55;card.position.y=.45+Math.sin(t*.0012)*.08;}card.rotation.y=angle;
+ if(video){video.playbackRate=playback.current.speed;if(playback.current.playing&&video.paused)void video.play().catch(()=>{});else if(!playback.current.playing&&!video.paused)video.pause();}
+ if(decoder&&gifCount&&!gifBusy&&playback.current.playing&&t>=gifDue){gifBusy=true;void decoder.decode({frameIndex:gifIndex}).then((result:any)=>{const image=result.image;if(disposed){image.close();return;}gifFrame=image;canvas.width=image.displayWidth;canvas.height=image.displayHeight;ctx?.drawImage(image,0,0);if(!gifTexture){gifTexture=new THREE.CanvasTexture(canvas);gifTexture.colorSpace=THREE.SRGBColorSpace;face.map=gifTexture;face.needsUpdate=true;}gifTexture.needsUpdate=true;gifDue=t+Math.max(20,(image.duration||100000)/1000)/playback.current.speed;gifIndex=(gifIndex+1)%gifCount;image.close();gifFrame=null;}).catch(()=>{gifCount=0;if(!disposed)setError("GIF frame decoding failed.")}).finally(()=>{gifBusy=false});}
+ renderer.render(scene,camera);id=requestAnimationFrame(tick)};id=requestAnimationFrame(tick);
+ return()=>{disposed=true;video?.pause();if(video){video.removeAttribute("src");video.load()}if(url)URL.revokeObjectURL(url);videoTexture?.dispose();gifTexture?.dispose();gifFrame?.close();decoder?.close();cancelAnimationFrame(id);observer.disconnect();scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const mats=Array.isArray(o.material)?o.material:[o.material];mats.forEach(m=>m.dispose())}});textureRef.current=null;texture.dispose();env.dispose();renderer.dispose();renderer.domElement.remove()};
+ },[template,media]);
+ return <section className="flex min-h-0 flex-1 flex-col gap-2"><div className="flex items-center gap-3"><strong className="text-cyan-200">Container template</strong><select aria-label="Container template" className="rounded border border-cyan-500 bg-slate-900 p-1" value={template} onChange={e=>setTemplate(e.target.value==="electric"?"electric":"royal")}><option value="royal">Royal Gold</option><option value="electric">Electric Sovereign</option></select><label><input type="checkbox" checked={motion} onChange={e=>setMotion(e.target.checked)}/> Floating rotation</label></div><div className="flex flex-wrap items-center gap-3 rounded border border-cyan-700 p-2"><label>Animated artwork <input type="file" accept="image/gif,video/mp4,video/webm" onChange={e=>{const f=e.target.files?.[0];if(!f)return;if(!["image/gif","video/mp4","video/webm"].includes(f.type)||f.size>50*1024*1024){setError("Choose GIF, MP4 or WebM up to 50 MB.");return}setError("");setMedia(f);setPlaying(true)}}/></label><button type="button" onClick={()=>setPlaying(v=>!v)}>{playing?"Pause":"Play"}</button><label>Speed <select value={speed} onChange={e=>setSpeed(Number(e.target.value))}>{[.5,1,1.5,2].map(v=><option key={v} value={v}>{v}×</option>)}</select></label><button type="button" onClick={()=>{setMedia(null);setError("")}}>Restore canvas artwork</button></div>{error&&<p role="alert">{error}</p>}<div ref={host} className="min-h-[360px] flex-1 overflow-hidden rounded-xl"/><p className="text-xs text-slate-300">Animated media preview only. Imported media is local to this session; project persistence, canvas layering and animated export are not enabled.</p></section>
 }
