@@ -549,7 +549,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
           case "collecting_email":
             const email = text.trim();
             if (!email.includes("@")) {
-              reply = "That doesn't look like a valid email address. Please provide a valid email so we can send you the confirmation.";
+              reply = "That doesn't look like a valid email address. Please provide a valid email address so our specialist can contact you if needed.";
             } else {
               setAppointmentData(prev => ({ ...prev, email }));
               setBookingStep("collecting_date");
