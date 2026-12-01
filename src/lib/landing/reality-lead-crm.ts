@@ -4,6 +4,7 @@
  */
 
 import crypto from "node:crypto";
+import { buildWelcomeDossier, type WelcomeDossierInput } from "./reality-welcome-dossier";
 import { and, eq, sql } from "drizzle-orm";
 import type { MySql2Database } from "drizzle-orm/mysql2";
 import { crm_contacts, crm_conversations, crm_messages } from "@/lib/db/schema";
@@ -137,6 +138,7 @@ export async function upsertRealityLandingLead(
   db: MySql2Database<Record<string, never>>,
   ownerUserId: number,
   payload: RealityLandingPayload,
+  welcomeInput?: WelcomeDossierInput,
 ): Promise<{ contactId: string; conversationId: string }> {
   const synthetic = syntheticEmail(payload.sessionId);
   const realityBlock = mergeRealityBlock(null, payload);
@@ -156,6 +158,7 @@ export async function upsertRealityLandingLead(
     const outer = {
       ...prevObj,
       realityLanding: mergedBlock,
+      ...(welcomeInput ? { realityWelcomeDossier: buildWelcomeDossier((prevObj.realityWelcomeDossier ?? {}) as Partial<WelcomeDossierInput>, welcomeInput) } : {}),
     };
     const nameParts = payload.displayName
       ? splitDisplayName(payload.displayName)
@@ -176,7 +179,7 @@ export async function upsertRealityLandingLead(
   } else {
     contactId = crypto.randomUUID();
     const nm = payload.displayName ? splitDisplayName(payload.displayName) : { firstName: "Visitor", lastName: null };
-    const outer = { realityLanding: realityBlock };
+    const outer = { realityLanding: realityBlock, ...(welcomeInput ? { realityWelcomeDossier: buildWelcomeDossier({}, welcomeInput) } : {}) };
     await db.insert(crm_contacts).values({
       id: contactId,
       userId: ownerUserId,
