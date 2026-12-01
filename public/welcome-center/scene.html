@@ -189,8 +189,12 @@ for(let i=0;i<24;i++){
 windows.count=wi;district.add(windows);
 const traffic=[];
 for(let lane=0;lane<2;lane++){
- const z=-31-lane*5;box(180,.4,3,0,5,z,titanium,district).castShadow=false;
- const train=new THREE.Group();district.add(train);train.position.set(0,6,z);
+ const z=-31-lane*5, elevation=15+lane*4;
+ box(200,.55,3.6,0,elevation,z,titanium,district).castShadow=false;
+ const railLight=new THREE.MeshBasicMaterial({color:0x00aaff,toneMapped:false});
+ for(const side of [-1,1]){box(200,.12,.12,0,elevation+.36,z+side*1.65,railLight,district).castShadow=false;}
+ for(let x=-96;x<=96;x+=16){box(.65,elevation,1.15,x,elevation/2,z,titanium,district).castShadow=false;box(1.8,.45,3.5,x,elevation-.65,z,titanium,district).castShadow=false;}
+ const train=new THREE.Group();district.add(train);train.position.set(0,elevation+1.1,z);
  for(let j=0;j<4;j++){box(5.5,1.5,2.2,j*5.7,0,0,champagne,train).castShadow=false;box(5.1,.55,.04,j*5.7,.15,1.12,blueGlow,train).castShadow=false;}
  traffic.push({object:train,speed:lane? -8:8,offset:lane*90});
 }
@@ -274,6 +278,28 @@ let globePaused=false;const globeButton=document.createElement('button');globeBu
  for(const side of [-1,1]){const x=3.8+side*13;for(let j=0;j<3;j++){const z=8+j*12;box(10,.24,2.5,x,.6,z,paving);for(const edge of [-1,1])box(10,.09,.1,x,.78,z+edge*1.2,luminous);}}
  // Distinct skyline crowns and vertical illumination.
  district.children.filter(o=>o.isMesh&&o.geometry.type==='BoxGeometry'&&o.geometry.parameters.height>12).forEach((o,i)=>{const {width:w,height:h,depth:d}=o.geometry.parameters;const {x,z}=o.position;const top=new THREE.Mesh(new THREE.CylinderGeometry(w*.12,w*.42,3+i%4, i%2?4:8),darkMetal);top.position.set(x,h+(3+i%4)/2,z);district.add(top);for(const side of [-1,1])box(.08,h*.92,.08,x+side*w*.48,h*.5,z+d*.51,i%3?electric:luminous,district);});
+
+
+// Distant illuminated suspension bridge, offset to the right of HQ.
+ const bridge=new THREE.Group();bridge.position.set(75,0,-66);bridge.rotation.y=-.19;district.add(bridge);
+ const bridgeSteel=M(0x34445b,{metalness:.7,roughness:.35});
+ const bridgeGold=new THREE.MeshBasicMaterial({color:0xffc76b,toneMapped:false});
+ const bridgeBlue=new THREE.MeshBasicMaterial({color:0x42aaff,toneMapped:false});
+ box(100,.8,5,0,12,0,bridgeSteel,bridge);
+ for(const z of [-2.4,2.4]){
+ box(100,.12,.12,0,12.55,z,bridgeGold,bridge);
+ for(const x of [-32,32]){
+ box(1.1,33,1.1,x,16.5,z,bridgeSteel,bridge);
+ box(.12,21,.12,x,22,z+.6,bridgeBlue,bridge);
+ }
+ const cableY=x=>17+14*(x/32)**2;
+ const pts=[];for(let x=-32;x<=32;x+=2)pts.push([x,cableY(x),z]);
+ sweep(pts,.12,bridgeGold,bridge);
+ for(let x=-30;x<=30;x+=4)beam(bridge,[x,12.5,z],[x,cableY(x),z],.045,bridgeSteel);
+ for(const side of [-1,1])beam(bridge,[side*32,31,z],[side*50,12.5,z],.12,bridgeGold);
+ }
+ for(const x of [-32,32])for(const y of [19,27,32])box(1.1,.8,5.7,x,y,0,bridgeSteel,bridge);
+ for(let x=-48;x<=48;x+=4){box(.08,.65,.08,x,12.9,2.1,bridgeSteel,bridge);box(.22,.12,.22,x,13.25,2.1,bridgeGold,bridge);}
 
 // ---------- camera
 const look=new THREE.Vector3(),tgt=new THREE.Vector3(3,10,0);
