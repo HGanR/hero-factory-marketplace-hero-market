@@ -71,7 +71,7 @@ function getInitialGreeting(context: UserContext): string {
   return `Hi! I'm **REALITY**, your AI guide for Hero Market. Do you mind sharing your **name** so I can address you correctly?`;
 }
 
-type IntakeStep = "await_name" | "await_email" | "await_business" | "await_state";
+type IntakeStep = "await_referral" | "await_name" | "await_email" | "await_business" | "await_state";
 
 type BusinessIntent = "has_business" | "planning" | "neither";
 
@@ -419,8 +419,17 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
             } catch {
               /* non-blocking */
             }
+            setIntakeStep(welcomeCenter ? "await_referral" : "await_business");
+            reply = welcomeCenter ? "How did you hear about us? If a member invited you, please share their name so our team can acknowledge the referral. You can also say skip." : `Thanks! I’ve noted **${em.trim()}**.\n\nDo you have a **current business** today, or are you **planning** to start one in the near future? Reply **current**, **planning**, or **neither**.`;
+          }
+        } else if (intakeStep === "await_referral") {
+          const source = text.trim().slice(0, 500);
+          try {
+            if (!/^(skip|prefer not to say)$/i.test(source)) await postRealityLead({ sessionId: sid, businessNeeds: `Referral / discovery source (visitor reported): ${source}` }, true);
             setIntakeStep("await_business");
-            reply = `Thanks! I’ve noted **${em.trim()}**.\n\nDo you have a **current business** today, or are you **planning** to start one in the near future? Reply **current**, **planning**, or **neither**.`;
+            reply = "Thank you. Do you have a **current business**, are you **planning** to start one, or **neither**?";
+          } catch {
+            reply = "I could not save your referral information right now. Please try again or type **skip** to continue.";
           }
         } else if (intakeStep === "await_business") {
           const intent = parseBusinessIntent(text);
