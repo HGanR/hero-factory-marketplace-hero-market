@@ -676,7 +676,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
                 }
                 setAppointmentData(prev => ({ ...prev, date: dateStr, time: normalizedTime }));
                 setBookingStep("collecting_topic");
-                reply = `Perfect! I've noted your appointment for **${parsed.formatted}** at **${normalizedTime}**.\n\nWhat topic would you like to discuss? For example:\n• Trust Structuring\n• Family Office Organization\n• Entity Setup\n• General Consultation`;
+                reply = `Perfect! I've noted your appointment for **${parsed.formatted}** at **${normalizedTime}**.\n\nWhat topic would you like to discuss? For example:\n• Trust Structuring\n• Family Office Organization\n• Entity Setup\n• Website Development\n• NFT Website Development\n• NFT Development\n• Seal Creation\n• 3D World Consultation\n• General Consultation`;
               } else {
                 // Ask for confirmation before showing slots
                 setBookingStep("confirming_date");
@@ -764,7 +764,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
             if (formattedTime && availableSlots.includes(formattedTime)) {
               setAppointmentData(prev => ({ ...prev, time: formattedTime! }));
               setBookingStep("collecting_topic");
-              reply = `Great, **${formattedTime}** it is!\n\nWhat topic would you like to discuss? For example:\n• Trust Structuring\n• Family Office Organization\n• Entity Setup\n• General Consultation`;
+              reply = `Great, **${formattedTime}** it is!\n\nWhat topic would you like to discuss? For example:\n• Trust Structuring\n• Family Office Organization\n• Entity Setup\n• Website Development\n• NFT Website Development\n• NFT Development\n• Seal Creation\n• 3D World Consultation\n• General Consultation`;
             } else {
               reply = `I couldn't understand that time. Please select one of the available times:\n\n${availableSlots.map(s => `• ${s}`).join("\n")}\n\nPlease choose a listed time.`;
             }
@@ -783,7 +783,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
             setAppointmentData(prev => ({ ...prev, topic }));
             setBookingStep("confirming");
             
-            const dateFormatted = new Date(appointmentData.date!).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+            const dateFormatted = new Date(appointmentData.date! + "T12:00:00").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
             reply = `Perfect! Let me confirm your appointment:\n\n**Name:** ${appointmentData.name}\n**Email:** ${appointmentData.email}\n**Date:** ${dateFormatted}\n**Time:** ${appointmentData.time}\n**Topic:** ${topic}\n\nShall I book this appointment? (Yes/No)`;
             break;
             
