@@ -303,51 +303,16 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
   }, [isOpen]);
 
   // Fetch available time slots for a date
-  const fetchAvailableSlots = async (date: string) => {
+  const fetchAvailableSlots = async (date: string): Promise<string[] | null> => {
+    setAvailableSlots([]);
     try {
-      console.log("[RealityChatBot] Fetching slots for date:", date);
-      const res = await fetch(`/api/appointments?action=available_slots&date=${date}`);
+      const res = await fetch(`/api/appointments?action=available_slots&date=${encodeURIComponent(date)}`);
       const data = await res.json();
-      console.log("[RealityChatBot] API response:", data);
-      
-      if (res.ok && data.availableSlots && data.availableSlots.length > 0) {
-        setAvailableSlots(data.availableSlots);
-        return data.availableSlots;
-      }
-      
-      // If no slots from DB query, generate default slots based on day
-      console.log("[RealityChatBot] No slots from API, generating defaults");
-      const targetDate = new Date(date + "T12:00:00");
-      const day = targetDate.getDay();
-      const isWeekend = day === 0 || day === 6;
-      const startHour = isWeekend ? 10 : 9;
-      const endHour = isWeekend ? 22 : 21;
-      
-      const defaultSlots: string[] = [];
-      for (let hour = startHour; hour < endHour; hour++) {
-        const hourStr = hour > 12 ? `${hour - 12}:00 PM` : hour === 12 ? "12:00 PM" : `${hour}:00 AM`;
-        defaultSlots.push(hourStr);
-      }
-      
-      setAvailableSlots(defaultSlots);
-      return defaultSlots;
-    } catch (err) {
-      console.error("[RealityChatBot] Error fetching slots:", err);
-      // Return default business hours on error
-      const targetDate = new Date(date + "T12:00:00");
-      const day = targetDate.getDay();
-      const isWeekend = day === 0 || day === 6;
-      const startHour = isWeekend ? 10 : 9;
-      const endHour = isWeekend ? 22 : 21;
-      
-      const defaultSlots: string[] = [];
-      for (let hour = startHour; hour < endHour; hour++) {
-        const hourStr = hour > 12 ? `${hour - 12}:00 PM` : hour === 12 ? "12:00 PM" : `${hour}:00 AM`;
-        defaultSlots.push(hourStr);
-      }
-      
-      setAvailableSlots(defaultSlots);
-      return defaultSlots;
+      if (!res.ok || !Array.isArray(data.availableSlots) || !data.availableSlots.every((slot: unknown) => typeof slot === "string")) return null;
+      setAvailableSlots(data.availableSlots);
+      return data.availableSlots;
+    } catch {
+      return null;
     }
   };
 
@@ -621,6 +586,12 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
                 if (tMatch) {
                   normalizedTime = `${tMatch[1]}:${tMatch[2]} ${tMatch[3].toUpperCase()}`;
                 }
+                const verifiedSlots = await fetchAvailableSlots(dateStr);
+                if (!verifiedSlots?.includes(normalizedTime)) {
+                  reply = "That time could not be verified as available. Please choose another date or time.";
+                  setBookingStep("collecting_date");
+                  break;
+                }
                 setAppointmentData(prev => ({ ...prev, date: dateStr, time: normalizedTime }));
                 setBookingStep("collecting_topic");
                 reply = `Perfect! I've noted your appointment for **${parsed.formatted}** at **${normalizedTime}**.\n\nWhat topic would you like to discuss? For example:\n• Trust Structuring\n• Family Office Organization\n• Entity Setup\n• General Consultation`;
@@ -641,7 +612,10 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
               const slots = await fetchAvailableSlots(dateStr);
               setBookingStep("collecting_time");
               
-              if (slots.length > 0) {
+              if (slots === null) {
+                reply = "I cannot verify appointment availability right now. Please try another date or try again shortly.";
+                setBookingStep("collecting_date");
+              } else if (slots.length > 0) {
                 reply = `Great! For **${formattedDate}**, here are the available time slots:\n\n${slots.map((s: string) => `• ${s}`).join("\n")}\n\nWhich time works best for you?`;
               } else {
                 reply = `I'm sorry, there are no available slots on ${formattedDate}. Would you like to try a different date?`;
@@ -705,12 +679,12 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
               }
             }
             
-            if (formattedTime) {
+            if (formattedTime && availableSlots.includes(formattedTime)) {
               setAppointmentData(prev => ({ ...prev, time: formattedTime! }));
               setBookingStep("collecting_topic");
               reply = `Great, **${formattedTime}** it is!\n\nWhat topic would you like to discuss? For example:\n• Trust Structuring\n• Family Office Organization\n• Entity Setup\n• General Consultation`;
             } else {
-              reply = `I couldn't understand that time. Please select one of the available times:\n\n${availableSlots.map(s => `• ${s}`).join("\n")}\n\nOr type a time like **12pm**, **2:30 PM**, or **noon**.`;
+              reply = `I couldn't understand that time. Please select one of the available times:\n\n${availableSlots.map(s => `• ${s}`).join("\n")}\n\nPlease choose a listed time.`;
             }
             break;
             
