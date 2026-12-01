@@ -824,6 +824,9 @@ export async function executeExecutiveApprovedAction(
   db: Db,
   input: { adminUserId: number; approval: ExecutiveApprovalRow }
 ): Promise<ExecutiveActionExecutorResult> {
+  if (process.env.EXECUTIVE_ACTIONS_SUSPENDED === "1") {
+    return { ok: false, status: "failed", message: "Executive action execution is suspended." };
+  }
   const { adminUserId } = input;
   const [approval] = await db.select().from(executiveAgentApprovals).where(and(
     eq(executiveAgentApprovals.id, input.approval.id),
