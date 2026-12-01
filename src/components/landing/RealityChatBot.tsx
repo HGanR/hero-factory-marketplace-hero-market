@@ -88,6 +88,15 @@ function parseBusinessIntent(text: string): BusinessIntent | null {
   return null;
 }
 
+function extractBusinessState(raw: string): string | null {
+  const names = "Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming|District of Columbia";
+  const codes = "AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC";
+  const direct = raw.trim().replace(/[.!]$/, "");
+  if (new RegExp("^(?:" + names + "|" + codes + ")$", "i").test(direct)) return direct;
+  const match = raw.match(new RegExp("\\b(?:in|located in|based in)\\s+(" + names + "|" + codes + ")\\b", "i"));
+  return match?.[1] ?? null;
+}
+
 function looksLikeEmail(raw: string): boolean {
   const t = raw.trim();
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/i.test(t);
@@ -447,11 +456,12 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
               "I want to route your follow-up correctly: do you **already operate a business**, are you **planning to start one**, or **neither** for now? Reply with **current**, **planning**, or **neither**.";
           } else {
             try {
-              await postRealityLead({ sessionId: sid, businessStatus: intent }, welcomeCenter);
+              const state = intent !== "neither" ? extractBusinessState(text) : null;
+              await postRealityLead({ sessionId: sid, businessStatus: intent, ...(state ? { businessState: state } : {}) }, welcomeCenter);
             } catch {
               /* non-blocking */
             }
-            if (intent === "has_business" || intent === "planning") {
+            if ((intent === "has_business" || intent === "planning") && !extractBusinessState(text)) {
               setIntakeStep("await_state");
               reply =
                 "Thanks! Do you mind sharing which **U.S. state** your business is located in—or will be located in? (A state abbreviation like **TX** or the full name is fine.)";
@@ -462,8 +472,8 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
             }
           }
         } else if (intakeStep === "await_state") {
-          const st = text.trim().slice(0, 60);
-          if (st.length < 2) {
+          const st = extractBusinessState(text);
+          if (!st) {
             reply = "Which **state** should I note for your business (or future business)?";
           } else {
             try {
@@ -492,7 +502,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
       // Handle onboarding flow for new visitors
       if (onboardingStep && onboardingStep !== "complete") {
         const isYes = /^(yes|yeah|yep|sure|ok|okay|please|y)$/i.test(normalized) || /^yes/i.test(normalized);
-        const isNo = /^(no|nope|nah|n|not really|i don'?t)$/i.test(normalized) || /^no/i.test(normalized);
+        const isNo = /^(no|nope|nah|n|not really|i don'?t)$/i.test(normalized) || /^no\b/i.test(normalized) || /\b(?:not sure|unsure|don\u0027t know|need guidance|guide me)\b/i.test(normalized);
         
         switch (onboardingStep) {
           case "asked_if_know":
