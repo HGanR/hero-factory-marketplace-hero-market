@@ -202,18 +202,29 @@ const SHOWCASE_TOPICS = [
   { title: "AI Agency", pattern: /ai agent|ai workforce|ai agency/i, description: "Explore AI business assistance." },
   { title: "Membership", pattern: /membership|subscription/i, description: "Explore the platform ecosystem." },
 ];
+import { realityYoutubeEmbed } from "@/lib/npc/reality-youtube";
 function RealityShowcase({ messages }: { messages: Message[] }) {
+  const [videos,setVideos]=useState<Record<string,string>>({});
+  useEffect(()=>{
+    const controller=new AbortController();
+    fetch("/api/public/reality-showcase",{cache:"no-store",signal:controller.signal}).then(r=>r.ok?r.json():null).then(data=>{
+      if (!controller.signal.aborted && data?.slots && typeof data.slots==="object") setVideos(data.slots);
+    }).catch(()=>{});
+    return ()=>controller.abort();
+  },[]);
   const [idleIndex, setIdleIndex] = useState(0);
   const latest = [...messages].reverse().find(m => m.role === "assistant" && !m.isTyping);
   const topic = latest && latest.id !== "welcome" ? SHOWCASE_TOPICS.find(t => t.pattern.test(latest.content)) : undefined;
   useEffect(() => {
-    if (topic || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (topic || videos.Idle || videos.Welcome || Object.keys(videos).length || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const timer = window.setInterval(() => setIdleIndex(i => (i + 1) % SHOWCASE_TOPICS.length), 8000);
     return () => window.clearInterval(timer);
-  }, [topic]);
+  }, [topic, videos]);
   const active = topic || SHOWCASE_TOPICS[idleIndex];
+  const videoId = topic ? videos[topic.title] : latest?.id === "welcome" ? videos.Welcome || videos.Idle : videos.Idle;
+  const embed = videoId ? realityYoutubeEmbed(videoId) : null;
   return <section aria-label="Reality product showcase" className="shrink-0 mx-3 mt-2 rounded-lg border border-cyan-800 bg-slate-950 p-3 text-cyan-100">
-    <RealityCinematicScreen title={active.title} description={active.description} />
+    {embed ? <div className="aspect-video w-full overflow-hidden rounded-md bg-black"><iframe key={embed} src={embed} title={topic?.title ?? "Reality presentation"} className="h-full w-full" allow="autoplay; encrypted-media; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen /></div> : <RealityCinematicScreen title={active.title} description={active.description} />}
   </section>;
 }
 
