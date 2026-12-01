@@ -115,7 +115,11 @@ async function postRealityLead(payload: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  if (welcomeCenter && !response.ok) throw new Error("Dossier intake failed");
+  if (welcomeCenter) {
+    if (!response.ok) throw new Error("Dossier intake failed");
+    const result = await response.json();
+    if (result.ok !== true || !result.contactId) throw new Error("Dossier save not confirmed");
+  }
 }
 
 // Community join link
@@ -419,7 +423,15 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
             try {
               await postRealityLead({ sessionId: sid, displayName: name }, welcomeCenter);
             } catch {
-              /* non-blocking — chat continues even if CRM is offline */
+              if (welcomeCenter) {
+                setMessages(prev => prev.filter(m => m.id !== "typing").concat({
+                  id: `assistant-${Date.now()}`, role: "assistant",
+                  content: "I could not confirm that your information was saved. Please try again before we continue.",
+                  timestamp: new Date(),
+                }));
+                setIsPending(false);
+                return;
+              }
             }
             visitorContact.current.name = name;
             setIntakeStep("await_email");
@@ -434,7 +446,15 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
             try {
               await postRealityLead({ sessionId: sid, email: em.trim().toLowerCase() }, welcomeCenter);
             } catch {
-              /* non-blocking */
+              if (welcomeCenter) {
+                setMessages(prev => prev.filter(m => m.id !== "typing").concat({
+                  id: `assistant-${Date.now()}`, role: "assistant",
+                  content: "I could not confirm that your information was saved. Please try again before we continue.",
+                  timestamp: new Date(),
+                }));
+                setIsPending(false);
+                return;
+              }
             }
             visitorContact.current.email = em.toLowerCase();
             setIntakeStep(welcomeCenter ? "await_referral" : "await_business");
@@ -459,7 +479,15 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
               const state = intent !== "neither" ? extractBusinessState(text) : null;
               await postRealityLead({ sessionId: sid, businessStatus: intent, ...(state ? { businessState: state } : {}) }, welcomeCenter);
             } catch {
-              /* non-blocking */
+              if (welcomeCenter) {
+                setMessages(prev => prev.filter(m => m.id !== "typing").concat({
+                  id: `assistant-${Date.now()}`, role: "assistant",
+                  content: "I could not confirm that your information was saved. Please try again before we continue.",
+                  timestamp: new Date(),
+                }));
+                setIsPending(false);
+                return;
+              }
             }
             if ((intent === "has_business" || intent === "planning") && !extractBusinessState(text)) {
               setIntakeStep("await_state");
@@ -479,7 +507,15 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
             try {
               await postRealityLead({ sessionId: sid, businessState: st }, welcomeCenter);
             } catch {
-              /* non-blocking */
+              if (welcomeCenter) {
+                setMessages(prev => prev.filter(m => m.id !== "typing").concat({
+                  id: `assistant-${Date.now()}`, role: "assistant",
+                  content: "I could not confirm that your information was saved. Please try again before we continue.",
+                  timestamp: new Date(),
+                }));
+                setIsPending(false);
+                return;
+              }
             }
             setIntakeStep(null);
             setOnboardingStep("asked_if_know");
