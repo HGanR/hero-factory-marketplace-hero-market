@@ -490,7 +490,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
             if (isNo) {
               // User doesn't know how to begin - provide link directly
               setOnboardingStep("complete");
-              reply = `To begin, you can [[JOIN_COMMUNITY_LINK]] to get started.\n\nOnce your payment is confirmed, you will receive a link to the community.\n\nIf you need anything else, feel free to ask!`;
+              reply = welcomeCenter ? "Before recommending anything, I would like to understand your goals. What kind of business do you operate or hope to start, and what is the main challenge you want help with?" : `To begin, you can [[JOIN_COMMUNITY_LINK]] to get started.\n\nOnce your payment is confirmed, you will receive a link to the community.\n\nIf you need anything else, feel free to ask!`;
             } else if (isYes) {
               // User knows how to begin - transition to helpful assistant mode
               setOnboardingStep("complete");
@@ -810,7 +810,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
         if (res.ok) {
           const data = await res.json();
           // Use API response if available, otherwise use local knowledge base
-          reply = data.response || data.reply || localResponse;
+          reply = welcomeCenter ? localResponse : (data.response || data.reply || localResponse);
           if (data.sessionId) setSessionId(data.sessionId);
         } else {
           // Fall back to local knowledge base
