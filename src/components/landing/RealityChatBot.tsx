@@ -71,7 +71,7 @@ function getInitialGreeting(context: UserContext): string {
   return `Hi! I'm **REALITY**, your AI guide for Hero Market. Do you mind sharing your **name** so I can address you correctly?`;
 }
 
-type IntakeStep = "await_name" | "await_email" | "await_business" | "await_state";
+type IntakeStep = "await_referral" | "await_name" | "await_email" | "await_business" | "await_state";
 
 type BusinessIntent = "has_business" | "planning" | "neither";
 
@@ -88,6 +88,15 @@ function parseBusinessIntent(text: string): BusinessIntent | null {
   return null;
 }
 
+function extractBusinessState(raw: string): string | null {
+  const names = "Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming|District of Columbia";
+  const codes = "AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC";
+  const direct = raw.trim().replace(/[.!]$/, "");
+  if (new RegExp("^(?:" + names + "|" + codes + ")$", "i").test(direct)) return direct;
+  const match = raw.match(new RegExp("\\b(?:in|located in|based in)\\s+(" + names + "|" + codes + ")\\b", "i"));
+  return match?.[1] ?? null;
+}
+
 function looksLikeEmail(raw: string): boolean {
   const t = raw.trim();
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/i.test(t);
@@ -99,12 +108,18 @@ async function postRealityLead(payload: {
   email?: string;
   businessStatus?: BusinessIntent;
   businessState?: string | null;
-}): Promise<void> {
-  await fetch("/api/public/landing-reality-lead", {
+  businessNeeds?: string;
+}, welcomeCenter = false): Promise<void> {
+  const response = await fetch(welcomeCenter ? "/api/public/welcome-reality-dossier" : "/api/public/landing-reality-lead", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
+  if (welcomeCenter) {
+    if (!response.ok) throw new Error("Dossier intake failed");
+    const result = await response.json();
+    if (result.ok !== true || !result.contactId) throw new Error("Dossier save not confirmed");
+  }
 }
 
 // Community join link
@@ -226,6 +241,7 @@ type OnboardingStep = "asked_if_know" | "asked_other_questions" | "complete";
 
 export default function RealityChatBot({ openRequest = 0 }: { openRequest?: number } = {}) {
   const [isOpen, setIsOpen] = useState(false);
+  const welcomeCenter = typeof window !== "undefined" && window.location.pathname.replace(/\/$/, "") === "/welcome-center";
   useEffect(() => { if (openRequest > 0) setIsOpen(true); }, [openRequest]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -236,12 +252,22 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
   const inputRef = useRef<HTMLInputElement>(null);
   /** Stable per page load — merges CRM updates for one landing visitor. */
   const leadSessionRef = useRef<string | null>(null);
+  const visitorContact = useRef({ name: "", email: "" });
+  const beginBooking = (): string => {
+    const { name, email } = visitorContact.current;
+    setAppointmentData({ name, email });
+    setBookingStep(name ? (email ? "collecting_date" : "collecting_email") : "collecting_name");
+    return name && email ? "I have your contact details from this consultation. What date would you prefer for your appointment?" : name ? "What email should our specialist use to contact you?" : getAppointmentOfferResponse() + "\n\nLet\u0027s start with your **name**. What should I call you?";
+  };
   function getLeadSessionId(): string {
     if (!leadSessionRef.current) {
       leadSessionRef.current =
         typeof crypto !== "undefined" && "randomUUID" in crypto
           ? crypto.randomUUID()
           : `rv-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    }
+    if (welcomeCenter) {
+      try { window.sessionStorage.setItem("reality-welcome-dossier-session-v1", leadSessionRef.current); } catch { /* Storage may be disabled. */ }
     }
     return leadSessionRef.current;
   }
@@ -255,6 +281,16 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
   const [onboardingStep, setOnboardingStep] = useState<OnboardingStep | null>(null);
   /** Pre-qualification before “Welcome to the Hero Factory! Do you know how to begin?” */
   const [intakeStep, setIntakeStep] = useState<IntakeStep | null>(null);
+
+  // Keep the anonymous dossier identifier stable across same-tab reloads.
+  // Do not persist names, emails, conversation text or appointment details in browser storage.
+  useEffect(() => {
+    if (!welcomeCenter) return;
+    try {
+      const saved = window.sessionStorage.getItem("reality-welcome-dossier-session-v1");
+      if (saved && /^[a-zA-Z0-9-]{1,100}$/.test(saved)) leadSessionRef.current = saved;
+    } catch { /* Storage may be disabled. */ }
+  }, [welcomeCenter]);
 
   // Load user context on mount and when chat opens
   useEffect(() => {
@@ -303,51 +339,16 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
   }, [isOpen]);
 
   // Fetch available time slots for a date
-  const fetchAvailableSlots = async (date: string) => {
+  const fetchAvailableSlots = async (date: string): Promise<string[] | null> => {
+    setAvailableSlots([]);
     try {
-      console.log("[RealityChatBot] Fetching slots for date:", date);
-      const res = await fetch(`/api/appointments?action=available_slots&date=${date}`);
+      const res = await fetch(`/api/appointments?action=available_slots&date=${encodeURIComponent(date)}`);
       const data = await res.json();
-      console.log("[RealityChatBot] API response:", data);
-      
-      if (res.ok && data.availableSlots && data.availableSlots.length > 0) {
-        setAvailableSlots(data.availableSlots);
-        return data.availableSlots;
-      }
-      
-      // If no slots from DB query, generate default slots based on day
-      console.log("[RealityChatBot] No slots from API, generating defaults");
-      const targetDate = new Date(date + "T12:00:00");
-      const day = targetDate.getDay();
-      const isWeekend = day === 0 || day === 6;
-      const startHour = isWeekend ? 10 : 9;
-      const endHour = isWeekend ? 22 : 21;
-      
-      const defaultSlots: string[] = [];
-      for (let hour = startHour; hour < endHour; hour++) {
-        const hourStr = hour > 12 ? `${hour - 12}:00 PM` : hour === 12 ? "12:00 PM" : `${hour}:00 AM`;
-        defaultSlots.push(hourStr);
-      }
-      
-      setAvailableSlots(defaultSlots);
-      return defaultSlots;
-    } catch (err) {
-      console.error("[RealityChatBot] Error fetching slots:", err);
-      // Return default business hours on error
-      const targetDate = new Date(date + "T12:00:00");
-      const day = targetDate.getDay();
-      const isWeekend = day === 0 || day === 6;
-      const startHour = isWeekend ? 10 : 9;
-      const endHour = isWeekend ? 22 : 21;
-      
-      const defaultSlots: string[] = [];
-      for (let hour = startHour; hour < endHour; hour++) {
-        const hourStr = hour > 12 ? `${hour - 12}:00 PM` : hour === 12 ? "12:00 PM" : `${hour}:00 AM`;
-        defaultSlots.push(hourStr);
-      }
-      
-      setAvailableSlots(defaultSlots);
-      return defaultSlots;
+      if (!res.ok || !Array.isArray(data.availableSlots) || !data.availableSlots.every((slot: unknown) => typeof slot === "string")) return null;
+      setAvailableSlots(data.availableSlots);
+      return data.availableSlots;
+    } catch {
+      return null;
     }
   };
 
@@ -371,7 +372,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
       if (period === "PM" && hour !== 12) hour += 12;
       if (period === "AM" && hour === 12) hour = 0;
       
-      const appointmentDate = new Date(dateStr);
+      const appointmentDate = new Date(dateStr + "T12:00:00");
       appointmentDate.setHours(hour, minute, 0, 0);
       
       const res = await fetch("/api/appointments", {
@@ -427,16 +428,25 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
       if (intakeStep) {
         const sid = getLeadSessionId();
         if (intakeStep === "await_name") {
-          const name = text.trim();
-          if (name.length < 2) {
+          const name = text.trim().replace(/^(?:my name is|call me|i am|i\u0027m)\s+/i, "");
+          if (name.length < 2 || name.length > 80 || /[?@!]/.test(name) || /^(?:can|could|would|will|what|how|why|please|do|does)\b/i.test(name)) {
             reply =
               "Could you share what you'd like me to call you? Even a **first name** is enough so I can address you properly.";
           } else {
             try {
-              await postRealityLead({ sessionId: sid, displayName: name });
+              await postRealityLead({ sessionId: sid, displayName: name }, welcomeCenter);
             } catch {
-              /* non-blocking — chat continues even if CRM is offline */
+              if (welcomeCenter) {
+                setMessages(prev => prev.filter(m => m.id !== "typing").concat({
+                  id: `assistant-${Date.now()}`, role: "assistant",
+                  content: "I could not confirm that your information was saved. Please try again before we continue.",
+                  timestamp: new Date(),
+                }));
+                setIsPending(false);
+                return;
+              }
             }
+            visitorContact.current.name = name;
             setIntakeStep("await_email");
             reply = `Nice to meet you, **${name}**! Do you mind sharing your **email address**? I'll only use it so our team can follow up if needed, and it shows up in our CRM for the specialists who help new members.`;
           }
@@ -447,12 +457,30 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
               "That doesn't look like a complete email yet (for example **name@company.com**). Could you double-check and paste it again?";
           } else {
             try {
-              await postRealityLead({ sessionId: sid, email: em.trim().toLowerCase() });
+              await postRealityLead({ sessionId: sid, email: em.trim().toLowerCase() }, welcomeCenter);
             } catch {
-              /* non-blocking */
+              if (welcomeCenter) {
+                setMessages(prev => prev.filter(m => m.id !== "typing").concat({
+                  id: `assistant-${Date.now()}`, role: "assistant",
+                  content: "I could not confirm that your information was saved. Please try again before we continue.",
+                  timestamp: new Date(),
+                }));
+                setIsPending(false);
+                return;
+              }
             }
+            visitorContact.current.email = em.toLowerCase();
+            setIntakeStep(welcomeCenter ? "await_referral" : "await_business");
+            reply = welcomeCenter ? "How did you hear about us? If a member invited you, please share their name so our team can acknowledge the referral. You can also say skip." : `Thanks! I’ve noted **${em.trim()}**.\n\nDo you have a **current business** today, or are you **planning** to start one in the near future? Reply **current**, **planning**, or **neither**.`;
+          }
+        } else if (intakeStep === "await_referral") {
+          const source = text.trim().slice(0, 500);
+          try {
+            if (!/^(skip|prefer not to say)$/i.test(source)) await postRealityLead({ sessionId: sid, businessNeeds: `Referral / discovery source (visitor reported): ${source}` }, true);
             setIntakeStep("await_business");
-            reply = `Thanks! I’ve noted **${em.trim()}**.\n\nDo you have a **current business** today, or are you **planning** to start one in the near future? Reply **current**, **planning**, or **neither**.`;
+            reply = "Thank you. Do you have a **current business**, are you **planning** to start one, or **neither**?";
+          } catch {
+            reply = "I could not save your referral information right now. Please try again or type **skip** to continue.";
           }
         } else if (intakeStep === "await_business") {
           const intent = parseBusinessIntent(text);
@@ -461,11 +489,20 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
               "I want to route your follow-up correctly: do you **already operate a business**, are you **planning to start one**, or **neither** for now? Reply with **current**, **planning**, or **neither**.";
           } else {
             try {
-              await postRealityLead({ sessionId: sid, businessStatus: intent });
+              const state = intent !== "neither" ? extractBusinessState(text) : null;
+              await postRealityLead({ sessionId: sid, businessStatus: intent, ...(state ? { businessState: state } : {}) }, welcomeCenter);
             } catch {
-              /* non-blocking */
+              if (welcomeCenter) {
+                setMessages(prev => prev.filter(m => m.id !== "typing").concat({
+                  id: `assistant-${Date.now()}`, role: "assistant",
+                  content: "I could not confirm that your information was saved. Please try again before we continue.",
+                  timestamp: new Date(),
+                }));
+                setIsPending(false);
+                return;
+              }
             }
-            if (intent === "has_business" || intent === "planning") {
+            if ((intent === "has_business" || intent === "planning") && !extractBusinessState(text)) {
               setIntakeStep("await_state");
               reply =
                 "Thanks! Do you mind sharing which **U.S. state** your business is located in—or will be located in? (A state abbreviation like **TX** or the full name is fine.)";
@@ -476,14 +513,22 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
             }
           }
         } else if (intakeStep === "await_state") {
-          const st = text.trim().slice(0, 60);
-          if (st.length < 2) {
+          const st = extractBusinessState(text);
+          if (!st) {
             reply = "Which **state** should I note for your business (or future business)?";
           } else {
             try {
-              await postRealityLead({ sessionId: sid, businessState: st });
+              await postRealityLead({ sessionId: sid, businessState: st }, welcomeCenter);
             } catch {
-              /* non-blocking */
+              if (welcomeCenter) {
+                setMessages(prev => prev.filter(m => m.id !== "typing").concat({
+                  id: `assistant-${Date.now()}`, role: "assistant",
+                  content: "I could not confirm that your information was saved. Please try again before we continue.",
+                  timestamp: new Date(),
+                }));
+                setIsPending(false);
+                return;
+              }
             }
             setIntakeStep(null);
             setOnboardingStep("asked_if_know");
@@ -506,7 +551,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
       // Handle onboarding flow for new visitors
       if (onboardingStep && onboardingStep !== "complete") {
         const isYes = /^(yes|yeah|yep|sure|ok|okay|please|y)$/i.test(normalized) || /^yes/i.test(normalized);
-        const isNo = /^(no|nope|nah|n|not really|i don'?t)$/i.test(normalized) || /^no/i.test(normalized);
+        const isNo = /^(no|nope|nah|n|not really|i don'?t)$/i.test(normalized) || /^no\b/i.test(normalized) || /\b(?:not sure|unsure|don\u0027t know|need guidance|guide me)\b/i.test(normalized);
         
         switch (onboardingStep) {
           case "asked_if_know":
@@ -577,15 +622,17 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
           case "collecting_name":
             const name = text.trim();
             setAppointmentData(prev => ({ ...prev, name }));
-            setBookingStep("collecting_email");
-            reply = `Great, **${name}**! What email address should I use to send you the appointment confirmation?`;
+            visitorContact.current.name = name;
+            setBookingStep(appointmentData.email ? "collecting_date" : "collecting_email");
+            reply = appointmentData.email ? "What date would you prefer for your appointment?" : `Great, **${name}**! What email address should our specialist use to contact you if needed?`;
             break;
             
           case "collecting_email":
             const email = text.trim();
-            if (!email.includes("@")) {
-              reply = "That doesn't look like a valid email address. Please provide a valid email so we can send you the confirmation.";
+            if (!looksLikeEmail(email)) {
+              reply = "That doesn't look like a valid email address. Please provide a valid email address so our specialist can contact you if needed.";
             } else {
+              visitorContact.current.email = email;
               setAppointmentData(prev => ({ ...prev, email }));
               setBookingStep("collecting_date");
               reply = "Perfect! When would you like to schedule your appointment?\n\nYou can say things like:\n• **March 16, 2026** or **March 16th 2026**\n• **3/16/2026** or **3-16-2026** or **03 16 2026**\n• **March 16th 12pm** (date and time together)\n• **tomorrow** or **next Tuesday**\n\n**Available Hours:**\n• Monday - Friday: 9:00 AM - 9:00 PM\n• Saturday - Sunday: 10:00 AM - 10:00 PM";
@@ -621,9 +668,15 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
                 if (tMatch) {
                   normalizedTime = `${tMatch[1]}:${tMatch[2]} ${tMatch[3].toUpperCase()}`;
                 }
+                const verifiedSlots = await fetchAvailableSlots(dateStr);
+                if (!verifiedSlots?.includes(normalizedTime)) {
+                  reply = "That time could not be verified as available. Please choose another date or time.";
+                  setBookingStep("collecting_date");
+                  break;
+                }
                 setAppointmentData(prev => ({ ...prev, date: dateStr, time: normalizedTime }));
                 setBookingStep("collecting_topic");
-                reply = `Perfect! I've noted your appointment for **${parsed.formatted}** at **${normalizedTime}**.\n\nWhat topic would you like to discuss? For example:\n• Trust Structuring\n• Family Office Organization\n• Entity Setup\n• General Consultation`;
+                reply = `Perfect! I've noted your appointment for **${parsed.formatted}** at **${normalizedTime}**.\n\nWhat topic would you like to discuss? For example:\n• Trust Structuring\n• Family Office Organization\n• Entity Setup\n• Website Development\n• NFT Website Development\n• NFT Development\n• Seal Creation\n• 3D World Consultation\n• General Consultation`;
               } else {
                 // Ask for confirmation before showing slots
                 setBookingStep("confirming_date");
@@ -641,7 +694,10 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
               const slots = await fetchAvailableSlots(dateStr);
               setBookingStep("collecting_time");
               
-              if (slots.length > 0) {
+              if (slots === null) {
+                reply = "I cannot verify appointment availability right now. Please try another date or try again shortly.";
+                setBookingStep("collecting_date");
+              } else if (slots.length > 0) {
                 reply = `Great! For **${formattedDate}**, here are the available time slots:\n\n${slots.map((s: string) => `• ${s}`).join("\n")}\n\nWhich time works best for you?`;
               } else {
                 reply = `I'm sorry, there are no available slots on ${formattedDate}. Would you like to try a different date?`;
@@ -705,21 +761,29 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
               }
             }
             
-            if (formattedTime) {
+            if (formattedTime && availableSlots.includes(formattedTime)) {
               setAppointmentData(prev => ({ ...prev, time: formattedTime! }));
               setBookingStep("collecting_topic");
-              reply = `Great, **${formattedTime}** it is!\n\nWhat topic would you like to discuss? For example:\n• Trust Structuring\n• Family Office Organization\n• Entity Setup\n• General Consultation`;
+              reply = `Great, **${formattedTime}** it is!\n\nWhat topic would you like to discuss? For example:\n• Trust Structuring\n• Family Office Organization\n• Entity Setup\n• Website Development\n• NFT Website Development\n• NFT Development\n• Seal Creation\n• 3D World Consultation\n• General Consultation`;
             } else {
-              reply = `I couldn't understand that time. Please select one of the available times:\n\n${availableSlots.map(s => `• ${s}`).join("\n")}\n\nOr type a time like **12pm**, **2:30 PM**, or **noon**.`;
+              reply = `I couldn't understand that time. Please select one of the available times:\n\n${availableSlots.map(s => `• ${s}`).join("\n")}\n\nPlease choose a listed time.`;
             }
             break;
             
           case "collecting_topic":
             const topic = text.trim();
+            if (welcomeCenter && topic.length <= 2000) {
+              try {
+                await postRealityLead({ sessionId: getLeadSessionId(), businessNeeds: topic, ...(appointmentData.name ? { displayName: appointmentData.name } : {}), ...(appointmentData.email ? { email: appointmentData.email } : {}) }, true);
+              } catch {
+                reply = "I could not save your consultation details right now. Please try entering your topic again.";
+                break;
+              }
+            }
             setAppointmentData(prev => ({ ...prev, topic }));
             setBookingStep("confirming");
             
-            const dateFormatted = new Date(appointmentData.date!).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+            const dateFormatted = new Date(appointmentData.date! + "T12:00:00").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
             reply = `Perfect! Let me confirm your appointment:\n\n**Name:** ${appointmentData.name}\n**Email:** ${appointmentData.email}\n**Date:** ${dateFormatted}\n**Time:** ${appointmentData.time}\n**Topic:** ${topic}\n\nShall I book this appointment? (Yes/No)`;
             break;
             
@@ -729,7 +793,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
               const result = await bookAppointment(finalData);
               
               if (result.success) {
-                reply = `Excellent! Your appointment has been confirmed!\n\n**Confirmation ID:** ${result.appointmentId}\n\nYou'll receive a confirmation email at **${appointmentData.email}**. Our specialist will be ready to help you with ${appointmentData.topic}.\n\nIs there anything else I can help you with?`;
+                reply = `Excellent! Your appointment has been confirmed!\n\n**Confirmation ID:** ${result.appointmentId}\n\nPlease keep your confirmation ID for your records. Our specialist will be ready to help you with ${appointmentData.topic}.\n\nIs there anything else I can help you with?`;
                 setBookingStep("idle");
                 setAppointmentData({ name: "", email: "" });
               } else {
@@ -760,8 +824,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
 
       // Check if user wants to schedule an appointment
       if (/(schedule|book|appointment|meet|speak.*specialist|consultation.*time)/i.test(normalized)) {
-        setBookingStep("collecting_name");
-        reply = getAppointmentOfferResponse() + "\n\nLet's start with your **name**. What should I call you?";
+        reply = beginBooking();
         
         setMessages((prev) =>
           prev.filter((m) => m.id !== "typing").concat({
@@ -780,8 +843,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
       
       // Check if the response indicates we should offer an appointment
       if (localResponse === "APPOINTMENT_OFFER") {
-        setBookingStep("collecting_name");
-        reply = getAppointmentOfferResponse() + "\n\nLet's start with your **name**. What should I call you?";
+        reply = beginBooking();
         
         setMessages((prev) =>
           prev.filter((m) => m.id !== "typing").concat({
@@ -839,7 +901,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
       );
       setIsPending(false);
     },
-    [isPending, sessionId, userContext, bookingStep, appointmentData, availableSlots, onboardingStep, intakeStep]
+    [isPending, sessionId, userContext, bookingStep, appointmentData, availableSlots, onboardingStep, intakeStep, welcomeCenter]
   );
 
   const handleSubmit = (e: React.FormEvent) => {
