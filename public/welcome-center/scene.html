@@ -112,7 +112,7 @@ const inner3=new THREE.PointLight(0xffdfac,1,18);inner3.position.set(-2,5,-5);sc
 // interior
 const room=new THREE.Group();room.position.y=.45;scene.add(room);
 
-box(5,3.4,.3,3.8,1.7,-7.8,titanium,room);box(3,.1,.05,3.8,2.6,-7.62,M(0x00e5ff,{emissive:0x00e5ff,emissiveIntensity:1.6}),room);
+box(5,3.8,.3,3.8,1.9,-7.8,titanium,room);box(3,.1,.05,3.8,3.6,-7.62,M(0x00e5ff,{emissive:0x00e5ff,emissiveIntensity:1.6}),room);
 box(1.6,.7,.8,1.9,.35,-1.2,M(0x5b6778),room);box(1.6,.7,.8,5.7,.35,-1.2,M(0x5b6778),room);
 box(3,1.1,1,3.8,.55,-3.2,titanium,room);box(3.1,.06,1.1,3.8,1.12,-3.2,champagne,room);box(2.8,.06,.02,3.8,.8,-2.69,warmStrip,room);
 const rc=document.createElement('canvas');rc.width=256;rc.height=64;{const g=rc.getContext('2d');g.fillStyle='#10181f';g.fillRect(0,0,256,64);g.fillStyle='#7ff3ff';g.font='600 30px system-ui,Arial';g.textAlign='center';g.fillText('REALITY',128,42)}
@@ -124,8 +124,12 @@ g.strokeStyle='#2a9bff';g.shadowColor='#2a9bff';g.shadowBlur=10;g.lineWidth=3;fo
 g.globalAlpha=1;g.shadowColor='#d9a93a';g.strokeStyle='#d9a93a';g.lineWidth=4;g.beginPath();g.arc(256,78,52,0,7);g.stroke();
 g.fillStyle='#d9a93a';g.textAlign='center';g.font='700 62px Georgia,serif';g.fillText('R',256,100);g.font='600 50px Georgia,serif';g.fillText('REALITY',256,184);
 g.shadowBlur=0;g.fillRect(150,198,212,2);g.fillStyle='#fff';g.font='600 22px system-ui,Arial';g.fillText('DIGITAL BUSINESS',256,232);g.fillText('CONCIERGE',256,260)}
-box(1.56,1.04,.06,3.8,1.9,-7.6,M(0x05070d),room);
-const scr=new THREE.Mesh(new THREE.PlaneGeometry(1.5,1),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(dc)}));scr.position.set(3.8,1.9,-7.565);room.add(scr);
+box(1.56,1.04,.06,6.65,2.1,-7.6,M(0x05070d),room);
+const branding=new THREE.Mesh(new THREE.PlaneGeometry(1.5,1),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(dc)}));branding.position.set(6.65,2.1,-7.565);room.add(branding);
+box(1.7,1.5,.18,6.65,2.1,-7.76,titanium,room);
+// Dedicated unobstructed 16:9 presentation display; media integration follows separately.
+box(3.8,2.16,.12,3.8,2.35,-7.58,M(0x05070d),room);
+const scr=new THREE.Mesh(new THREE.PlaneGeometry(3.68,2.07),new THREE.MeshBasicMaterial({color:0x080d17}));scr.position.set(3.8,2.35,-7.51);room.add(scr);
 // Reality: standing concierge, stylized from the reference
 const rl=new THREE.Group();rl.position.set(1.9,0,-3.3);rl.rotation.y=.3;room.add(rl);
 const sk=M(0xc68e69,{roughness:.55}),blk=M(0x16171b,{roughness:.7}),wh=M(0xf6f6f4,{roughness:.6}),gd=M(0xd9a93a,{metalness:1,roughness:.25}),hr=M(0x0f0a08,{roughness:.45});
@@ -181,7 +185,7 @@ let wp,wl,wT=0,wD=1,pW=null;const WALK=9;
 const toV=a=>a.map(p=>Array.isArray(p)?new THREE.Vector3(...p):p);
 function startWalk(){if(mode!=='free')return;pW=null;
 wp=new THREE.CatmullRomCurve3(toV([[3.8,3.4,21],[3.8,2.8,13],[3.8,2.3,7],[3.8,2.15,2.2],[3.5,2.15,.6],[3,2.15,-.5]]));
-wl=new THREE.CatmullRomCurve3(toV([tgt.clone(),[3.8,2.5,-3],[3.8,2.4,-4],[3.5,2.3,-4],[3,2.2,-3.6],[1.95,2.05,-3.3]]));
+wl=new THREE.CatmullRomCurve3(toV([tgt.clone(),[3.8,2.5,-3],[3.8,2.4,-4],[3.5,2.3,-4],[3,2.2,-3.6],[3.15,2.45,-6.1]]));
 mode='walk';wT=0;wD=1;replay.hidden=true;hint.textContent=''}
 function exitWalk(){if(mode!=='inside')return;pW=null;bub.style.display='none';mode='walk';wD=-1;wT=1}
 function walkStep(t){const dt=pW===null?0:Math.min(.1,t-pW);pW=t;
