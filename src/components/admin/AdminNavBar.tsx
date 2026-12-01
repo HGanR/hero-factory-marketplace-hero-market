@@ -14,6 +14,7 @@ const NAV_ITEMS = [
   { href: "/admin/besu-bundle", label: "Besu" },
   { href: "/admin/xrpl", label: "XRPL" },
   { href: "/admin/npc", label: "NPCs" },
+  { href: "/admin/reality-studio", label: "Reality Studio" },
   { href: "/admin/appointments", label: "Appointments", icon: Calendar },
   { href: "/app/dashboard", label: "CRM", external: true },
   { href: "/admin/crypto-window", label: "Crypto Window" },
