@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
+import { realityYoutubeId, realityYoutubeEmbed } from "@/lib/npc/reality-youtube";
 import RealityCinematicScreen from "../landing/RealityCinematicScreen";
 const slots = [
   ["Welcome", "Introduce the platform to new visitors."],
@@ -11,34 +12,23 @@ const slots = [
   ["Membership", "Explain confirmed membership benefits."],
   ["Idle", "General promotional content between conversations."]
 ] as const;
-type Preview = { kind: "video" | "image"; src: string; title: string };
-function SlotPreview({ title, description, enabled, onEnabled }: { title: string; description: string; enabled: boolean; onEnabled: (v: boolean) => void }) {
-  const [file, setFile] = useState<File>();
-  const [media, setMedia] = useState<Preview>();
-  useEffect(() => {
-    if (!file) { setMedia(undefined); return; }
-    const src = URL.createObjectURL(file);
-    setMedia({ kind: file.type.startsWith("video/") ? "video" : "image", src, title: file.name });
-    return () => URL.revokeObjectURL(src);
-  }, [file]);
+function SlotPreview({title,description,enabled,onEnabled,url,onUrl}: {title:string;description:string;enabled:boolean;onEnabled:(v:boolean)=>void;url:string;onUrl:(v:string)=>void}) {
+  const [preview,setPreview]=useState<string|null>(null);
+  const id=realityYoutubeId(url);
   return <section className="space-y-3 rounded-lg border p-4">
-    <h3 className="font-semibold">{title}</h3>
-    <p className="text-sm">{description}</p>
-    <RealityCinematicScreen media={media} title={title} description={description} />
-    <label className="block text-sm">Choose local preview
-      <input className="block w-full" type="file" accept="video/mp4,video/webm,image/png,image/jpeg,image/webp" onChange={e => {
-        const next = e.currentTarget.files?.[0];
-        if (next && !["video/mp4","video/webm","image/png","image/jpeg","image/webp"].includes(next.type)) { setFile(undefined); return; }
-        setFile(next);
-      }} />
-    </label>
-    <button type="button" onClick={() => setFile(undefined)}>Clear preview</button>
-    <label><input type="checkbox" checked={enabled} onChange={e => onEnabled(e.target.checked)} /> Enable slot</label>
-    <p className="text-xs">Media preview is local only; media files are not saved yet.</p>
+    <h3 className="font-semibold">{title}</h3><p className="text-sm">{description}</p>
+    {preview ? <div className="aspect-video w-full bg-black"><iframe key={preview} className="h-full w-full" src={realityYoutubeEmbed(preview) ?? undefined} title={title} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen /></div> : <RealityCinematicScreen title={title} description={description}/>}
+    <label className="block text-sm">YouTube video URL<input className="block w-full rounded border bg-slate-900 p-2" value={url} onChange={e=>{onUrl(e.target.value);setPreview(null)}} placeholder="https://www.youtube.com/watch?v=..." /></label>
+    {url && !id && <p role="alert">Enter a valid YouTube video link.</p>}
+    <button type="button" disabled={!id} onClick={()=>setPreview(id)}>Preview video</button>{" "}
+    <button type="button" onClick={()=>{onUrl("");setPreview(null)}}>Clear video</button>
+    <label className="block"><input type="checkbox" checked={enabled} onChange={e=>onEnabled(e.target.checked)}/> Enable slot</label>
+    <p className="text-xs">Use public or unlisted videos with embedding enabled.</p>
   </section>;
 }
 export default function RealityStudioDraft() {
   const [enabled, setEnabled] = useState<Record<string, boolean>>({});
+  const [urls,setUrls]=useState<Record<string,string>>({});
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("Loading draft…");
@@ -51,22 +41,23 @@ export default function RealityStudioDraft() {
       const entries = typeof raw === "string" ? JSON.parse(raw) : raw;
       if (!active) return;
       if (Array.isArray(entries)) setEnabled(Object.fromEntries(entries.map((x: {slot:string; enabled:boolean}) => [x.slot,x.enabled])));
-      setReady(true); setStatus("Draft ready. Media remains local only.");
+      if (Array.isArray(entries)) setUrls(Object.fromEntries(entries.map((x: {slot:string;media?:{url?:string}})=>[x.slot,x.media?.url ?? ""])));
+      setReady(true); setStatus("Draft ready.");
     }).catch(() => { if(active) setStatus("Draft unavailable. Check administrator access and database migration."); });
     return () => { active = false; };
   }, []);
   async function save() {
     setBusy(true);
     try {
-      const r = await fetch("/api/admin/reality-studio/draft", {method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({slots:slots.map(([slot])=>({slot,enabled:enabled[slot] ?? true,media:null}))})});
+      const r = await fetch("/api/admin/reality-studio/draft", {method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({slots:slots.map(([slot])=>({slot,enabled:enabled[slot] ?? true,media:urls[slot]?.trim() ? {url:urls[slot]} : null}))})});
       if (!r.ok) throw new Error("Save failed");
-      setStatus("Slot settings saved. Media files are not saved.");
+      setStatus("Video assignments saved as draft.");
     } catch { setStatus("Save failed. No successful save confirmed."); } finally { setBusy(false); }
   }
   return <div className="space-y-4">
     <h2 className="text-xl font-semibold">Reality Studio</h2>
     <p>Choose media for each presentation moment. Preview uses the customer-facing cinematic frame.</p>
-    <div className="flex gap-3"><button type="button" disabled={!ready || busy} onClick={save}>Save draft settings</button><button type="button" disabled>Publish</button></div><p role="status">{status}</p>
-    <div className="grid gap-4 md:grid-cols-2">{slots.map(([title, description]) => <SlotPreview key={title} title={title} description={description} enabled={enabled[title] ?? true} onEnabled={v=>setEnabled(prev=>({...prev,[title]:v}))} />)}</div>
+    <div className="flex gap-3"><button type="button" disabled={!ready || busy || Object.values(urls).some(u=>!!u.trim() && !realityYoutubeId(u))} onClick={save}>Save draft settings</button><button type="button" disabled>Publish</button></div><p role="status">{status}</p>
+    <div className="grid gap-4 md:grid-cols-2">{slots.map(([title, description]) => <SlotPreview key={title} title={title} description={description} enabled={enabled[title] ?? true} onEnabled={v=>setEnabled(prev=>({...prev,[title]:v}))} url={urls[title] ?? ""} onUrl={v=>setUrls(prev=>({...prev,[title]:v}))} />)}</div>
   </div>;
 }
