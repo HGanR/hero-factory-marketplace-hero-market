@@ -266,6 +266,9 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
           ? crypto.randomUUID()
           : `rv-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     }
+    if (welcomeCenter) {
+      try { window.sessionStorage.setItem("reality-welcome-dossier-session-v1", leadSessionRef.current); } catch { /* Storage may be disabled. */ }
+    }
     return leadSessionRef.current;
   }
   
@@ -278,6 +281,16 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
   const [onboardingStep, setOnboardingStep] = useState<OnboardingStep | null>(null);
   /** Pre-qualification before “Welcome to the Hero Factory! Do you know how to begin?” */
   const [intakeStep, setIntakeStep] = useState<IntakeStep | null>(null);
+
+  // Keep the anonymous dossier identifier stable across same-tab reloads.
+  // Do not persist names, emails, conversation text or appointment details in browser storage.
+  useEffect(() => {
+    if (!welcomeCenter) return;
+    try {
+      const saved = window.sessionStorage.getItem("reality-welcome-dossier-session-v1");
+      if (saved && /^[a-zA-Z0-9-]{1,100}$/.test(saved)) leadSessionRef.current = saved;
+    } catch { /* Storage may be disabled. */ }
+  }, [welcomeCenter]);
 
   // Load user context on mount and when chat opens
   useEffect(() => {
