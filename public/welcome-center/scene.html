@@ -226,7 +226,7 @@ for(let i=0;i<24;i++){
 }
 for(const [mat,matrices] of batches){
  const mesh=new THREE.InstancedMesh(unit,mat,matrices.length);
- matrices.forEach((matrix,i)=>mesh.setMatrixAt(i,matrix));mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();mesh.castShadow=false;mesh.receiveShadow=false;skyline.add(mesh);
+ matrices.forEach((matrix,i)=>mesh.setMatrixAt(i,matrix));mesh.instanceMatrix.needsUpdate=true;mesh.frustumCulled=false;mesh.castShadow=false;mesh.receiveShadow=false;skyline.add(mesh);
 }
 const traffic=[];
 for(let lane=0;lane<2;lane++){
