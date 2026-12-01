@@ -239,6 +239,13 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
   const inputRef = useRef<HTMLInputElement>(null);
   /** Stable per page load — merges CRM updates for one landing visitor. */
   const leadSessionRef = useRef<string | null>(null);
+  const visitorContact = useRef({ name: "", email: "" });
+  const beginBooking = (): string => {
+    const { name, email } = visitorContact.current;
+    setAppointmentData({ name, email });
+    setBookingStep(name ? (email ? "collecting_date" : "collecting_email") : "collecting_name");
+    return name && email ? "I have your contact details from this consultation. What date would you prefer for your appointment?" : name ? "What email should our specialist use to contact you?" : getAppointmentOfferResponse() + "\n\nLet\u0027s start with your **name**. What should I call you?";
+  };
   function getLeadSessionId(): string {
     if (!leadSessionRef.current) {
       leadSessionRef.current =
@@ -395,8 +402,8 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
       if (intakeStep) {
         const sid = getLeadSessionId();
         if (intakeStep === "await_name") {
-          const name = text.trim();
-          if (name.length < 2) {
+          const name = text.trim().replace(/^(?:my name is|call me|i am|i\u0027m)\s+/i, "");
+          if (name.length < 2 || name.length > 80 || /[?@!]/.test(name) || /^(?:can|could|would|will|what|how|why|please|do|does)\b/i.test(name)) {
             reply =
               "Could you share what you'd like me to call you? Even a **first name** is enough so I can address you properly.";
           } else {
@@ -405,6 +412,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
             } catch {
               /* non-blocking — chat continues even if CRM is offline */
             }
+            visitorContact.current.name = name;
             setIntakeStep("await_email");
             reply = `Nice to meet you, **${name}**! Do you mind sharing your **email address**? I'll only use it so our team can follow up if needed, and it shows up in our CRM for the specialists who help new members.`;
           }
@@ -419,6 +427,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
             } catch {
               /* non-blocking */
             }
+            visitorContact.current.email = em.toLowerCase();
             setIntakeStep(welcomeCenter ? "await_referral" : "await_business");
             reply = welcomeCenter ? "How did you hear about us? If a member invited you, please share their name so our team can acknowledge the referral. You can also say skip." : `Thanks! I’ve noted **${em.trim()}**.\n\nDo you have a **current business** today, or are you **planning** to start one in the near future? Reply **current**, **planning**, or **neither**.`;
           }
@@ -554,15 +563,17 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
           case "collecting_name":
             const name = text.trim();
             setAppointmentData(prev => ({ ...prev, name }));
-            setBookingStep("collecting_email");
-            reply = `Great, **${name}**! What email address should our specialist use to contact you if needed?`;
+            visitorContact.current.name = name;
+            setBookingStep(appointmentData.email ? "collecting_date" : "collecting_email");
+            reply = appointmentData.email ? "What date would you prefer for your appointment?" : `Great, **${name}**! What email address should our specialist use to contact you if needed?`;
             break;
             
           case "collecting_email":
             const email = text.trim();
-            if (!email.includes("@")) {
+            if (!looksLikeEmail(email)) {
               reply = "That doesn't look like a valid email address. Please provide a valid email address so our specialist can contact you if needed.";
             } else {
+              visitorContact.current.email = email;
               setAppointmentData(prev => ({ ...prev, email }));
               setBookingStep("collecting_date");
               reply = "Perfect! When would you like to schedule your appointment?\n\nYou can say things like:\n• **March 16, 2026** or **March 16th 2026**\n• **3/16/2026** or **3-16-2026** or **03 16 2026**\n• **March 16th 12pm** (date and time together)\n• **tomorrow** or **next Tuesday**\n\n**Available Hours:**\n• Monday - Friday: 9:00 AM - 9:00 PM\n• Saturday - Sunday: 10:00 AM - 10:00 PM";
@@ -754,8 +765,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
 
       // Check if user wants to schedule an appointment
       if (/(schedule|book|appointment|meet|speak.*specialist|consultation.*time)/i.test(normalized)) {
-        setBookingStep("collecting_name");
-        reply = getAppointmentOfferResponse() + "\n\nLet's start with your **name**. What should I call you?";
+        reply = beginBooking();
         
         setMessages((prev) =>
           prev.filter((m) => m.id !== "typing").concat({
@@ -774,8 +784,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
       
       // Check if the response indicates we should offer an appointment
       if (localResponse === "APPOINTMENT_OFFER") {
-        setBookingStep("collecting_name");
-        reply = getAppointmentOfferResponse() + "\n\nLet's start with your **name**. What should I call you?";
+        reply = beginBooking();
         
         setMessages((prev) =>
           prev.filter((m) => m.id !== "typing").concat({
