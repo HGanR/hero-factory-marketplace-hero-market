@@ -100,6 +100,7 @@ async function postRealityLead(payload: {
   businessStatus?: BusinessIntent;
   businessState?: string | null;
   businessNeeds?: string;
+  referralSource?: string;
 }, welcomeCenter = false): Promise<void> {
   const response = await fetch(welcomeCenter ? "/api/public/welcome-reality-dossier" : "/api/public/landing-reality-lead", {
     method: "POST",
@@ -389,7 +390,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
       setInput("");
       setIsPending(true);
 
-      let reply: string;
+      let reply: string = "";
       const normalized = text.trim().toLowerCase();
 
       if (intakeStep) {
@@ -425,7 +426,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
         } else if (intakeStep === "await_referral") {
           const source = text.trim().slice(0, 500);
           try {
-            if (!/^(skip|prefer not to say)$/i.test(source)) await postRealityLead({ sessionId: sid, businessNeeds: `Referral / discovery source (visitor reported): ${source}` }, true);
+            if (!/^(skip|prefer not to say)$/i.test(source)) await postRealityLead({ sessionId: sid, referralSource: source }, true);
             setIntakeStep("await_business");
             reply = "Thank you. Do you have a **current business**, are you **planning** to start one, or **neither**?";
           } catch {
@@ -534,7 +535,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
         }
         
         // If we have a reply from onboarding flow, send it
-        if (reply! && onboardingStep !== "complete") {
+        if (reply && onboardingStep !== "complete") {
           setMessages((prev) =>
             prev.filter((m) => m.id !== "typing").concat({
               id: `assistant-${Date.now()}`,
@@ -770,7 +771,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
       }
 
       // First, try the local knowledge base for instant response
-      const localResponse = generateRealityResponse(text.trim(), userContext);
+      const localResponse = welcomeCenter && /\bsmart\s+trust\s+os\b/i.test(text) ? "SMART TRUST OS is our trust administration and business organization software. It supports guided trust workflows and organizing trust-related records. A specialist can explain which capabilities are available for your situation. Are you looking to establish a trust or administer an existing one?" : generateRealityResponse(text.trim(), userContext);
       
       // Check if the response indicates we should offer an appointment
       if (localResponse === "APPOINTMENT_OFFER") {
@@ -789,6 +790,12 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
         return;
       }
       
+      if (welcomeCenter) {
+        setMessages(prev => prev.filter(m => m.id !== "typing").concat({ id: `assistant-${Date.now()}`, role: "assistant", content: localResponse, timestamp: new Date() }));
+        setIsPending(false);
+        return;
+      }
+
       try {
         // Also try the API for more dynamic responses
         const res = await fetch("/api/troo-world/npc-chat", {
@@ -810,7 +817,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
         if (res.ok) {
           const data = await res.json();
           // Use API response if available, otherwise use local knowledge base
-          reply = welcomeCenter ? localResponse : (data.response || data.reply || localResponse);
+          reply = data.response || data.reply || localResponse;
           if (data.sessionId) setSessionId(data.sessionId);
         } else {
           // Fall back to local knowledge base
