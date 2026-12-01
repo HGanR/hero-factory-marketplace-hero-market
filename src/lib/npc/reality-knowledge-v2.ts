@@ -224,6 +224,11 @@ const FAQ_NODES: KnowledgeNode[] = [
 ];
 
 const ALL_NODES: KnowledgeNode[] = [
+{"id":"membership","category":"pricing","title":"Membership versus managed installation","content":"Membership and managed system installation are separate offerings. The proposed introductory membership is $29.99 and regular membership is $59.99; confirm current billing terms, availability and inclusions before purchase. Managed installation is separately scoped.","keywords":["membership","subscription","29.99","59.99","monthly","budget"]},
+{"id":"smart_trust","category":"features","title":"SMART TRUST","content":"SMART TRUST supports trust-related document preparation and organizational workflows. It does not replace qualified legal advice. Confirm available workflows and member access before purchasing.","keywords":["smart trust","revocable","irrevocable","trust document"]},
+{"id":"troo_town","category":"features","title":"TROO-TOWN","content":"TROO-TOWN is a virtual business environment. Ask about current property availability, access and terms before committing to a storefront or office.","keywords":["troo-town","troo town","virtual property","storefront"]},
+{"id":"nft_studio","category":"features","title":"NFT Studio","content":"NFT Studio supports digital artwork creation and editing. Confirm current export, minting and purchase availability separately.","keywords":["nft studio","digital artwork","nft art"]},
+{"id":"ai_services","category":"features","title":"AI business services","content":"Ask about research, marketing, custom agents and workflow automation. Bentley is associated with research and marketing; scope and availability must be confirmed before quoting.","keywords":["bentley","custom agent","ai agency","automation"]},
   ...PLATFORM_NODES,
   ...POSITIONING_NODES,
   ...PRICING_NODES,
@@ -248,7 +253,7 @@ export function retrieveKnowledge(
 
     // Keyword match
     for (const kw of node.keywords) {
-      if (q.includes(kw.toLowerCase())) score += 10;
+      if (q.includes(kw.toLowerCase())) score += kw.includes(" ") ? 18 : 10;
     }
 
     // Word overlap with title/content
