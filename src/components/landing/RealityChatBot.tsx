@@ -10,6 +10,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { X, Send, Calendar, Clock } from "lucide-react";
 import Image from "next/image";
+import RealityCinematicScreen from "./RealityCinematicScreen";
 import { generateRealityResponse, getAppointmentOfferResponse } from "@/lib/npc/reality-knowledge";
 import { parseAppointmentDate } from "@/lib/parse-appointment-date";
 
@@ -212,9 +213,7 @@ function RealityShowcase({ messages }: { messages: Message[] }) {
   }, [topic]);
   const active = topic || SHOWCASE_TOPICS[idleIndex];
   return <section aria-label="Reality product showcase" className="shrink-0 mx-3 mt-2 rounded-lg border border-cyan-800 bg-slate-950 p-3 text-cyan-100">
-    <p className="text-xs text-cyan-400">PRODUCT SHOWCASE</p>
-    <p className="font-semibold text-sm">{active.title}</p>
-    <p className="text-xs">{active.description}</p>
+    <RealityCinematicScreen title={active.title} description={active.description} />
   </section>;
 }
 
