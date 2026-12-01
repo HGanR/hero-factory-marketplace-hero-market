@@ -236,7 +236,20 @@ for(let lane=0;lane<2;lane++){
  for(const side of [-1,1]){box(200,.12,.12,0,elevation+.36,z+side*1.65,railLight,district).castShadow=false;}
  for(let x=-96;x<=96;x+=16){box(.65,elevation,1.15,x,elevation/2,z,titanium,district).castShadow=false;box(1.8,.45,3.5,x,elevation-.65,z,titanium,district).castShadow=false;}
  const train=new THREE.Group();district.add(train);train.position.set(0,elevation+1.1,z);
- for(let j=0;j<4;j++){box(5.5,1.5,2.2,j*5.7,0,0,champagne,train).castShadow=false;box(5.1,.55,.04,j*5.7,.15,1.12,blueGlow,train).castShadow=false;}
+ const trainShell=M(0xb9c6d1,{metalness:.78,roughness:.23}),trainTrim=M(0x182735,{metalness:.6,roughness:.3}),trainGlass=M(0x31536b,{metalness:.5,roughness:.12});
+ for(let j=0;j<4;j++){const x=j*5.7;
+ box(5.25,1.25,2.05,x,0,0,trainShell,train).castShadow=false;
+ const roof=new THREE.Mesh(new THREE.CylinderGeometry(1.03,1.03,5.25,16,1,false,0,Math.PI),trainShell);roof.rotation.z=Math.PI/2;roof.scale.x=.30;roof.position.set(x,.58,0);train.add(roof);
+ for(const side of [-1,1]){for(let k=0;k<4;k++)box(.83,.58,.035,x-1.8+k*1.12,.23,side*1.035,trainGlass,train).castShadow=false;
+ box(.55,1.1,.045,x+2.12,-.05,side*1.04,trainTrim,train).castShadow=false;
+ box(5.2,.075,.045,x,-.43,side*1.04,blueGlow,train).castShadow=false;}
+ for(const dx of [-1.65,1.65]){box(.8,.32,1.65,x+dx,-.77,0,trainTrim,train).castShadow=false;}
+ if(j<3)box(.48,.9,1.65,x+2.85,0,0,trainTrim,train).castShadow=false;
+ }
+ for(const end of [-1,1]){const x=end<0?-2.62:19.72;const nose=new THREE.Mesh(new THREE.SphereGeometry(1,20,12),trainShell);nose.scale.set(.95,.68,1.02);nose.position.set(x,0,0);train.add(nose);
+ const visor=new THREE.Mesh(new THREE.SphereGeometry(1,20,12),trainGlass);visor.scale.set(.72,.31,.94);visor.position.set(x+end*.43,.24,0);train.add(visor);
+ for(const side of [-1,1])box(.12,.12,.22,x+end*.75,-.25,side*.47,blueGlow,train).castShadow=false;
+ }
  traffic.push({object:train,speed:lane? -8:8,offset:lane*90});
 }
 for(let i=0;i<5;i++){const ship=new THREE.Group();district.add(ship);ship.position.set(0,22+i*3,-43-i*7);const hull=new THREE.Mesh(new THREE.SphereGeometry(1,12,8),titanium);hull.scale.set(3,.4,1);ship.add(hull);box(2,.12,.5,0,-.3,0,blueGlow,ship).castShadow=false;traffic.push({object:ship,speed:i%2? -5:5,offset:i*37});}
@@ -258,7 +271,7 @@ let globePaused=false;const globeButton=document.createElement('button');globeBu
  ring(crown,0,24,-2,12,.09,neon);ring(crown,0,24,-2,11.6,.035,neon);
  const med=new THREE.Mesh(new THREE.CylinderGeometry(2.15,2.15,.3,64),darkMetal);med.rotation.x=Math.PI/2;med.position.set(0,13,5);crown.add(med);ring(crown,0,13,5.2,2.15,.13,amber,true);const emblem=new THREE.Mesh(new THREE.ExtrudeGeometry(shp(L.T[0]),{depth:.12,bevelEnabled:true,bevelThickness:.04,bevelSize:.04,bevelSegments:3}),amber);emblem.scale.setScalar(.85);emblem.position.set(-.935,11.72,5.39);crown.add(emblem);
  label(crown,'TROO HQ',0,8.4,12.8,15,1.8);signMesh.visible=false;float.visible=false;
- function service(name,x,z,r,arena=false){const p=new THREE.Group();p.position.set(x,0,z);district.add(p);const base=new THREE.Mesh(new THREE.CylinderGeometry(r,r,1,48),darkMetal);base.position.y=.5;p.add(base);const body=new THREE.Mesh(new THREE.CylinderGeometry(r*.91,r*.95,5,48),glassBlue);body.position.y=3.5;p.add(body);const roof=new THREE.Mesh(new THREE.SphereGeometry(r,48,20,0,Math.PI*2,0,Math.PI/2),darkMetal);roof.scale.y=arena?.65:.28;roof.position.y=6;p.add(roof);for(let i=0;i<24;i++){const a=i*Math.PI/12;beam(p,[Math.sin(a)*r*.94,1,Math.cos(a)*r*.94],[Math.sin(a)*r*.94,6,Math.cos(a)*r*.94],.055,i%3?amber:neon);if(arena){const curve=new THREE.CatmullRomCurve3([0,.25,.5,.75,1].map(t=>new THREE.Vector3(Math.sin(a)*r*Math.cos(t*Math.PI/2),6+r*.65*Math.sin(t*Math.PI/2),Math.cos(a)*r*Math.cos(t*Math.PI/2))));p.add(new THREE.Mesh(new THREE.TubeGeometry(curve,16,.065,6,false),neon));}}ring(p,0,6,0,r,.1,neon);ring(p,0,1,0,r,.07,amber);label(p,name,0,4.5,r+.1,r*1.65,1.6);return p}
+ function service(name,x,z,r,arena=false){const p=new THREE.Group();p.position.set(x,0,z);district.add(p);const base=new THREE.Mesh(new THREE.CylinderGeometry(r,r,1,48),darkMetal);base.position.y=.5;p.add(base);const body=new THREE.Mesh(new THREE.CylinderGeometry(r*.91,r*.95,5,48),new THREE.MeshPhysicalMaterial({color:0x9bc9e1,metalness:.05,roughness:.12,transparent:true,opacity:.19,depthWrite:false,side:THREE.DoubleSide}));body.position.y=3.5;p.add(body);const roof=new THREE.Mesh(new THREE.SphereGeometry(r,48,20,0,Math.PI*2,0,Math.PI/2),darkMetal);roof.scale.y=arena?.65:.28;roof.position.y=6;p.add(roof);for(let i=0;i<24;i++){const a=i*Math.PI/12;beam(p,[Math.sin(a)*r*.94,1,Math.cos(a)*r*.94],[Math.sin(a)*r*.94,6,Math.cos(a)*r*.94],.055,i%3?amber:neon);if(arena){const curve=new THREE.CatmullRomCurve3([0,.25,.5,.75,1].map(t=>new THREE.Vector3(Math.sin(a)*r*Math.cos(t*Math.PI/2),6+r*.65*Math.sin(t*Math.PI/2),Math.cos(a)*r*Math.cos(t*Math.PI/2))));p.add(new THREE.Mesh(new THREE.TubeGeometry(curve,16,.065,6,false),neon));}}ring(p,0,6,0,r,.1,neon);ring(p,0,1,0,r,.07,amber);label(p,name,0,4.5,r+.1,r*1.65,1.6);return p}
  service('TROOTHHURTZ ARENA',-24,-17,10,true);service('NFT STUDIO',-16,9,6);service('ASSET EXCHANGE',23,9,6);service('MARKETPLACE',31,-18,8);
  label(district,'TROOTHHURTZ',-37,18,-53.7,7,10);
  globeMesh.material.color.setHex(0x008cff);globeMesh.material.opacity=.95;globeRing.material=neon;
@@ -302,12 +315,18 @@ let globePaused=false;const globeButton=document.createElement('button');globeBu
  const services=district.children.filter(o=>o.isGroup&&o.position.y===0&&Math.abs(o.position.x)>10);
  services.forEach((p,i)=>{
  const r=[10,6,6,8][i];if(!r)return;
- const facadeGlass=M(0x142d48,{metalness:.65,roughness:.16});
+ const facadeGlass=new THREE.MeshPhysicalMaterial({color:0x9bc9e1,roughness:.13,metalness:.08,transparent:true,opacity:.28,depthWrite:false,side:THREE.DoubleSide});
+ const interior=M(0x4c514f,{roughness:.65}), ceiling=M(0xddd3ba,{emissive:0xffc68a,emissiveIntensity:.28});
  for(let j=0;j<2;j++){
  const y=1.8+j*2.25;
+ const floor=new THREE.Mesh(new THREE.CylinderGeometry(r*.89,r*.89,.18,48),interior);floor.position.y=y-.65;p.add(floor);
  const band=new THREE.Mesh(new THREE.CylinderGeometry(r*.98,r*.98,.28,64),polished);band.position.y=y;p.add(band);
  ring(p,0,y+.18,0,r*.99,.055,luminous);
- for(let k=0;k<20;k++){const a=(k+.5)*Math.PI*2/20;const pane=box(r*.22,1.45,.09,Math.sin(a)*r*.965,y+1,Math.cos(a)*r*.965,k%4===0?facadeGlass:M(0x503d28,{emissive:0xffa842,emissiveIntensity:.65,metalness:.2}),p);pane.rotation.y=a;}
+ ring(p,0,y+1.85,0,r*.65,.07,ceiling);
+ for(let k=0;k<24;k++){const a=(k+.5)*Math.PI*2/24;const pane=box(r*.24,1.62,.045,Math.sin(a)*r*.965,y+1,Math.cos(a)*r*.965,facadeGlass,p);pane.rotation.y=a;pane.castShadow=false;
+ const b=k*Math.PI*2/24;const mullion=box(.12,1.95,.15,Math.sin(b)*r*.97,y+1,Math.cos(b)*r*.97,darkMetal,p);mullion.rotation.y=b;
+ if(k%4===0){box(.35,1.9,.35,Math.sin(a)*r*.58,y+1,Math.cos(a)*r*.58,interior,p);const display=box(1.1,.65,.65,Math.sin(a)*r*.70,y+.1,Math.cos(a)*r*.70,ceiling,p);display.rotation.y=a;}
+ }
  }
  if(i!==0){const upper=new THREE.Mesh(new THREE.CylinderGeometry(r*.68,r*.78,2.4, i===2?8:48),facadeGlass);upper.position.y=7;p.add(upper);ring(p,0,8.25,0,r*.7,.09,electric);}
  });
