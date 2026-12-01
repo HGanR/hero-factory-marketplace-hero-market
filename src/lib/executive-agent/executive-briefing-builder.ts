@@ -1,4 +1,5 @@
 import "server-only";
+import { and, asc, eq, gte, lte } from "drizzle-orm";
 import { registrationBriefingActivity } from "@/lib/analytics/registration-briefing";
 
 import type { MySql2Database } from "drizzle-orm/mysql2";
@@ -216,6 +217,26 @@ export async function buildExecutiveDailyBriefing(
   }));
 
   const agentSignals: ExecutiveBriefingBullet[] = [];
+  // Read confirmed consultations from the existing appointment store.
+  const upcomingConsultations = await safePick(() => db.select({
+    appointmentId: schema.specialistAppointments.appointmentId,
+    appointmentDate: schema.specialistAppointments.appointmentDate,
+    appointmentType: schema.specialistAppointments.appointmentType,
+  }).from(schema.specialistAppointments).where(and(
+    eq(schema.specialistAppointments.status, "scheduled"),
+    eq(schema.specialistAppointments.bookedVia, "reality_chatbot"),
+    gte(schema.specialistAppointments.appointmentDate, now),
+    lte(schema.specialistAppointments.appointmentDate, new Date(now.getTime() + 7 * 86400000))
+  )).orderBy(asc(schema.specialistAppointments.appointmentDate)).limit(50));
+  if (upcomingConsultations === undefined) {
+    agentSignals.push({ title: "REALITY consultations", detail: "Consultation records unavailable; verify the appointment queue." });
+  } else {
+    agentSignals.push({ title: "REALITY consultations (next 7 days)", detail: `${upcomingConsultations.length}${upcomingConsultations.length === 50 ? "+" : ""} confirmed consultations in the upcoming queue. Review appointment records for manual follow-up and ATLAS preparation.` });
+    for (const appointment of upcomingConsultations.slice(0, 10)) {
+      agentSignals.push({ title: rt(`REALITY consultation ${appointment.appointmentId}`), detail: rt(`${new Date(appointment.appointmentDate).toISOString()} UTC — ${appointment.appointmentType}. Prepare consultation brief; no automatic outreach.`) });
+    }
+  }
+
   const registrations=platform?.siteTraffic?.registrationActivity ?? registrationBriefingActivity(platform?.siteTraffic?.landingCtas ?? []);
   agentSignals.push({title:"New account registrations (7 days)",detail:platform?.siteTraffic
     ? `${registrations.total} registrations recorded: ${registrations.mobile} mobile app, ${registrations.website} website. New accounts enter the pending approval queue; approved status is separate.`
