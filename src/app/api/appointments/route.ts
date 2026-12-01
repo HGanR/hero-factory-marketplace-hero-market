@@ -92,7 +92,7 @@ export async function GET(req: NextRequest) {
         console.log("[Appointments API] Booked count:", booked.length);
       } catch (dbError) {
         console.error("[Appointments API] DB query error:", dbError);
-        // Continue with empty booked slots - all times available
+        return NextResponse.json({ error: "Appointment availability temporarily unavailable", availableSlots: [] }, { status: 503 });
       }
       
       const availableSlots = getAvailableSlots(targetDate, bookedDates);
