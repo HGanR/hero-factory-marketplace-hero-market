@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, gte, lte } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { registrationBriefingActivity } from "@/lib/analytics/registration-briefing";
 
 import type { MySql2Database } from "drizzle-orm/mysql2";
@@ -217,6 +217,19 @@ export async function buildExecutiveDailyBriefing(
   }));
 
   const agentSignals: ExecutiveBriefingBullet[] = [];
+  const dossierOwner = Number(process.env.REALITY_LANDING_CRM_OWNER_USER_ID);
+  if (Number.isSafeInteger(dossierOwner) && dossierOwner > 0 && dossierOwner === adminUserId) {
+    const dossiers = await safePick(() => db.select({ id: schema.crm_contacts.id, customFields: schema.crm_contacts.customFields }).from(schema.crm_contacts).where(and(eq(schema.crm_contacts.userId, dossierOwner), sql`JSON_EXTRACT(${schema.crm_contacts.customFields}, '$.realityWelcomeDossier') IS NOT NULL`)).orderBy(desc(schema.crm_contacts.updatedAt)).limit(20));
+    if (!dossiers) agentSignals.push({ title: "REALITY dossiers", detail: "Dossier retrieval unavailable." });
+    for (const row of dossiers ?? []) {
+      try {
+        const fields = typeof row.customFields === "string" ? JSON.parse(row.customFields) : row.customFields;
+        const dossier = (fields as { realityWelcomeDossier?: { revision?: number; businessNeeds?: string } } | null)?.realityWelcomeDossier;
+        if (!dossier) continue;
+        agentSignals.push({ title: rt(`REALITY dossier ${row.id} / revision ${dossier.revision ?? 1}`), detail: "Visitor-reported, pending review. ATLAS: review CRM dossier and prepare internal consultation strategy; no automatic outreach." });
+      } catch { /* malformed legacy metadata */ }
+    }
+  }
   // Read confirmed consultations from the existing appointment store.
   const upcomingConsultations = await safePick(() => db.select({
     appointmentId: schema.specialistAppointments.appointmentId,
