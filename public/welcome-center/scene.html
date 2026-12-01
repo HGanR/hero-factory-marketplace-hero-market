@@ -200,13 +200,32 @@ const globeMesh=new THREE.Mesh(new THREE.SphereGeometry(1.65,24,16),new THREE.Me
 const globeRing=new THREE.Mesh(new THREE.TorusGeometry(1.95,.035,8,48),blueGlow);globeRing.rotation.x=Math.PI/2;globe.add(globeRing);
 box(2.4,.25,2.4,-3,.2,10,titanium);box(.5,1.2,.5,-3,.85,10,champagne);
 let globePaused=false;const globeButton=document.createElement('button');globeButton.textContent='Pause globe';document.getElementById('ui').appendChild(globeButton);globeButton.onclick=()=>{globePaused=!globePaused;globeButton.textContent=globePaused?'Rotate globe':'Pause globe'};
+
+ // Architectural crown and independent service-front models; reception remains unchanged.
+ const neon=new THREE.MeshBasicMaterial({color:0x00aaff}), amber=new THREE.MeshBasicMaterial({color:0xffbf45});
+ const darkMetal=M(0x101c30,{metalness:.9,roughness:.19}), glassBlue=M(0x183c65,{metalness:.8,roughness:.12});
+ function ring(p,x,y,z,r,t,m,vertical=false){const o=new THREE.Mesh(new THREE.TorusGeometry(r,t,10,64),m);if(!vertical)o.rotation.x=Math.PI/2;o.position.set(x,y,z);p.add(o);return o}
+ function label(p,txt,x,y,z,w,h){const c=document.createElement('canvas');c.width=1024;c.height=256;const g=c.getContext('2d');g.fillStyle='#071323';g.fillRect(0,0,1024,256);g.strokeStyle='#ffbd45';g.lineWidth=12;g.strokeRect(8,8,1008,240);g.fillStyle='#fff2c8';g.font='bold 94px Arial';g.textAlign='center';g.textBaseline='middle';g.fillText(txt,512,128,960);const o=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c)}));o.position.set(x,y,z);p.add(o);return o}
+ function beam(p,a,b,r,m){const v=new THREE.Vector3(...b).sub(new THREE.Vector3(...a));const o=new THREE.Mesh(new THREE.CylinderGeometry(r,r,v.length(),10),m);o.position.copy(new THREE.Vector3(...a).addScaledVector(v,.5));o.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize());p.add(o);return o}
+ const crown=new THREE.Group();crown.position.set(3.8,0,-5.5);scene.add(crown);
+ for(let i=0;i<5;i++){const x=(i-2)*2.7,h=19+(2-Math.abs(i-2))*7;const o=new THREE.Mesh(new THREE.CylinderGeometry(.85,2.05,h-8,8),glassBlue);o.position.set(x,(h+8)/2,-3);crown.add(o);for(const side of [-1,1]){beam(crown,[x+side*1.7,8,-1],[x+side*.65,h,-2],.12,amber);beam(crown,[x+side*1.45,8,-.8],[x+side*.5,h,-1.8],.065,neon)}for(let y=9;y<h-1;y+=1.6)box(1.4,.12,.08,x,y,-1.65,amber,crown);}
+ for(const side of [-1,1]){const curve=new THREE.CatmullRomCurve3([[side*9,7.8,5],[side*7,13,4],[side*4,20,1],[side*1.5,30,-3]].map(a=>new THREE.Vector3(...a)));for(const [r,m] of [[.48,darkMetal],[.12,neon]]){const o=new THREE.Mesh(new THREE.TubeGeometry(curve,48,r,10,false),m);if(r<.2)o.position.z=.45;crown.add(o)}}
+ ring(crown,0,24,-2,12,.09,neon);ring(crown,0,24,-2,11.6,.035,neon);
+ const med=new THREE.Mesh(new THREE.CylinderGeometry(2.15,2.15,.3,64),darkMetal);med.rotation.x=Math.PI/2;med.position.set(0,13,5);crown.add(med);ring(crown,0,13,5.2,2.15,.13,amber,true);label(crown,'T',0,13,5.38,2.5,1.8);
+ label(crown,'TROO HQ',0,9,9.65,12,1.8);signMesh.visible=false;float.visible=false;
+ function service(name,x,z,r,arena=false){const p=new THREE.Group();p.position.set(x,0,z);district.add(p);const base=new THREE.Mesh(new THREE.CylinderGeometry(r,r,1,48),darkMetal);base.position.y=.5;p.add(base);const body=new THREE.Mesh(new THREE.CylinderGeometry(r*.91,r*.95,5,48),glassBlue);body.position.y=3.5;p.add(body);const roof=new THREE.Mesh(new THREE.SphereGeometry(r,48,20,0,Math.PI*2,0,Math.PI/2),darkMetal);roof.scale.y=arena?.65:.28;roof.position.y=6;p.add(roof);for(let i=0;i<24;i++){const a=i*Math.PI/12;beam(p,[Math.sin(a)*r*.94,1,Math.cos(a)*r*.94],[Math.sin(a)*r*.94,6,Math.cos(a)*r*.94],.055,i%3?amber:neon);if(arena){const curve=new THREE.CatmullRomCurve3([0,.25,.5,.75,1].map(t=>new THREE.Vector3(Math.sin(a)*r*Math.cos(t*Math.PI/2),6+r*.65*Math.sin(t*Math.PI/2),Math.cos(a)*r*Math.cos(t*Math.PI/2))));p.add(new THREE.Mesh(new THREE.TubeGeometry(curve,16,.065,6,false),neon));}}ring(p,0,6,0,r,.1,neon);ring(p,0,1,0,r,.07,amber);label(p,name,0,4.5,r+.1,r*1.65,1.6);return p}
+ service('TROOTHHURTZ ARENA',-24,-17,10,true);service('NFT STUDIO',-16,9,6);service('ASSET EXCHANGE',23,9,6);service('MARKETPLACE',31,-18,8);
+ label(district,'TROOTHHURTZ',-37,18,-53.7,7,10);
+ globeMesh.material.color.setHex(0x008cff);globeMesh.material.opacity=.95;globeRing.material=neon;
+ ring(globe,0,0,0,2.1,.06,neon);ring(scene,-3,.4,10,2.5,.09,neon);ring(scene,-3,.4,10,2.8,.06,amber);
+ 
 // ---------- camera
-const look=new THREE.Vector3(),tgt=new THREE.Vector3(3,7,0);
+const look=new THREE.Vector3(),tgt=new THREE.Vector3(3,10,0);
 const pc=new THREE.CatmullRomCurve3([[36,6,60],[18,14,52],[2,22,45],[-8,18,38],[-2,8,30],[3.5,3.4,21]].map(a=>new THREE.Vector3(...a)));
-const lc=new THREE.CatmullRomCurve3([[0,26,0],[0,26,0],[0,26,0],[0,20,0],[2,9,0],[3.5,3.6,0]].map(a=>new THREE.Vector3(...a)));
+const lc=new THREE.CatmullRomCurve3([[3.8,18,-5],[3.8,18,-5],[3.8,15,-5],[3.8,12,-5],[2,9,0],[3.5,3.6,0]].map(a=>new THREE.Vector3(...a)));
 const DUR=13;let mode='intro',t0=performance.now(),th=0,ph=1.3,rad=32;
 const hint=document.getElementById('hint'),skip=document.getElementById('skip'),replay=document.getElementById('replay');
-function takeControl(){if(mode!=='intro')return;mode='free';const o=cam.position.clone().sub(tgt);rad=25;th=0;ph=1.43;
+function takeControl(){if(mode!=='intro')return;mode='free';const o=cam.position.clone().sub(tgt);rad=32;th=0;ph=1.35;
 skip.hidden=true;replay.hidden=false;hint.textContent='Drag to orbit · Scroll to zoom'}
 function startIntro(){mode='intro';t0=performance.now();skip.hidden=false;replay.hidden=true;hint.textContent=''}
 skip.onclick=takeControl;replay.onclick=startIntro;
@@ -229,9 +248,9 @@ let drag=null;const cv=renderer.domElement;
 cv.addEventListener('pointerdown',e=>{if(mode==='intro')takeControl();drag=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId)});
 cv.addEventListener('pointermove',e=>{if(!drag||mode!=='free')return;th=Math.max(-.38,Math.min(.38,th-(e.clientX-drag[0])*.005));ph=Math.min(1.52,Math.max(1.25,ph-(e.clientY-drag[1])*.005));drag=[e.clientX,e.clientY]});
 cv.addEventListener('pointerup',()=>drag=null);cv.addEventListener('pointercancel',()=>drag=null);cv.addEventListener('lostpointercapture',()=>drag=null);
-cv.addEventListener('wheel',e=>{e.preventDefault();if(mode==='free')rad=Math.min(32,Math.max(19,rad*(1+e.deltaY*.001)))},{passive:false});
+cv.addEventListener('wheel',e=>{e.preventDefault();if(mode==='free')rad=Math.min(48,Math.max(19,rad*(1+e.deltaY*.001)))},{passive:false});
 function resize(){renderer.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
-addEventListener('resize',resize);resize();setMode(new Date().getHours()<7||new Date().getHours()>=19);
+addEventListener('resize',resize);resize();setMode(true);
 // ---------- loop
 const clock=new THREE.Clock();
 renderer.setAnimationLoop(()=>{const t=clock.getElapsedTime();
