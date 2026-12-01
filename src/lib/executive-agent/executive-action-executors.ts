@@ -1,7 +1,7 @@
 import "server-only";
 
 import { randomUUID, createHash } from "crypto";
-import { eq, and } from "drizzle-orm";
+import { eq, and, isNull, sql } from "drizzle-orm";
 import type { MySql2Database } from "drizzle-orm/mysql2";
 import * as schema from "@/lib/db/schema";
 import { aiAgents, campaigns, clients, clientNotes, executiveAgentApprovals } from "@/lib/db/schema";
@@ -874,6 +874,22 @@ export async function executeExecutiveApprovedAction(
       result,
     });
     return result;
+  }
+
+  // Consume the execution claim before any side effect. Interrupted claims
+  // must be reconciled manually, never automatically retried.
+  const [claim] = await db.update(executiveAgentApprovals)
+    .set({ executedAt: new Date() })
+    .where(and(
+      eq(executiveAgentApprovals.id, approval.id),
+      eq(executiveAgentApprovals.adminUserId, adminUserId),
+      eq(executiveAgentApprovals.status, "approved"),
+      isNull(executiveAgentApprovals.executedAt),
+      sql`BINARY ${executiveAgentApprovals.payloadJson} = BINARY ${approval.payloadJson}`,
+      sql`BINARY ${executiveAgentApprovals.proposedAction} = BINARY ${action}`
+    ));
+  if (claim.affectedRows !== 1) {
+    return { ok: false, status: "failed", message: "Execution claim unavailable; do not retry without reconciliation." };
   }
 
   const exec = EXECUTIVE_ACTION_EXECUTORS[action];
