@@ -171,6 +171,35 @@ let cx=0;for(const ch of 'TROO-TOWN')cx+=glyph(ch,cx,0,1)+.45;
 cx+=.1;let tx=cx;tx+=glyph('T',tx,2.05,.32)+.12;tx+=glyph('M',tx,2.05,.32);
 word.children.forEach(c=>c.position.x-=tx/2);
 const float=new THREE.Group();float.add(word);float.scale.setScalar(1.15);float.position.set(0,26,0);scene.add(float);
+// ---------- living district (scenery only)
+const district=new THREE.Group();scene.add(district);
+const blueGlow=M(0x28baff,{emissive:0x008cff,emissiveIntensity:2});
+const facade=M(0x233e58,{metalness:.8,roughness:.22});
+const windowGeo=new THREE.BoxGeometry(.72,.55,.06);
+const windows=new THREE.InstancedMesh(windowGeo,new THREE.MeshBasicMaterial({color:0xffffff}),2400);
+let wi=0;const dummy=new THREE.Object3D();
+for(let i=0;i<24;i++){
+ const x=(i%12-5.5)*15,z=-58-Math.floor(i/12)*32,h=14+rnd()*34,w=7+rnd()*4;
+ box(w,h,8,x,h/2,z,facade,district).castShadow=false;
+ box(w+.15,.16,8.15,x,h,z,blueGlow,district).castShadow=false;
+ for(let y=2;y<h-1;y+=2.3)for(let a=-w/2+1;a<w/2-.5;a+=1.5){
+ if(wi>=2400)break;dummy.position.set(x+a,y,z+4.04);dummy.updateMatrix();windows.setMatrixAt(wi,dummy.matrix);windows.setColorAt(wi++,new THREE.Color(rnd()>.35?0xffd69a:0x4b9fc7));
+ }
+}
+windows.count=wi;district.add(windows);
+const traffic=[];
+for(let lane=0;lane<2;lane++){
+ const z=-31-lane*5;box(180,.4,3,0,5,z,titanium,district).castShadow=false;
+ const train=new THREE.Group();district.add(train);train.position.set(0,6,z);
+ for(let j=0;j<4;j++){box(5.5,1.5,2.2,j*5.7,0,0,champagne,train).castShadow=false;box(5.1,.55,.04,j*5.7,.15,1.12,blueGlow,train).castShadow=false;}
+ traffic.push({object:train,speed:lane? -8:8,offset:lane*90});
+}
+for(let i=0;i<5;i++){const ship=new THREE.Group();district.add(ship);ship.position.set(0,22+i*3,-43-i*7);const hull=new THREE.Mesh(new THREE.SphereGeometry(1,12,8),titanium);hull.scale.set(3,.4,1);ship.add(hull);box(2,.12,.5,0,-.3,0,blueGlow,ship).castShadow=false;traffic.push({object:ship,speed:i%2? -5:5,offset:i*37});}
+const globe=new THREE.Group();globe.position.set(-3,3.2,10);scene.add(globe);
+const globeMesh=new THREE.Mesh(new THREE.SphereGeometry(1.65,24,16),new THREE.MeshBasicMaterial({color:0x39cfff,wireframe:true,transparent:true,opacity:.65}));globe.add(globeMesh);
+const globeRing=new THREE.Mesh(new THREE.TorusGeometry(1.95,.035,8,48),blueGlow);globeRing.rotation.x=Math.PI/2;globe.add(globeRing);
+box(2.4,.25,2.4,-3,.2,10,titanium);box(.5,1.2,.5,-3,.85,10,champagne);
+let globePaused=false;const globeButton=document.createElement('button');globeButton.textContent='Pause globe';document.getElementById('ui').appendChild(globeButton);globeButton.onclick=()=>{globePaused=!globePaused;globeButton.textContent=globePaused?'Rotate globe':'Pause globe'};
 // ---------- camera
 const look=new THREE.Vector3(),tgt=new THREE.Vector3(3,7,0);
 const pc=new THREE.CatmullRomCurve3([[36,6,60],[18,14,52],[2,22,45],[-8,18,38],[-2,8,30],[3.5,3.4,21]].map(a=>new THREE.Vector3(...a)));
@@ -206,6 +235,7 @@ addEventListener('resize',resize);resize();setMode(new Date().getHours()<7||new 
 // ---------- loop
 const clock=new THREE.Clock();
 renderer.setAnimationLoop(()=>{const t=clock.getElapsedTime();
+traffic.forEach(v=>{v.object.position.x=((v.offset+v.speed*t)%200+200)%200-100});if(!globePaused)globeMesh.rotation.y=t*.25;globeButton.hidden=mode==='inside'||mode==='walk';
 float.position.y=26+Math.sin(t*.8)*.55;float.rotation.y=Math.sin(t*.3)*.06;float.rotation.z=Math.sin(t*.5)*.01;
 const c=t%7;if(c<1.6){const u=c/1.6;shim.position.set(-20+40*u,float.position.y,8);shim.intensity=(night?9:6)*Math.sin(Math.PI*u)}else shim.intensity=0;
 fountains.forEach(f=>{for(let i=0;i<f.ph.length;i++){const q=f.ph[i],u=(t*.55+q[0])%1,r=q[2]*u;f.pos[i*3]=Math.cos(q[1])*r;f.pos[i*3+1]=1.9+4*u*(1-u)*2.4;f.pos[i*3+2]=Math.sin(q[1])*r}f.geo.attributes.position.needsUpdate=true});
