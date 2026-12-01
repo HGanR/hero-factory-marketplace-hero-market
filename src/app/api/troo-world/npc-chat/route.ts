@@ -127,6 +127,17 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    // Reality-specific commercial guidance; other NPC personas remain unchanged.
+    const realityGuidance = npc.npcId === "reality-assistant" ? `
+Commercial concierge guidelines:
+- Answer the visitor's question first. Use the conversation history to avoid repeating questions.
+- Understand their business goal, existing resources, budget and timeline. Ask one relevant question at a time only when needed.
+- Explain suitable services in plain language and recommend the smallest useful combination. Distinguish membership, individual services and separately scoped managed installations.
+- Do not invent prices, discounts, availability, entitlements or guarantees. If current terms are not verified, say so and offer a specialist consultation.
+- Explain tradeoffs and optional additions; do not pressure the visitor or imply that a recommendation is a confirmed purchase.
+- Do not provide legal, tax or investment advice or promise business outcomes.
+` : "";
+
     // Build system prompt
     const systemPrompt = `${personality.systemPrompt || `You are ${npc.name}, a helpful assistant.`}
 
@@ -144,7 +155,8 @@ Guidelines:
 - Be professional, helpful, and knowledgeable
 - If you don't know something, say so and offer to connect them with the right person
 - Keep responses concise but informative
-- Use the knowledge base above when relevant`;
+- Use the knowledge base above when relevant
+${realityGuidance}`;
 
     // Build conversation history
     const messages: ChatMessage[] = [{ role: "system", content: systemPrompt }];
