@@ -71,7 +71,7 @@ function getInitialGreeting(context: UserContext): string {
   return `Hi! I'm **REALITY**, your AI guide for Hero Market. Do you mind sharing your **name** so I can address you correctly?`;
 }
 
-type IntakeStep = "await_referral" | "await_name" | "await_email" | "await_business" | "await_state";
+type IntakeStep = "await_referral" | "await_name" | "await_email" | "await_business" | "await_state" | "await_business_needs";
 
 type BusinessIntent = "has_business" | "planning" | "neither";
 
@@ -259,6 +259,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
   const [onboardingStep, setOnboardingStep] = useState<OnboardingStep | null>(null);
   /** Pre-qualification before “Welcome to the Hero Factory! Do you know how to begin?” */
   const [intakeStep, setIntakeStep] = useState<IntakeStep | null>(null);
+  const visitorContext = useRef<{ name?: string; intent?: BusinessIntent; state?: string; needs?: string }>({});
 
   // Load user context on mount and when chat opens
   useEffect(() => {
@@ -406,6 +407,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
             } catch {
               /* non-blocking — chat continues even if CRM is offline */
             }
+            visitorContext.current.name = name;
             setIntakeStep("await_email");
             reply = `Nice to meet you, **${name}**! Do you mind sharing your **email address**? I'll only use it so our team can follow up if needed, and it shows up in our CRM for the specialists who help new members.`;
           }
@@ -443,6 +445,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
             } catch {
               /* non-blocking */
             }
+            visitorContext.current.intent = intent;
             if (intent === "has_business" || intent === "planning") {
               setIntakeStep("await_state");
               reply =
@@ -463,10 +466,19 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
             } catch {
               /* non-blocking */
             }
-            setIntakeStep(null);
-            setOnboardingStep("asked_if_know");
-            reply = `Welcome to the **Hero Factory**! Do you know how to begin?`;
+            visitorContext.current.state = st;
+            setIntakeStep(welcomeCenter ? "await_business_needs" : null);
+            setOnboardingStep(welcomeCenter ? null : "asked_if_know");
+            reply = welcomeCenter ? `Thanks, ${visitorContext.current.name || "there"}. What kind of business do you ${visitorContext.current.intent === "planning" ? "plan to start" : "operate"}, and what is your biggest challenge right now?` : `Welcome to the **Hero Factory**! Do you know how to begin?`;
           }
+        } else if (intakeStep === "await_business_needs") {
+          const needs = text.trim().slice(0, 2000);
+          visitorContext.current.needs = needs;
+          let saved = true;
+          try { await postRealityLead({ sessionId: sid, businessNeeds: needs }, true); } catch { saved = false; }
+          setIntakeStep(null);
+          setOnboardingStep("complete");
+          reply = `Thank you for explaining your goals. ${generateRealityResponse(needs, userContext) === "APPOINTMENT_OFFER" ? "A specialist can help assess your needs." : "We can explore our business automation, marketing and trust organization tools based on what fits your situation."} Which outcome matters most to you: attracting customers, reducing manual work, or organizing your business?${saved ? "" : " I could not save your details to our CRM right now."}`;
         }
 
         setMessages((prev) =>
