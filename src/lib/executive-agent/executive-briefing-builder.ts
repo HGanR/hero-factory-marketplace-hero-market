@@ -31,6 +31,7 @@ export type ExecutiveDailyBriefing = {
   approvalsNeeded: Array<{ id: string; title: string; proposedAction: string }>;
   clientFollowUps: ExecutiveBriefingBullet[];
   agentSignals: ExecutiveBriefingBullet[];
+  realityDossierRefs: Array<{ contactId: string; revision: number }>;
   bentleyStatus: { headline: string; detail: string; notes: string[]; unavailable: boolean };
   systemHealth: LiveMetricsResponse["systemHealth"] & { note?: string };
   suggestedFirstActions: ExecutiveBriefingBullet[];
@@ -218,6 +219,7 @@ export async function buildExecutiveDailyBriefing(
   }));
 
   const agentSignals: ExecutiveBriefingBullet[] = [];
+  const realityDossierRefs: ExecutiveDailyBriefing["realityDossierRefs"] = [];
   const dossierOwner = Number(process.env.REALITY_LANDING_CRM_OWNER_USER_ID);
   if (Number.isSafeInteger(dossierOwner) && dossierOwner > 0 && dossierOwner === adminUserId) {
     const dossiers = await safePick(() => db.select({ id: schema.crm_contacts.id, customFields: schema.crm_contacts.customFields }).from(schema.crm_contacts).where(and(eq(schema.crm_contacts.userId, dossierOwner), sql`JSON_EXTRACT(${schema.crm_contacts.customFields}, '$.realityWelcomeDossier') IS NOT NULL`, sql`NOT EXISTS (SELECT 1 FROM reality_dossier_acknowledgments a WHERE a.admin_user_id = ${adminUserId} AND a.contact_id = BINARY ${schema.crm_contacts.id} AND a.revision = COALESCE(JSON_UNQUOTE(JSON_EXTRACT(${schema.crm_contacts.customFields}, '$.realityWelcomeDossier.revision')), '1'))`)).orderBy(desc(schema.crm_contacts.updatedAt)).limit(20));
@@ -229,6 +231,7 @@ export async function buildExecutiveDailyBriefing(
         if (!dossier) continue;
         const handoff = realityDossierHandoff(row.id, dossier.revision ?? 1);
         if (!handoff) continue;
+        realityDossierRefs.push({ contactId: handoff.contactId, revision: handoff.revision });
         agentSignals.push({ title: rt(`REALITY dossier ${handoff.contactId} / revision ${handoff.revision}`), detail: "Unverified visitor data. ATLAS internal review only; execution and external communication are not authorized. Administrative approval required." });
       } catch { /* malformed legacy metadata */ }
     }
@@ -324,6 +327,7 @@ export async function buildExecutiveDailyBriefing(
     approvalsNeeded,
     clientFollowUps,
     agentSignals,
+    realityDossierRefs,
     bentleyStatus,
     systemHealth,
     suggestedFirstActions: suggestedFirstActions.slice(0, 8),
