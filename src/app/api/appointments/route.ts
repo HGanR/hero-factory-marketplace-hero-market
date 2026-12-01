@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id";
 import { getDb } from "@/lib/db";
 import { specialistAppointments } from "@/lib/db/schema";
 import { eq, and, gte, lte, desc, sql } from "drizzle-orm";
@@ -112,6 +113,7 @@ export async function GET(req: NextRequest) {
       });
     }
     
+    if (!(await getExecutiveAdminUserId(req))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     // Get count of new appointments (for notification badge)
     if (action === "new_count") {
       const result = await db
@@ -148,7 +150,7 @@ export async function GET(req: NextRequest) {
   } catch (error: any) {
     console.error("Error fetching appointments:", error);
     return NextResponse.json(
-      { error: error?.message || "Failed to fetch appointments" },
+      { error: "Failed to fetch appointments" },
       { status: 500 }
     );
   }
@@ -226,7 +228,7 @@ export async function POST(req: NextRequest) {
   } catch (error: any) {
     console.error("Error creating appointment:", error);
     return NextResponse.json(
-      { error: error?.message || "Failed to create appointment" },
+      { error: "Failed to create appointment" },
       { status: 500 }
     );
   }
@@ -235,6 +237,7 @@ export async function POST(req: NextRequest) {
 // PATCH - Update appointment (admin)
 export async function PATCH(req: NextRequest) {
   try {
+    if (!(await getExecutiveAdminUserId(req))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     const body = await req.json();
     const { appointmentId, status, notes, isNew } = body;
     
@@ -261,7 +264,7 @@ export async function PATCH(req: NextRequest) {
   } catch (error: any) {
     console.error("Error updating appointment:", error);
     return NextResponse.json(
-      { error: error?.message || "Failed to update appointment" },
+      { error: "Failed to update appointment" },
       { status: 500 }
     );
   }
@@ -270,6 +273,7 @@ export async function PATCH(req: NextRequest) {
 // DELETE - Cancel appointment
 export async function DELETE(req: NextRequest) {
   try {
+    if (!(await getExecutiveAdminUserId(req))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     const body = await req.json();
     const { appointmentId } = body;
     
@@ -287,7 +291,7 @@ export async function DELETE(req: NextRequest) {
   } catch (error: any) {
     console.error("Error cancelling appointment:", error);
     return NextResponse.json(
-      { error: error?.message || "Failed to cancel appointment" },
+      { error: "Failed to cancel appointment" },
       { status: 500 }
     );
   }
