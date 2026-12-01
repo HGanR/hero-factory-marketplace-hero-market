@@ -1,4 +1,5 @@
 import "server-only";
+import { realityDossierHandoff } from "./reality-dossier-handoff";
 import { and, asc, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { registrationBriefingActivity } from "@/lib/analytics/registration-briefing";
 
@@ -226,7 +227,9 @@ export async function buildExecutiveDailyBriefing(
         const fields = typeof row.customFields === "string" ? JSON.parse(row.customFields) : row.customFields;
         const dossier = (fields as { realityWelcomeDossier?: { revision?: number; businessNeeds?: string } } | null)?.realityWelcomeDossier;
         if (!dossier) continue;
-        agentSignals.push({ title: rt(`REALITY dossier ${row.id} / revision ${dossier.revision ?? 1}`), detail: "Visitor-reported, pending review. ATLAS: review CRM dossier and prepare internal consultation strategy; no automatic outreach." });
+        const handoff = realityDossierHandoff(row.id, dossier.revision ?? 1);
+        if (!handoff) continue;
+        agentSignals.push({ title: rt(`REALITY dossier ${handoff.contactId} / revision ${handoff.revision}`), detail: "Unverified visitor data. ATLAS internal review only; execution and external communication are not authorized. Administrative approval required." });
       } catch { /* malformed legacy metadata */ }
     }
   }
