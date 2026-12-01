@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
   }
 
   const { sessionId, displayName, email, businessStatus, businessState } = parsed.data;
-  if (!displayName && !email && !businessStatus && businessState === undefined && !parsed.data.businessNeeds) {
+  if (!displayName && !email && !businessStatus && businessState === undefined && !parsed.data.businessNeeds && !parsed.data.referralSource) {
     return NextResponse.json({ ok: false, error: "Nothing to save" }, { status: 400 });
   }
 
