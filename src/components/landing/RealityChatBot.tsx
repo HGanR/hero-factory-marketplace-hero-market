@@ -543,7 +543,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
             const name = text.trim();
             setAppointmentData(prev => ({ ...prev, name }));
             setBookingStep("collecting_email");
-            reply = `Great, **${name}**! What email address should I use to send you the appointment confirmation?`;
+            reply = `Great, **${name}**! What email address should our specialist use to contact you if needed?`;
             break;
             
           case "collecting_email":
@@ -703,7 +703,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
               const result = await bookAppointment(finalData);
               
               if (result.success) {
-                reply = `Excellent! Your appointment has been confirmed!\n\n**Confirmation ID:** ${result.appointmentId}\n\nYou'll receive a confirmation email at **${appointmentData.email}**. Our specialist will be ready to help you with ${appointmentData.topic}.\n\nIs there anything else I can help you with?`;
+                reply = `Excellent! Your appointment has been confirmed!\n\n**Confirmation ID:** ${result.appointmentId}\n\nPlease keep your confirmation ID for your records. Our specialist will be ready to help you with ${appointmentData.topic}.\n\nIs there anything else I can help you with?`;
                 setBookingStep("idle");
                 setAppointmentData({ name: "", email: "" });
               } else {
