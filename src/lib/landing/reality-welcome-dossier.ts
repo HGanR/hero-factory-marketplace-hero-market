@@ -7,6 +7,7 @@ export const welcomeDossierInput = z.object({
   email: z.string().email().max(320).optional(),
   businessStatus: z.enum(["has_business", "planning", "neither"]).optional(),
   businessState: z.string().max(60).nullable().optional(),
+  referralSource: z.string().trim().min(1).max(500).optional(),
   businessNeeds: z.string().trim().min(1).max(2000).optional(),
 }).strict();
 
