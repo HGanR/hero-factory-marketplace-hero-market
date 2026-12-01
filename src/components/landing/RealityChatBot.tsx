@@ -372,7 +372,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
       if (period === "PM" && hour !== 12) hour += 12;
       if (period === "AM" && hour === 12) hour = 0;
       
-      const appointmentDate = new Date(dateStr);
+      const appointmentDate = new Date(dateStr + "T12:00:00");
       appointmentDate.setHours(hour, minute, 0, 0);
       
       const res = await fetch("/api/appointments", {
