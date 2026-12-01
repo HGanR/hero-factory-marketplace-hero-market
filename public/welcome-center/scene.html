@@ -18,15 +18,16 @@ canvas{display:block;touch-action:none}
 button{pointer-events:auto;background:var(--btn);color:var(--fg);border:1px solid var(--bd);border-radius:999px;padding:9px 18px;font-size:14px;cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 0 12px rgba(0,229,255,.25)}
 button:hover{box-shadow:0 0 18px rgba(0,229,255,.6)}
 #hint{position:fixed;top:calc(12px + env(safe-area-inset-top,0px));width:100%;text-align:center;color:#fff;font-size:13px;opacity:.8;text-shadow:0 1px 4px #000;pointer-events:none}
+@media(max-width:768px){button{min-height:44px;padding:8px 12px}#ui{gap:6px}#bubble{box-sizing:border-box;bottom:calc(115px + env(safe-area-inset-bottom,0px))}#hud{display:none!important}#hint{top:110px;font-size:12px}}
 </style></head><body>
 <div id="hint"></div>
 <div id="hud"><button id="enter">Enter Welcome Center</button></div>
 <div id="bubble"><b>Reality</b> · Digital Business Concierge<p>Welcome to TROO-TOWN™. I’m here to help you get started. What would you like to do today?</p><button id="chat">Chat with Reality</button> <button id="exit">Exit building</button></div>
-<div id="ui"><button id="skip">Skip intro</button><button id="replay" hidden>Replay intro</button><button id="mode">Switch to night</button></div>
+<div id="ui"><button id="direct">Enter REALITY’s office</button><button id="skip">Skip intro</button><button id="replay" hidden>Replay intro</button><button id="mode">Switch to night</button></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 const renderer=new THREE.WebGLRenderer({antialias:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;
+const compact=matchMedia('(pointer:coarse)').matches||innerWidth<768;renderer.setPixelRatio(Math.min(devicePixelRatio,compact?1.25:1.75));renderer.shadowMap.enabled=!compact;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.outputEncoding=THREE.sRGBEncoding;
 document.body.appendChild(renderer.domElement);
 const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(50,1,.1,700);
@@ -51,7 +52,7 @@ r.addColorStop(0,n?'#f4f6ff':'#fff');r.addColorStop(.3,n?'rgba(180,200,255,.5)':
 g.fillStyle=r;g.fillRect(500,0,400,300);
 const t=new THREE.CanvasTexture(c);t.mapping=THREE.EquirectangularReflectionMapping;t.encoding=THREE.sRGBEncoding;return t}
 const hemi=new THREE.HemisphereLight(0xcfe6ff,0x4a6a3a,.6),sun=new THREE.DirectionalLight(0xfff4e0,2.2);
-sun.position.set(40,60,50);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
+sun.position.set(40,60,50);sun.castShadow=true;sun.shadow.mapSize.set(compact?512:1024,compact?512:1024);
 Object.assign(sun.shadow.camera,{left:-50,right:50,top:50,bottom:-50,far:200});
 scene.add(hemi,sun);
 const inner=new THREE.PointLight(0xffe2b0,.6,14);inner.position.set(3.8,3.2,-3);scene.add(inner);
@@ -176,7 +177,7 @@ const pc=new THREE.CatmullRomCurve3([[36,6,60],[18,14,52],[2,22,45],[-8,18,38],[
 const lc=new THREE.CatmullRomCurve3([[0,26,0],[0,26,0],[0,26,0],[0,20,0],[2,9,0],[3.5,3.6,0]].map(a=>new THREE.Vector3(...a)));
 const DUR=13;let mode='intro',t0=performance.now(),th=0,ph=1.3,rad=32;
 const hint=document.getElementById('hint'),skip=document.getElementById('skip'),replay=document.getElementById('replay');
-function takeControl(){if(mode!=='intro')return;mode='free';const o=cam.position.clone().sub(tgt);rad=o.length();th=Math.atan2(o.x,o.z);ph=Math.acos(o.y/rad);
+function takeControl(){if(mode!=='intro')return;mode='free';const o=cam.position.clone().sub(tgt);rad=25;th=0;ph=1.43;
 skip.hidden=true;replay.hidden=false;hint.textContent='Drag to orbit · Scroll to zoom'}
 function startIntro(){mode='intro';t0=performance.now();skip.hidden=false;replay.hidden=true;hint.textContent=''}
 skip.onclick=takeControl;replay.onclick=startIntro;
@@ -193,13 +194,13 @@ if(mode==='walk'){wT=Math.min(1,Math.max(0,wT+wD*dt/WALK));const e=wT*wT*(3-2*wT
 if(wD>0&&wT>=1){mode='inside';bub.style.display='block'}
 else if(wD<0&&wT<=0){mode='free';const o=cam.position.clone().sub(tgt);rad=o.length();th=Math.atan2(o.x,o.z);ph=Math.acos(o.y/rad);replay.hidden=false;hint.textContent='Drag to orbit · Scroll to zoom'}}
 else{cam.position.copy(wp.getPoint(1));cam.position.x+=Math.sin(t*.5)*.06;cam.position.y+=Math.sin(t*.9)*.015;cam.lookAt(wl.getPoint(1))}}
-document.getElementById('chat').onclick=()=>parent.postMessage({type:'welcome-center:chat'},'*');document.getElementById('enter').onclick=startWalk;document.getElementById('exit').onclick=exitWalk;
+document.getElementById('chat').onclick=()=>parent.postMessage({type:'welcome-center:chat'},'*');document.getElementById('enter').onclick=startWalk;document.getElementById('direct').onclick=()=>{if(mode==='intro')takeControl();startWalk()};document.getElementById('exit').onclick=exitWalk;
 document.getElementById('mode').onclick=()=>setMode(!night);
 let drag=null;const cv=renderer.domElement;
 cv.addEventListener('pointerdown',e=>{if(mode==='intro')takeControl();drag=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId)});
-cv.addEventListener('pointermove',e=>{if(!drag||mode!=='free')return;th-=(e.clientX-drag[0])*.005;ph=Math.min(1.55,Math.max(.15,ph-(e.clientY-drag[1])*.005));drag=[e.clientX,e.clientY]});
-cv.addEventListener('pointerup',()=>drag=null);
-cv.addEventListener('wheel',e=>{e.preventDefault();if(mode==='free')rad=Math.min(110,Math.max(22,rad*(1+e.deltaY*.001)))},{passive:false});
+cv.addEventListener('pointermove',e=>{if(!drag||mode!=='free')return;th=Math.max(-.38,Math.min(.38,th-(e.clientX-drag[0])*.005));ph=Math.min(1.52,Math.max(1.25,ph-(e.clientY-drag[1])*.005));drag=[e.clientX,e.clientY]});
+cv.addEventListener('pointerup',()=>drag=null);cv.addEventListener('pointercancel',()=>drag=null);cv.addEventListener('lostpointercapture',()=>drag=null);
+cv.addEventListener('wheel',e=>{e.preventDefault();if(mode==='free')rad=Math.min(32,Math.max(19,rad*(1+e.deltaY*.001)))},{passive:false});
 function resize(){renderer.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
 addEventListener('resize',resize);resize();setMode(new Date().getHours()<7||new Date().getHours()>=19);
 // ---------- loop
@@ -213,6 +214,6 @@ if(mode==='intro'){const u=Math.min(1,(performance.now()-t0)/1000/DUR),e=u*u*(3-
 cam.position.copy(pc.getPoint(e));look.copy(lc.getPoint(e));cam.lookAt(look);if(u>=1)takeControl()}
 else if(mode==='walk'||mode==='inside'){walkStep(t)}
 else{cam.position.set(tgt.x+rad*Math.sin(ph)*Math.sin(th),Math.max(.8,tgt.y+rad*Math.cos(ph)),tgt.z+rad*Math.sin(ph)*Math.cos(th));cam.lookAt(tgt)}
-if(mode==='free'&&cam.position.z>0){V.set(3.8,2.7+Math.sin(t*2)*.1,5).project(cam);if(V.z<1&&V.z>-1&&Math.abs(V.x)<.9&&Math.abs(V.y)<.9){hud.style.display='block';hud.style.left=(V.x*.5+.5)*innerWidth+'px';hud.style.top=(-V.y*.5+.5)*innerHeight+'px'}else hud.style.display='none'}else hud.style.display='none';
+document.getElementById('direct').hidden=mode==='inside'||mode==='walk';if(mode==='free'&&cam.position.z>0){V.set(3.8,2.7+Math.sin(t*2)*.1,5).project(cam);if(V.z<1&&V.z>-1&&Math.abs(V.x)<.9&&Math.abs(V.y)<.9){hud.style.display='block';hud.style.left=(V.x*.5+.5)*innerWidth+'px';hud.style.top=(-V.y*.5+.5)*innerHeight+'px'}else hud.style.display='none'}else hud.style.display='none';
 doors.forEach((d,i)=>{const open=mode==='walk'||mode==='inside';d.position.x+=((i===0?2.55:5.05)+(open?(i===0?-2.5:2.5):0)-d.position.x)*.08});renderer.render(scene,cam)});
 </script></body></html>
