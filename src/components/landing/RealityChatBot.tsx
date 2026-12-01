@@ -99,12 +99,14 @@ async function postRealityLead(payload: {
   email?: string;
   businessStatus?: BusinessIntent;
   businessState?: string | null;
-}): Promise<void> {
-  await fetch("/api/public/landing-reality-lead", {
+  businessNeeds?: string;
+}, welcomeCenter = false): Promise<void> {
+  const response = await fetch(welcomeCenter ? "/api/public/welcome-reality-dossier" : "/api/public/landing-reality-lead", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
+  if (welcomeCenter && !response.ok) throw new Error("Dossier intake failed");
 }
 
 // Community join link
@@ -226,6 +228,7 @@ type OnboardingStep = "asked_if_know" | "asked_other_questions" | "complete";
 
 export default function RealityChatBot({ openRequest = 0 }: { openRequest?: number } = {}) {
   const [isOpen, setIsOpen] = useState(false);
+  const welcomeCenter = typeof window !== "undefined" && window.location.pathname.replace(/\/$/, "") === "/welcome-center";
   useEffect(() => { if (openRequest > 0) setIsOpen(true); }, [openRequest]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -398,7 +401,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
               "Could you share what you'd like me to call you? Even a **first name** is enough so I can address you properly.";
           } else {
             try {
-              await postRealityLead({ sessionId: sid, displayName: name });
+              await postRealityLead({ sessionId: sid, displayName: name }, welcomeCenter);
             } catch {
               /* non-blocking — chat continues even if CRM is offline */
             }
@@ -412,7 +415,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
               "That doesn't look like a complete email yet (for example **name@company.com**). Could you double-check and paste it again?";
           } else {
             try {
-              await postRealityLead({ sessionId: sid, email: em.trim().toLowerCase() });
+              await postRealityLead({ sessionId: sid, email: em.trim().toLowerCase() }, welcomeCenter);
             } catch {
               /* non-blocking */
             }
@@ -426,7 +429,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
               "I want to route your follow-up correctly: do you **already operate a business**, are you **planning to start one**, or **neither** for now? Reply with **current**, **planning**, or **neither**.";
           } else {
             try {
-              await postRealityLead({ sessionId: sid, businessStatus: intent });
+              await postRealityLead({ sessionId: sid, businessStatus: intent }, welcomeCenter);
             } catch {
               /* non-blocking */
             }
@@ -446,7 +449,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
             reply = "Which **state** should I note for your business (or future business)?";
           } else {
             try {
-              await postRealityLead({ sessionId: sid, businessState: st });
+              await postRealityLead({ sessionId: sid, businessState: st }, welcomeCenter);
             } catch {
               /* non-blocking */
             }
@@ -813,7 +816,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
       );
       setIsPending(false);
     },
-    [isPending, sessionId, userContext, bookingStep, appointmentData, availableSlots, onboardingStep, intakeStep]
+    [isPending, sessionId, userContext, bookingStep, appointmentData, availableSlots, onboardingStep, intakeStep, welcomeCenter]
   );
 
   const handleSubmit = (e: React.FormEvent) => {
