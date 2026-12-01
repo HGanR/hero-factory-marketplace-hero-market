@@ -101,10 +101,10 @@ export async function POST(request: NextRequest) {
           .select()
           .from(oasisNpcMessages)
           .where(eq(oasisNpcMessages.sessionId, session.id))
-          .orderBy(oasisNpcMessages.createdAt)
+          .orderBy(desc(oasisNpcMessages.createdAt), desc(oasisNpcMessages.id))
           .limit(10);
 
-        existingMessages = prevMessages.map((m) => ({
+        existingMessages = prevMessages.reverse().map((m) => ({
           role: m.role,
           content: m.content,
         }));
