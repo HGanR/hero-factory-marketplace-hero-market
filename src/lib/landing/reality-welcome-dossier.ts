@@ -12,14 +12,18 @@ export const welcomeDossierInput = z.object({
 
 export type WelcomeDossierInput = z.infer<typeof welcomeDossierInput>;
 
-export function buildWelcomeDossier(previous: Partial<WelcomeDossierInput>, input: WelcomeDossierInput) {
+export function buildWelcomeDossier(previous: Partial<WelcomeDossierInput> & { revision?: number; updatedAt?: string }, input: WelcomeDossierInput) {
+  const changed = Object.entries(input).some(([key, value]) => previous[key as keyof WelcomeDossierInput] !== value);
+  const priorRevision = Number.isSafeInteger(previous.revision) && Number(previous.revision) > 0 ? Number(previous.revision) : 0;
+  const revision = priorRevision === 0 || changed ? priorRevision + 1 : priorRevision;
   return {
     ...previous,
     ...input,
     source: "reality_welcome_center" as const,
     evidence: "visitor_reported" as const,
     qualification: "pending_review" as const,
-    updatedAt: new Date().toISOString(),
+    revision,
+    updatedAt: !changed && priorRevision > 0 && previous.updatedAt ? previous.updatedAt : new Date().toISOString(),
     recommendedAgent: "atlas-sales" as const,
     recommendedAction: "Review visitor needs and prepare an internal consultation strategy",
   };
