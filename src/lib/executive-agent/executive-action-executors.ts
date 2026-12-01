@@ -1,6 +1,6 @@
 import "server-only";
 
-import { randomUUID } from "crypto";
+import { randomUUID, createHash } from "crypto";
 import { eq, and } from "drizzle-orm";
 import type { MySql2Database } from "drizzle-orm/mysql2";
 import * as schema from "@/lib/db/schema";
@@ -113,7 +113,7 @@ async function auditExecutor(
     actionType: "approval_execute",
     targetType: input.targetType ?? "approval_queue",
     targetId: input.approvalId,
-    inputJson: input.payloadJson.slice(0, 50_000),
+    inputJson: JSON.stringify({ payloadSha256: createHash("sha256").update(input.payloadJson).digest("hex"), payloadBytes: Buffer.byteLength(input.payloadJson) }),
     outputJson: outJson,
     approvalStatus: input.result.ok ? "executed" : "failed",
   });
@@ -824,7 +824,15 @@ export async function executeExecutiveApprovedAction(
   db: Db,
   input: { adminUserId: number; approval: ExecutiveApprovalRow }
 ): Promise<ExecutiveActionExecutorResult> {
-  const { adminUserId, approval } = input;
+  const { adminUserId } = input;
+  const [approval] = await db.select().from(executiveAgentApprovals).where(and(
+    eq(executiveAgentApprovals.id, input.approval.id),
+    eq(executiveAgentApprovals.adminUserId, adminUserId),
+    eq(executiveAgentApprovals.status, "approved")
+  )).limit(1);
+  if (!approval || approval.executedAt || approval.payloadJson !== input.approval.payloadJson || approval.proposedAction !== input.approval.proposedAction) {
+    return { ok: false, status: "failed", message: "Approval is absent, stale, or unauthorized." };
+  }
   const action = approval.proposedAction;
   if (!isWriteAction(action)) {
     const result: ExecutiveActionExecutorResult = {
