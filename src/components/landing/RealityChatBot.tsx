@@ -191,6 +191,33 @@ type BookingStep = "idle" | "collecting_name" | "collecting_email" | "collecting
 // Onboarding flow states
 type OnboardingStep = "asked_if_know" | "asked_other_questions" | "complete";
 
+
+// Showcase topics are fixed; conversation text never supplies media URLs.
+const SHOWCASE_TOPICS = [
+  { title: "TROO-TOWN", pattern: /troo.town|true town|virtual (office|property|storefront)|3d world/i, description: "Explore virtual business spaces." },
+  { title: "Digital credentials", pattern: /credential|certification|soulbound/i, description: "Showcase professional qualifications." },
+  { title: "NFT Studio", pattern: /nft|digital artwork/i, description: "Explore digital creative services." },
+  { title: "SMART TRUST", pattern: /smart trust|trust document/i, description: "Explore trust organization tools." },
+  { title: "AI Agency", pattern: /ai agent|ai workforce|ai agency/i, description: "Explore AI business assistance." },
+  { title: "Membership", pattern: /membership|subscription/i, description: "Explore the platform ecosystem." },
+];
+function RealityShowcase({ messages }: { messages: Message[] }) {
+  const [idleIndex, setIdleIndex] = useState(0);
+  const latest = [...messages].reverse().find(m => m.role === "assistant" && !m.isTyping);
+  const topic = latest && latest.id !== "welcome" ? SHOWCASE_TOPICS.find(t => t.pattern.test(latest.content)) : undefined;
+  useEffect(() => {
+    if (topic || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const timer = window.setInterval(() => setIdleIndex(i => (i + 1) % SHOWCASE_TOPICS.length), 8000);
+    return () => window.clearInterval(timer);
+  }, [topic]);
+  const active = topic || SHOWCASE_TOPICS[idleIndex];
+  return <section aria-label="Reality product showcase" className="shrink-0 mx-3 mt-2 rounded-lg border border-cyan-800 bg-slate-950 p-3 text-cyan-100">
+    <p className="text-xs text-cyan-400">PRODUCT SHOWCASE</p>
+    <p className="font-semibold text-sm">{active.title}</p>
+    <p className="text-xs">{active.description}</p>
+  </section>;
+}
+
 export default function RealityChatBot() {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -985,6 +1012,8 @@ export default function RealityChatBot() {
               <X className="w-5 h-5" />
             </button>
           </div>
+
+          <RealityShowcase messages={messages} />
 
           {/* Messages - HUD floating text style */}
           <div className="flex-1 overflow-y-auto p-4 space-y-4 relative z-20">
