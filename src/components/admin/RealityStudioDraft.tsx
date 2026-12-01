@@ -12,7 +12,7 @@ const slots = [
   ["Idle", "General promotional content between conversations."]
 ] as const;
 type Preview = { kind: "video" | "image"; src: string; title: string };
-function SlotPreview({ title, description }: { title: string; description: string }) {
+function SlotPreview({ title, description, enabled, onEnabled }: { title: string; description: string; enabled: boolean; onEnabled: (v: boolean) => void }) {
   const [file, setFile] = useState<File>();
   const [media, setMedia] = useState<Preview>();
   useEffect(() => {
@@ -33,14 +33,40 @@ function SlotPreview({ title, description }: { title: string; description: strin
       }} />
     </label>
     <button type="button" onClick={() => setFile(undefined)}>Clear preview</button>
-    <div className="flex gap-3"><button disabled type="button">Save draft</button><button disabled type="button">Publish</button></div>
-    <p className="text-xs">Local preview only. Saving and publishing are not connected.</p>
+    <label><input type="checkbox" checked={enabled} onChange={e => onEnabled(e.target.checked)} /> Enable slot</label>
+    <p className="text-xs">Media preview is local only; media files are not saved yet.</p>
   </section>;
 }
 export default function RealityStudioDraft() {
+  const [enabled, setEnabled] = useState<Record<string, boolean>>({});
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("Loading draft…");
+  useEffect(() => {
+    let active = true;
+    fetch("/api/admin/reality-studio/draft", {cache:"no-store", credentials:"same-origin"}).then(async r => {
+      if (!r.ok) throw new Error("Draft unavailable");
+      const data = await r.json();
+      const raw = data.draft?.configuration;
+      const entries = typeof raw === "string" ? JSON.parse(raw) : raw;
+      if (!active) return;
+      if (Array.isArray(entries)) setEnabled(Object.fromEntries(entries.map((x: {slot:string; enabled:boolean}) => [x.slot,x.enabled])));
+      setReady(true); setStatus("Draft ready. Media remains local only.");
+    }).catch(() => { if(active) setStatus("Draft unavailable. Check administrator access and database migration."); });
+    return () => { active = false; };
+  }, []);
+  async function save() {
+    setBusy(true);
+    try {
+      const r = await fetch("/api/admin/reality-studio/draft", {method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({slots:slots.map(([slot])=>({slot,enabled:enabled[slot] ?? true,media:null}))})});
+      if (!r.ok) throw new Error("Save failed");
+      setStatus("Slot settings saved. Media files are not saved.");
+    } catch { setStatus("Save failed. No successful save confirmed."); } finally { setBusy(false); }
+  }
   return <div className="space-y-4">
     <h2 className="text-xl font-semibold">Reality Studio</h2>
     <p>Choose media for each presentation moment. Preview uses the customer-facing cinematic frame.</p>
-    <div className="grid gap-4 md:grid-cols-2">{slots.map(([title, description]) => <SlotPreview key={title} title={title} description={description} />)}</div>
+    <div className="flex gap-3"><button type="button" disabled={!ready || busy} onClick={save}>Save draft settings</button><button type="button" disabled>Publish</button></div><p role="status">{status}</p>
+    <div className="grid gap-4 md:grid-cols-2">{slots.map(([title, description]) => <SlotPreview key={title} title={title} description={description} enabled={enabled[title] ?? true} onEnabled={v=>setEnabled(prev=>({...prev,[title]:v}))} />)}</div>
   </div>;
 }
