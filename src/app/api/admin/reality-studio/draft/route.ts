@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveNpcAdminSession } from "@/lib/admin/require-npc-admin";
 import { getConnection } from "@/lib/db";
+import { realityYoutubeId } from "@/lib/npc/reality-youtube";
 import { randomUUID } from "node:crypto";
 import type { RowDataPacket } from "mysql2";
 export const runtime = "nodejs";
@@ -30,9 +31,9 @@ export async function POST(request: NextRequest) {
     for (const item of body.slots) {
       if (!item || !slots.has(item.slot) || seen.has(item.slot) || typeof item.enabled !== "boolean") return reply({error:"Invalid slot"},400);
       seen.add(item.slot);
-      // Media references remain disabled until the existing storage catalog is verified.
-      if (item.media != null) return reply({error:"Media storage not connected"},400);
-      configuration.push({slot:item.slot, enabled:item.enabled, media:null});
+      const id = item.media == null ? null : realityYoutubeId(item.media.url);
+      if (item.media != null && !id) return reply({error:"Invalid YouTube URL"},400);
+      configuration.push({slot:item.slot, enabled:item.enabled, media:id ? {kind:"youtube",url:"https://www.youtube.com/watch?v="+id} : null});
     }
     const id = randomUUID();
     const db = await getConnection();
