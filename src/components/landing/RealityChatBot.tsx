@@ -693,6 +693,14 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
             
           case "collecting_topic":
             const topic = text.trim();
+            if (welcomeCenter && topic.length <= 2000) {
+              try {
+                await postRealityLead({ sessionId: getLeadSessionId(), businessNeeds: topic, ...(appointmentData.name ? { displayName: appointmentData.name } : {}), ...(appointmentData.email ? { email: appointmentData.email } : {}) }, true);
+              } catch {
+                reply = "I could not save your consultation details right now. Please try entering your topic again.";
+                break;
+              }
+            }
             setAppointmentData(prev => ({ ...prev, topic }));
             setBookingStep("confirming");
             
