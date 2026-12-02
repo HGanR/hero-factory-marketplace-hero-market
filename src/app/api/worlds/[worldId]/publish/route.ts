@@ -66,7 +66,7 @@ export async function POST(
     const db = await getDb();
 
     const [world] = await db.select().from(worlds).where(eq(worlds.id, worldId)).limit(1);
-    if (!world) return NextResponse.json({ error: "World not found" }, { status: 404 });
+    if (!world || world.status === "archived") return NextResponse.json({ error: "World not found" }, { status: 404 });
 
     const auth = await isOwnerOrAdmin(request, { ...world, id: worldId });
     if (!auth.ok) {
@@ -139,7 +139,7 @@ export async function POST(
     await db
       .update(worlds)
       .set({ status: "published", updatedAt: new Date() })
-      .where(eq(worlds.id, worldId));
+      .where(and(eq(worlds.id, worldId), eq(worlds.status, world.status)));
 
     try {
       await emitPlatformEvent(
