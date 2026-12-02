@@ -68,8 +68,8 @@ interface LibraryItem {
 
 const OBJECT_LIBRARY: LibraryItem[] = [
   ...TERRAIN_LIBRARY_ASSETS.map(asset=>({key:asset.key,label:asset.name,icon:asset.icon,category:asset.category,description:asset.description,kind:'glb' as const})),
-  {key:LEVEL2_STORE.key,label:LEVEL2_STORE.name,icon:'🏬',category:'Buildings',description:'Three floors, balconies, stair tower and roof deck. Marketplace price: 2,000,000 TROO.',kind:'glb'},
-  {key:STOREFRONT.key,label:STOREFRONT.name,icon:'🏬',category:'Buildings',description:'Three floors, wall art and furnishing slots. Marketplace price: 5 TROO.',kind:'glb'},
+  {key:LEVEL2_STORE.key,label:LEVEL2_STORE.name,icon:'🏬',category:'Buildings',description:'Three floors, balconies, stair tower and roof deck.',kind:'glb'},
+  {key:STOREFRONT.key,label:STOREFRONT.name,icon:'🏬',category:'Buildings',description:'Three floors, wall art and furnishing slots.',kind:'glb'},
   {key:AIRPORT.key,label:AIRPORT.name,icon:'✈',category:'Buildings',description:'Airport with departures to member worlds. Enable Editor Mode to manage flight routes.',kind:'glb'},
   // ── Buildings ──
   {
@@ -257,6 +257,22 @@ export default function WorldManagementUI({
   const [listingNotice,setListingNotice]=useState("");
   const [listingBusy,setListingBusy]=useState(false);
   const [activeTab, setActiveTab] = useState<"worlds" | "library" | "events" | "interior" | "save">("worlds");
+  type CatalogPrice = {id:string;name:string;status:string;tokenPrice:number};
+  const [catalogPrices,setCatalogPrices]=useState<CatalogPrice[]>([]);
+  const [catalogLoaded,setCatalogLoaded]=useState(false);
+  const loadCatalogPrices=useCallback(async()=>{
+    try{const res=await fetch('/api/admin/world-assets',{cache:'no-store',credentials:'same-origin'});if(!res.ok)throw new Error('Administrator catalog unavailable');const data=await res.json();setCatalogPrices(data.assets??[]);setCatalogLoaded(true);}
+    catch(error){setCatalogLoaded(false);setListingNotice(error instanceof Error?error.message:'Catalog unavailable');}
+  },[]);
+  useEffect(()=>{if(activeTab==='library')void loadCatalogPrices();},[activeTab,loadCatalogPrices]);
+  async function changeCatalogPrice(row:CatalogPrice){
+    const input=window.prompt('New whole-number TROO price for '+row.name,String(row.tokenPrice));
+    if(input===null)return;
+    if(!/^\\d+$/.test(input.trim())||Number(input)>2147483647){setListingNotice('Enter a valid nonnegative whole TROO price.');return;}
+    setListingBusy(true);
+    try{const res=await fetch('/api/admin/world-assets',{method:'PATCH',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:row.id,tokenPrice:Number(input)})});const data=await res.json();if(!res.ok)throw new Error(data.error);setListingNotice('Price saved. Published assets reflect the new price when the World Explorer catalog is reopened.');await loadCatalogPrices();}
+    catch(error){setListingNotice(error instanceof Error?error.message:'Price update failed');}finally{setListingBusy(false);}
+  }
   const [worlds, setWorlds] = useState<WorldRecord[]>([
     { id: "default", name: "Troo World", slug: "troo-world", isDefault: true, isPublished: true },
     { id: "green-terrain", name: "Green Terrain World", slug: "green-terrain", isDefault: false, isPublished: false },
@@ -854,8 +870,18 @@ export default function WorldManagementUI({
                 ))}
               </div>
 
-              <div style={{color:'#b9e1ff',fontSize:12}}>
-                {STOREFRONTS.map(asset=><button key={asset.key} disabled={listingBusy} onClick={async()=>{setListingBusy(true);try{const res=await fetch('/api/admin/world-assets/storefront',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({assetKey:asset.key})});const data=await res.json();if(!res.ok)throw new Error(data.error);setListingNotice(`${asset.name} ${data.status==='draft'?'saved as a preview draft':'published'} for ${Number(data.tokenPrice).toLocaleString('en-US')} TROO. Buyers find it in World Explorer.`);}catch(error){setListingNotice(error instanceof Error?error.message:'Listing failed');}finally{setListingBusy(false);}}}>{listingBusy?'Registering…':`List ${asset.name} for ${asset.tokenPrice.toLocaleString('en-US')} TROO`}</button>)}
+              <div style={{color:'#b9e1ff',fontSize:12,display:'grid',gap:8}}>
+                <strong>Marketplace pricing (TROO)</strong>
+                <button type="button" disabled={listingBusy} onClick={()=>void loadCatalogPrices()}>Refresh catalog prices</button>
+                {STOREFRONTS.map(asset=>{
+                  const row=catalogPrices.find(a=>a.id===asset.id);
+                  return <div key={asset.key} style={{display:'grid',gap:4}}>
+                    <span>{asset.name} · {row?row.status:'Not registered'}</span>
+                    {row ? <><span>Current price: {row.tokenPrice.toLocaleString('en-US')} TROO</span><button type="button" disabled={listingBusy} onClick={()=>void changeCatalogPrice(row)}>Change price</button></> :
+                    <button type="button" disabled={listingBusy||!catalogLoaded} onClick={async()=>{setListingBusy(true);try{const res=await fetch('/api/admin/world-assets/storefront',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({assetKey:asset.key})});const data=await res.json();if(!res.ok)throw new Error(data.error);setListingNotice('Catalog entry registered.');await loadCatalogPrices();}catch(error){setListingNotice(error instanceof Error?error.message:'Listing failed');}finally{setListingBusy(false);}}}>Register at {asset.tokenPrice.toLocaleString('en-US')} TROO</button>}
+                  </div>;
+                })}
+                {catalogPrices.filter(row=>!STOREFRONTS.some(a=>a.id===row.id)).map(row=><div key={row.id} style={{display:'grid',gap:4}}><span>{row.name} · {row.status} · {row.tokenPrice.toLocaleString('en-US')} TROO</span><button type="button" disabled={listingBusy} onClick={()=>void changeCatalogPrice(row)}>Change price</button></div>)}
                 <p role="status">{listingNotice}</p>
               </div>
               {filteredLibrary.map(item => (
