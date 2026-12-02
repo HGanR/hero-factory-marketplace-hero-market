@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
   try {
     const db = await getDb();
     const rows = await db.select().from(worldLibraryAssets).orderBy(desc(worldLibraryAssets.createdAt));
-    return NextResponse.json({ assets: rows });
+    return NextResponse.json({ assets: rows }, {headers:{"Cache-Control":"private, no-store"}});
   } catch (e) {
     console.error("[admin world-assets GET]", e);
     return NextResponse.json({ error: "Failed to load assets" }, { status: 500 });
@@ -44,7 +44,8 @@ export async function POST(req: NextRequest) {
     const modelUrl = String(body?.modelUrl ?? "").trim();
     const previewImageUrl = String(body?.previewImageUrl ?? "").trim() || null;
     const manifestUrl = String(body?.manifestUrl ?? "").trim() || null;
-    const tokenPrice = Math.max(0, Number(body?.tokenPrice ?? 0) || 0);
+    const tokenPrice = body?.tokenPrice ?? 0;
+    if (typeof tokenPrice !== "number" || !Number.isInteger(tokenPrice) || tokenPrice < 0 || tokenPrice > 2147483647) return NextResponse.json({error:"Price must be a nonnegative whole TROO amount"},{status:400});
     const supplyLimit = body?.supplyLimit != null ? Number(body.supplyLimit) : null;
     const status = ["draft", "published", "archived"].includes(String(body?.status ?? "draft"))
       ? (body.status as "draft" | "published" | "archived")
@@ -89,3 +90,18 @@ export async function POST(req: NextRequest) {
   }
 }
 
+
+/** Update the authoritative catalog price without changing ownership or placements. */
+export async function PATCH(req: NextRequest) {
+  try { requireSameOrigin(req); } catch { return NextResponse.json({error:"Same-origin request required"},{status:403}); }
+  if (!(await requireAdmin(req))) return NextResponse.json({error:"Unauthorized"},{status:401});
+  const body = await req.json().catch(()=>null);
+  if (!body || typeof body.id !== "string" || !/^[a-f0-9-]{36}$/i.test(body.id) || typeof body.tokenPrice !== "number" || !Number.isInteger(body.tokenPrice) || body.tokenPrice < 0 || body.tokenPrice > 2147483647) return NextResponse.json({error:"Invalid asset or TROO price"},{status:400});
+  try {
+    const db = await getDb();
+    const [asset] = await db.select({id:worldLibraryAssets.id}).from(worldLibraryAssets).where(eq(worldLibraryAssets.id,body.id)).limit(1);
+    if (!asset) return NextResponse.json({error:"Asset not found"},{status:404});
+    await db.update(worldLibraryAssets).set({tokenPrice:body.tokenPrice}).where(eq(worldLibraryAssets.id,body.id));
+    return NextResponse.json({success:true,id:body.id,tokenPrice:body.tokenPrice},{headers:{"Cache-Control":"private, no-store"}});
+  } catch { return NextResponse.json({error:"Price update failed"},{status:500}); }
+}
