@@ -20,6 +20,7 @@ interface CatalogAsset {
   category: string;
   tokenPrice: number;
   modelUrl?: string;
+  previewImageUrl?: string;
 }
 
 interface OwnedAssetLibraryProps {
@@ -43,6 +44,8 @@ export function OwnedAssetLibrary({
   const [showCatalog, setShowCatalog] = useState(false);
   const [catalog, setCatalog] = useState<CatalogAsset[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState("");
+  const [catalogIndex, setCatalogIndex] = useState(0);
   const [purchasing, setPurchasing] = useState<string | null>(null);
   const [purchaseError, setPurchaseError] = useState<string | null>(null);
   const { isConnected, address, connector } = useAccount();
@@ -56,10 +59,15 @@ export function OwnedAssetLibrary({
     const url = catalogCategory === "all"
       ? "/api/world-assets"
       : `/api/world-assets?category=${encodeURIComponent(catalogCategory)}`;
-    fetch(url)
-      .then((res) => (res.ok ? res.json() : { assets: [] }))
-      .then((data) => setCatalog(data.assets ?? []))
-      .finally(() => setCatalogLoading(false));
+    let active = true;
+    setCatalogError("");
+    setCatalogIndex(0);
+    fetch(url, { cache: "no-store" })
+      .then((res) => { if (!res.ok) throw new Error("Catalog unavailable"); return res.json(); })
+      .then((data) => { if (active) setCatalog(data.assets ?? []); })
+      .catch(() => { if (active) { setCatalog([]); setCatalogError("Unable to load catalog. Close and reopen to retry."); } })
+      .finally(() => { if (active) setCatalogLoading(false); });
+    return () => { active = false; };
   }, [showCatalog, catalogCategory]);
 
   const ownedIds = new Set(assets.map((a) => a.id));
@@ -171,11 +179,14 @@ export function OwnedAssetLibrary({
               )}
               {catalogLoading ? (
                 <div style={{ color: "rgba(224,244,255,0.5)", fontSize: 11 }}>Loading...</div>
+              ) : catalogError ? (
+                <div role="alert" style={{color:"#f87171"}}>{catalogError}</div>
               ) : catalog.length === 0 ? (
                 <div style={{ color: "rgba(224,244,255,0.5)", fontSize: 11 }}>No assets in catalog</div>
               ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 160, overflowY: "auto" }}>
-                  {catalog.map((a) => (
+                <div style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 320, overflowY: "auto" }}>
+                  <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}}><button type="button" aria-label="Previous asset" onClick={()=>setCatalogIndex(i=>(i+catalog.length-1)%catalog.length)}>‹</button><span style={{color:"#a0d4ff"}}>{catalogIndex+1} / {catalog.length}</span><button type="button" aria-label="Next asset" onClick={()=>setCatalogIndex(i=>(i+1)%catalog.length)}>›</button></div>
+                  {catalog.slice(catalogIndex,catalogIndex+1).map((a) => (
                     <div
                       key={a.id}
                       style={{
@@ -188,7 +199,7 @@ export function OwnedAssetLibrary({
                         alignItems: "center",
                       }}
                     >
-                      <span style={{ color: "#e0f4ff" }}>{a.name}</span>
+                      <div style={{minWidth:0,flex:1}}>{a.previewImageUrl && <img src={a.previewImageUrl} alt={a.name} loading="lazy" style={{width:"100%",height:90,objectFit:"contain",borderRadius:6}}/>}<div style={{color:"#e0f4ff"}}>{a.name}</div><div style={{color:"#fbbf24"}}>{a.tokenPrice} TROO</div></div>
                       {a.tokenPrice > 0 && address && <button disabled={!!purchasing} onClick={async()=>{
                         const hash=window.prompt("Recover an existing payment: full Polygon transaction hash. No new payment will be sent.");
                         if(!hash)return;setPurchasing(a.id);setPurchaseError(null);
