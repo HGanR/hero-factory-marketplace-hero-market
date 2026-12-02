@@ -27,8 +27,8 @@ export default function WorldsPage() {
   const load = useCallback(async () => {
     try {
       const [publicRes, meRes] = await Promise.all([
-        fetch("/api/worlds"),
-        fetch("/api/worlds/me"),
+        fetch("/api/worlds", {cache:"no-store"}),
+        fetch("/api/worlds/me", {cache:"no-store"}),
       ]);
       if (publicRes.ok) {
         const data = await publicRes.json();
@@ -110,6 +110,7 @@ export default function WorldsPage() {
           Create a world, then click Edit to place buildings, meeting nodes, and commerce nodes from the Asset Library.
         </p>
 
+        {!loading && isAuthenticated && <AccountAssetLibrary/>}
         {loading ? (
           <div style={{ color: "rgba(224,244,255,0.6)", fontSize: 14 }}>Loading...</div>
         ) : worlds.length === 0 && myWorlds.length === 0 ? (
@@ -161,7 +162,6 @@ export default function WorldsPage() {
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            {isAuthenticated && <AccountAssetLibrary/>}
             {(myWorlds.length > 0 || isAuthenticated) && (
               <div>
                 <div
