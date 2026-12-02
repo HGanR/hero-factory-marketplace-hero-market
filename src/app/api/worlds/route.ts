@@ -3,7 +3,7 @@
  * POST /api/worlds — Create a world (requires auth)
  */
 import { NextRequest, NextResponse } from "next/server";
-import { eq, and, or, desc, sql } from "drizzle-orm";
+import { ne, and, eq, or, desc, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { worlds, worldVersions } from "@/lib/db/schema.worlds";
 import { getAuthedUserId } from "@/lib/api/auth";
@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
       const myWorlds = await db
         .select()
         .from(worlds)
-        .where(eq(worlds.ownerId, userId))
+        .where(and(eq(worlds.ownerId, userId), ne(worlds.status, "archived")))
         .orderBy(desc(worlds.updatedAt));
 
       return NextResponse.json({
