@@ -2,7 +2,7 @@
  * GET /api/worlds/me — List worlds owned by the current user
  */
 import { NextRequest, NextResponse } from "next/server";
-import { eq, desc } from "drizzle-orm";
+import { ne, and, eq, desc } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { worlds } from "@/lib/db/schema.worlds";
 import { getAuthedUserId } from "@/lib/api/auth";
@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
     const myWorlds = await db
       .select()
       .from(worlds)
-      .where(eq(worlds.ownerId, userId))
+      .where(and(eq(worlds.ownerId, userId), ne(worlds.status, "archived")))
       .orderBy(desc(worlds.updatedAt));
 
     return NextResponse.json({
