@@ -3,6 +3,7 @@
  * Optional header X-Wallet-Address: when world has ownerWallet, canEdit is true if wallet matches
  */
 import { NextRequest, NextResponse } from "next/server";
+import { requireSameOrigin } from "@/lib/security/engine-route-access";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { getAuthedUserId } from "@/lib/api/auth";
@@ -27,7 +28,7 @@ export async function GET(
 
     const world = await getWorldById(db, worldId);
 
-    if (!world) return NextResponse.json({ error: "World not found" }, { status: 404 });
+    if (!world || world.status === "archived") return NextResponse.json({ error: "World not found" }, { status: 404 });
 
     const isOwnerByUser = userId !== null && Number(world.ownerId) === userId;
     let ownerWallet: string | null = null;
@@ -106,7 +107,7 @@ export async function PATCH(
 
     const db = await getDb();
     const world = await getWorldById(db, worldId);
-    if (!world) return NextResponse.json({ error: "World not found" }, { status: 404 });
+    if (!world || world.status === "archived") return NextResponse.json({ error: "World not found" }, { status: 404 });
     if (Number(world.ownerId) !== userId) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
     let body: Record<string, unknown>;
@@ -167,4 +168,19 @@ export async function PATCH(
     console.error("[api/worlds/[worldId] PATCH]", e);
     return NextResponse.json({ error: "Failed to update world" }, { status: 500 });
   }
+}
+
+/** Remove an owned world from active use; retain all ownership and historical records. */
+export async function DELETE(request: NextRequest, {params}: {params: Promise<{worldId:string}>}) {
+  try { requireSameOrigin(request); } catch { return NextResponse.json({error:"Same-origin request required"},{status:403}); }
+  try {
+    const userId=await getAuthedUserId();
+    if (!userId) return NextResponse.json({error:"Unauthorized"},{status:401});
+    const {worldId}=await params;
+    const db=await getDb();
+    const world=await getWorldById(db,worldId);
+    if (!world || Number(world.ownerId)!==userId) return NextResponse.json({error:"World not found"},{status:404});
+    await db.execute(sql`UPDATE worlds SET status='archived', visibility='private' WHERE id=${worldId} AND ownerId=${userId}`);
+    return NextResponse.json({success:true,archived:true});
+  } catch { return NextResponse.json({error:"Unable to remove world"},{status:500}); }
 }
