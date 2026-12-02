@@ -21,6 +21,7 @@ export default function WorldsPage() {
   const [myWorlds, setMyWorlds] = useState<WorldSummary[]>([]);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [removingId, setRemovingId] = useState<string | null>(null);
   const [publishingId, setPublishingId] = useState<string | null>(null);
   const [publishResult, setPublishResult] = useState<{ worldId: string; shareUrl: string } | null>(null);
 
@@ -82,6 +83,21 @@ export default function WorldsPage() {
     } finally {
       setPublishingId(null);
     }
+  };
+
+  const removeWorld = async (w: WorldSummary) => {
+    if (!window.confirm("Remove " + w.name + " from World Explorer? Purchased assets and other worlds will be preserved.")) return;
+    setRemovingId(w.id);
+    try {
+      const res = await fetch("/api/worlds/" + encodeURIComponent(w.id), {method:"DELETE", credentials:"include"});
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data.error || "Unable to remove world");
+      setMyWorlds(prev => prev.filter(item => item.id !== w.id));
+      setWorlds(prev => prev.filter(item => item.id !== w.id));
+      setPublishResult(null);
+      await load();
+    } catch (e) { alert(e instanceof Error ? e.message : "Unable to remove world"); }
+    finally { setRemovingId(null); }
   };
 
   const copyShareLink = (url: string) => {
@@ -247,7 +263,7 @@ export default function WorldsPage() {
                         <button
                           type="button"
                           onClick={() => handlePublish(w.id)}
-                          disabled={publishingId === w.id}
+                          disabled={publishingId !== null || removingId !== null}
                           style={{
                             background: "linear-gradient(135deg, #0d5c2e, #10b981)",
                             border: "1px solid rgba(16,185,129,0.5)",
@@ -262,6 +278,7 @@ export default function WorldsPage() {
                         >
                           {publishingId === w.id ? "Publishing..." : "Publish"}
                         </button>
+                        <button type="button" disabled={removingId !== null || publishingId !== null} onClick={() => removeWorld(w)} style={{background:"#60252e",color:"#fff",border:"1px solid #b65b65",borderRadius:8,padding:"8px 14px",fontSize:13,fontWeight:600}}>{removingId === w.id ? "Removing..." : "Delete World"}</button>
                       </div>
                     </div>
                   ))}
