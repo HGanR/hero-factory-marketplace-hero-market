@@ -9,7 +9,19 @@ export function importedBuildingName(p:{glbUrl:string;elementKey:string}){return
 export function officeEntry(frame:InteriorFrame&{glbUrl?:string}){if(frame.glbUrl&&isRecordingStudio({glbUrl:frame.glbUrl}))return{position:fromInteriorLocal([0,1.72,3.8],frame),lookAt:fromInteriorLocal([-2.5,1.2,-2.6],frame)};return{position:fromInteriorLocal([4.5,2.15,2.8],frame),lookAt:fromInteriorLocal([0,2.15,-2],frame)};}
 /** Read the supplied model's walkable collision meshes, including its sloping stair ramps. */
 export function officeWalker(frame:InteriorFrame&{glbUrl?:string},findModel:()=>THREE.Object3D|undefined){
- if(frame.glbUrl&&isRecordingStudio({glbUrl:frame.glbUrl})){const floor=frame.position[1]+.02*frame.scale;return{floor:()=>floor,move:(_from:[number,number,number],wanted:[number,number,number]):[number,number,number]=>{const p=toInteriorLocal(wanted,frame);return fromInteriorLocal([Math.max(-.65,Math.min(4.8,p[0])),1.72,Math.max(-3.8,Math.min(4.5,p[2]))],frame)}};}
+ if(frame.glbUrl&&isRecordingStudio({glbUrl:frame.glbUrl})){
+  const eye=1.7*frame.scale;let floor=frame.position[1]+.02*frame.scale;
+  const ray=new THREE.Raycaster(),origin=new THREE.Vector3(),down=new THREE.Vector3(0,-1,0);
+  return{floor:()=>floor,move:(from:[number,number,number],wanted:[number,number,number]):[number,number,number]=>{
+   const root=findModel();if(!root)return from;root.updateWorldMatrix(true,true);
+   const surfaces:THREE.Object3D[]=[];root.traverse(n=>{if((n as THREE.Mesh).isMesh&&/^(Stairs__concrete|Floor1_Reception__floor_wood|Floor2_(ControlRoom|LiveRoom|VocalBooth)__carpet|Floor3_Penthouse__floor_wood)$/.test(n.name))surfaces.push(n)});
+   let p=toInteriorLocal(from,frame);const target=toInteriorLocal(wanted,frame);floor=from[1]-eye;
+   const count=Math.max(1,Math.ceil(Math.hypot(target[0]-p[0],target[2]-p[2])/.1)),dx=(target[0]-p[0])/count,dz=(target[2]-p[2])/count;
+   const step=(x:number,z:number)=>{if(Math.abs(x)>5.85||Math.abs(z)>4.85)return false;const w=fromInteriorLocal([x,0,z],frame);origin.set(w[0],floor+.32*frame.scale,w[2]);ray.set(origin,down);ray.far=.64*frame.scale;const hit=ray.intersectObjects(surfaces,false).find(h=>h.face&&h.face.normal.y>.5);if(!hit)return false;floor=hit.point.y;p=[x,0,z];return true;};
+   for(let i=0;i<count;i++){if(!step(p[0]+dx,p[2]+dz)){if(!step(p[0]+dx,p[2]))step(p[0],p[2]+dz)}}
+   const result=fromInteriorLocal(p,frame);result[1]=floor+eye;return result;
+  }};
+ }
  const exteriorTower=frame.glbUrl===LEVEL2_STORE.modelUrl;
  let floor=frame.position[1]+.45*frame.scale;const eye=1.7*frame.scale,ray=new THREE.Raycaster();
  const surface=(x:number,z:number,y:number)=>{
