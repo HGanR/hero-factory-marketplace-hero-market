@@ -19,7 +19,7 @@
 import TransitRouteEditor from './TransitRouteEditor';
 import {isTransitBus,type TransitSettings} from '@/lib/troo-world/transit-settings';
 import {OBJECT_LIBRARY} from '@/lib/troo-world/shared-asset-library';
-import MemberPropertyRequests from "./MemberPropertyRequests";
+import MemberPropertyRequests, {type RequestRow} from "./MemberPropertyRequests";
 import StadiumEventsEditor from './StadiumEventsEditor';
 import type {StadiumSettings} from '@/lib/troo-world/stadium-events';
 import AirportPartsEditor from './AirportPartsEditor';
@@ -80,6 +80,7 @@ interface WorldManagementUIProps {
   interiorPanel?:React.ReactNode;
   onOpenInterior?:()=>void;
   onPlaceGlbAsset?:(key:string)=>void;
+  onStageMemberProperty?:(row:RequestRow)=>void;
   airportPlaced?:boolean;
   isEditorMode: boolean;
   onToggleEditor: () => void;
@@ -120,7 +121,7 @@ interface WorldManagementUIProps {
 export default function WorldManagementUI({
   previewMode=false,stadiumSettings,onStadiumSettingsChange,
   interiorPanel,onOpenInterior,
-  onSaveSnapshot,saveReady=true,onPlaceGlbAsset,airportPlaced=false,
+  onSaveSnapshot,saveReady=true,onPlaceGlbAsset,onStageMemberProperty,airportPlaced=false,
   isEditorMode,
   onToggleEditor,
   currentWorldId,
@@ -741,7 +742,7 @@ export default function WorldManagementUI({
           )}
 
           {/* ── Library tab ── */}
-          {activeTab === "library" && <MemberPropertyRequests/>}
+          {activeTab === "library" && <MemberPropertyRequests onStage={saveReady?onStageMemberProperty:undefined}/>}
           {activeTab === "library" && (
             <>
               <div style={{ color: "rgba(255,255,255,0.45)", fontSize: 11, marginBottom: 2 }}>
