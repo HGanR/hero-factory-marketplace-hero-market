@@ -10,6 +10,8 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { X, Send, Calendar, Clock } from "lucide-react";
 import Image from "next/image";
+import { CLIENT_SERVICE_OPTIONS } from "@/lib/revenue-os/client-service-options";
+import { Fragment } from "react";
 import { generateRealityResponse, getAppointmentOfferResponse } from "@/lib/npc/reality-knowledge";
 import { parseAppointmentDate } from "@/lib/parse-appointment-date";
 import { landingCtaMetadata, LANDING_HOME_SITE_EVENTS } from "@/lib/analytics/landing-site-event-metadata";
@@ -116,10 +118,10 @@ const COMMUNITY_JOIN_LINK = "https://www.paypal.com/ncp/payment/F2TG6ELW8M2B4";
 function renderMessageContent(content: string): React.ReactNode {
   if (content.includes("[[MEMBERSHIP_CHECKOUT]]")) {
     return content.split("[[MEMBERSHIP_CHECKOUT]]").map((part, index) => (
-      <React.Fragment key={index}>
+      <Fragment key={index}>
         {index > 0 && <a href="https://www.paypal.com/ncp/payment/E8M4TEKENH846" target="_blank" rel="noopener noreferrer" className="font-semibold underline" style={{color: NEON_BLUE}} onClick={(e) => e.stopPropagation()}>Membership checkout (PayPal)</a>}
         {renderTextWithBold(part, index * 100)}
-      </React.Fragment>
+      </Fragment>
     ));
   }
 
@@ -413,7 +415,9 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
           } else {
             discovery.needs = text.trim();
             discovery.stage = "review";
-            reply = "Here is your proposed briefing: " + discovery.needs + "\n\nIs this accurate? Reply confirm to submit it for internal review, or provide a correction.";
+            const terms = discovery.needs.toLowerCase().match(/[a-z0-9]+/g) || [];
+            const matches = CLIENT_SERVICE_OPTIONS.filter(service => service.toLowerCase().split(/\s+/).some(word => word.length > 2 && terms.includes(word)));
+            reply = "Here is your proposed briefing: " + discovery.needs + (matches.length ? "\n\nPotential services to discuss: " + matches.join(", ") : "\n\nA specialist can help identify suitable services.") + "\n\nIs this accurate? Reply confirm to submit it for internal review, or provide a correction.";
           }
         } else if (/^(confirm|yes|approved|correct)$/i.test(normalized)) {
           try {
