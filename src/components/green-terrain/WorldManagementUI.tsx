@@ -148,6 +148,10 @@ export default function WorldManagementUI({
   const [listingNotice,setListingNotice]=useState("");
   const [listingBusy,setListingBusy]=useState(false);
   const [activeTab, setActiveTab] = useState<"worlds" | "library" | "events" | "interior" | "save">("worlds");
+  const [hiddenKeys,setHiddenKeys]=useState<string[]>([]);
+  const [visibilityReady,setVisibilityReady]=useState(false);
+  useEffect(()=>{if(activeTab!=="library")return;let active=true;fetch("/api/world-assets/visibility",{cache:"no-store"}).then(async r=>{if(!r.ok)throw Error("Visibility settings unavailable");return r.json()}).then(d=>{if(active){setHiddenKeys(d.hidden??[]);setVisibilityReady(true)}}).catch(()=>{if(active)setVisibilityReady(false)});return()=>{active=false}},[activeTab]);
+  async function toggleVisibility(key:string){setListingBusy(true);try{const hidden=!hiddenKeys.includes(key);const r=await fetch("/api/world-assets/visibility",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({key,hidden})});if(!r.ok)throw Error("Visibility update failed");setHiddenKeys(prev=>hidden?[...prev,key]:prev.filter(k=>k!==key));setListingNotice(hidden?"Hidden from World Explorer":"Restored to World Explorer");}catch(e){setListingNotice(e instanceof Error?e.message:"Visibility update failed")}finally{setListingBusy(false)}}
   type CatalogPrice = {id:string;name:string;status:string;tokenPrice:number};
   const [catalogPrices,setCatalogPrices]=useState<CatalogPrice[]>([]);
   const [catalogLoaded,setCatalogLoaded]=useState(false);
@@ -763,16 +767,17 @@ export default function WorldManagementUI({
 
               <div style={{color:'#b9e1ff',fontSize:12,display:'grid',gap:8}}>
                 <strong>Marketplace pricing (TROO)</strong>
+                {!visibilityReady&&<p>Carousel visibility settings unavailable.</p>}
                 <button type="button" disabled={listingBusy} onClick={()=>void loadCatalogPrices()}>Refresh catalog prices</button>
                 {STOREFRONTS.map(asset=>{
                   const row=catalogPrices.find(a=>a.id===asset.id);
                   return <div key={asset.key} style={{display:'grid',gap:4}}>
                     <span>{asset.name} · {row?row.status:'Not registered'}</span>
-                    {row ? <><span>Current price: {row.tokenPrice.toLocaleString('en-US')} TROO</span><button type="button" disabled={listingBusy} onClick={()=>void changeCatalogPrice(row)}>Change price</button></> :
+                    {row ? <><span>Current price: {row.tokenPrice.toLocaleString('en-US')} TROO</span><button type="button" disabled={listingBusy} onClick={()=>void changeCatalogPrice(row)}>Change price</button><button type="button" disabled={listingBusy||!visibilityReady} onClick={()=>void toggleVisibility(row.id)}>{hiddenKeys.includes(row.id)?"Show in World Explorer":"Hide from World Explorer"}</button></> :
                     <button type="button" disabled={listingBusy||!catalogLoaded} onClick={async()=>{setListingBusy(true);try{const res=await fetch('/api/admin/world-assets/storefront',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({assetKey:asset.key})});const data=await res.json();if(!res.ok)throw new Error(data.error);setListingNotice('Catalog entry registered.');await loadCatalogPrices();}catch(error){setListingNotice(error instanceof Error?error.message:'Listing failed');}finally{setListingBusy(false);}}}>Register at {asset.tokenPrice.toLocaleString('en-US')} TROO</button>}
                   </div>;
                 })}
-                {catalogPrices.filter(row=>!STOREFRONTS.some(a=>a.id===row.id)).map(row=><div key={row.id} style={{display:'grid',gap:4}}><span>{row.name} · {row.status} · {row.tokenPrice.toLocaleString('en-US')} TROO</span><button type="button" disabled={listingBusy} onClick={()=>void changeCatalogPrice(row)}>Change price</button></div>)}
+                {catalogPrices.filter(row=>!STOREFRONTS.some(a=>a.id===row.id)).map(row=><div key={row.id} style={{display:'grid',gap:4}}><span>{row.name} · {row.status} · {row.tokenPrice.toLocaleString('en-US')} TROO</span><button type="button" disabled={listingBusy} onClick={()=>void changeCatalogPrice(row)}>Change price</button><button type="button" disabled={listingBusy||!visibilityReady} onClick={()=>void toggleVisibility(row.id)}>{hiddenKeys.includes(row.id)?"Show in World Explorer":"Hide from World Explorer"}</button></div>)}
                 <p role="status">{listingNotice}</p>
               </div>
               {filteredLibrary.map(item => (
@@ -788,7 +793,7 @@ export default function WorldManagementUI({
                     gap: 10,
                   }}
                 >
-                  <div style={{ fontSize: 22 }}>{item.icon}</div>
+                  <div style={{ fontSize: 22 }}>{item.icon}</div><button type="button" disabled={listingBusy||!visibilityReady} onClick={()=>void toggleVisibility("library:"+item.key)}>{hiddenKeys.includes("library:"+item.key)?"Show in World Explorer":"Hide from World Explorer"}</button>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ color: "#fff", fontSize: 12, fontWeight: 600 }}>{item.label}</div>
                     <div style={{ color: "rgba(255,255,255,0.38)", fontSize: 10, marginTop: 1 }}>{item.description}</div>
