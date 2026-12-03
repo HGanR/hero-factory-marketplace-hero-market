@@ -212,12 +212,14 @@ function TrooWorldPageContent() {
       )}
       {!memberWorld && <PropertyListings worldId={DEFAULT_WORLD_ID} />}
       <TrooWorldUnifiedViewer
+        key={worldId}
         worldTitle={worldTitle}
-        initialBuilding={validBuilding}
+        initialBuilding={memberWorld ? undefined : validBuilding}
         placements={placements ?? undefined}
         elements={elements ?? undefined}
         editMode={false}
         walkMode={memberWorld ? true : walkMode}
+        memberVisitor={memberWorld}
         embedded
       />
     </div>
