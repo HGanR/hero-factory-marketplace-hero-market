@@ -8,6 +8,8 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
+import { Fragment } from "react";
+import { CLIENT_SERVICE_OPTIONS } from "@/lib/revenue-os/client-service-options";
 import { X, Send, Calendar, Clock } from "lucide-react";
 import Image from "next/image";
 import { generateRealityResponse, getAppointmentOfferResponse } from "@/lib/npc/reality-knowledge";
@@ -127,6 +129,15 @@ const COMMUNITY_JOIN_LINK = "https://www.paypal.com/ncp/payment/F2TG6ELW8M2B4";
 
 // Render message content with links and formatting
 function renderMessageContent(content: string): React.ReactNode {
+  if (content.includes("[[MEMBERSHIP_CHECKOUT]]")) {
+    return content.split("[[MEMBERSHIP_CHECKOUT]]").map((part, index) => (
+      <Fragment key={index}>
+        {index > 0 && <a href="https://www.paypal.com/ncp/payment/E8M4TEKENH846" target="_blank" rel="noopener noreferrer" className="font-semibold underline" style={{color: NEON_BLUE}} onClick={(e) => e.stopPropagation()}>Membership checkout (PayPal)</a>}
+        {renderTextWithBold(part, index * 100)}
+      </Fragment>
+    ));
+  }
+
   // Check for JOIN_COMMUNITY_LINK marker and replace with actual link
   if (content.includes("[[JOIN_COMMUNITY_LINK]]")) {
     const parts = content.split("[[JOIN_COMMUNITY_LINK]]");
@@ -248,6 +259,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
   const [isPending, setIsPending] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [userContext, setUserContext] = useState<UserContext>({ isRegistered: false, hasJoinedCommunity: false });
+  const discoveryRef = useRef<{stage: "idle" | "needs" | "review" | "done"; needs: string}>({stage:"idle", needs:""});
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   /** Stable per page load — merges CRM updates for one landing visitor. */
@@ -424,6 +436,47 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
 
       let reply: string;
       const normalized = text.trim().toLowerCase();
+
+      const discovery = discoveryRef.current;
+      if (!intakeStep && bookingStep === "idle" && (discovery.stage === "needs" || discovery.stage === "review" || /^(help me (get started|find services)|start discovery|explore my needs)$/i.test(normalized))) {
+        if (discovery.stage === "idle" || discovery.stage === "done") {
+          discovery.stage = "needs";
+          reply = "Tell me what you want to accomplish, what is getting in your way, and what support you need.";
+        } else if (discovery.stage === "needs") {
+          if (text.trim().length > 1800) {
+            reply = "Please summarize your needs in fewer than 1800 characters.";
+          } else {
+            discovery.needs = text.trim();
+            discovery.stage = "review";
+            const terms = discovery.needs.toLowerCase().match(/[a-z0-9]+/g) || [];
+            const matches = CLIENT_SERVICE_OPTIONS.filter(service => service.toLowerCase().split(/\s+/).some(word => word.length > 2 && terms.includes(word)));
+            reply = "Here is your proposed briefing: " + discovery.needs + (matches.length ? "\n\nPotential services to discuss: " + matches.join(", ") : "\n\nA specialist can help identify suitable services.") + "\n\nIs this accurate? Reply confirm to submit it for internal review, or provide a correction.";
+          }
+        } else if (/^(confirm|yes|approved|correct)$/i.test(normalized)) {
+          try {
+            await postRealityLead({sessionId:getLeadSessionId(),businessNeeds:discovery.needs},true);
+            discovery.stage = "done";
+            reply = "Your confirmed briefing has been submitted for internal review. This does not approve an account or authorize external actions. Would you like to schedule a consultation or learn about membership pricing?";
+          } catch {
+            reply = "I could not save your briefing. Please reply confirm to retry.";
+          }
+        } else {
+          discovery.stage = "needs";
+          reply = "Please provide the revised complete briefing so I can show it to you for confirmation.";
+        }
+        setMessages(prev => prev.filter(m => m.id !== "typing").concat({id:`assistant-${Date.now()}`,role:"assistant",content:reply,timestamp:new Date()}));
+        setIsPending(false);
+        return;
+      }
+
+      // Explicit membership pricing and checkout requests are distinct from community enrollment.
+      if (!intakeStep && bookingStep === "idle" && /\b(membership|29\.99|59\.99)\b/i.test(normalized) && /\b(price|cost|pricing|how much|pay|purchase|checkout|subscribe|join|sign up)\b/i.test(normalized)) {
+        const wantsCheckout = /\b(pay|purchase|checkout|subscribe|join|sign up)\b/i.test(normalized);
+        reply = "Membership is $29.99 per month for the first 12 months, compared with $59.99 per month thereafter — a $360 first-year saving. Membership includes website tools, live assistance, 24/7 support, SMART TRUST Desktop, trust administration and access to the AI workforce. " + (wantsCheckout ? "If you are ready, use [[MEMBERSHIP_CHECKOUT]]. Opening checkout does not confirm payment or approve an account. " : "Would you like the membership checkout link? ") + "You can also schedule a consultation without purchasing.";
+        setMessages((prev) => prev.filter((m) => m.id !== "typing").concat({id: `assistant-${Date.now()}`, role: "assistant", content: reply, timestamp: new Date()}));
+        setIsPending(false);
+        return;
+      }
 
       if (intakeStep) {
         const sid = getLeadSessionId();
