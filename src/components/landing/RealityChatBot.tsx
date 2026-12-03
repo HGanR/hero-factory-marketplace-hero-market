@@ -111,6 +111,7 @@ async function postRealityLead(payload: {
   businessStatus?: BusinessIntent;
   businessState?: string | null;
   businessNeeds?: string;
+  briefingConfirmed?: true;
 }, welcomeCenter = false): Promise<void> {
   const response = await fetch(welcomeCenter ? "/api/public/welcome-reality-dossier" : "/api/public/landing-reality-lead", {
     method: "POST",
@@ -454,7 +455,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
           }
         } else if (/^(confirm|yes|approved|correct)$/i.test(normalized)) {
           try {
-            await postRealityLead({sessionId:getLeadSessionId(),businessNeeds:discovery.needs},true);
+            await postRealityLead({sessionId:getLeadSessionId(),businessNeeds:discovery.needs,briefingConfirmed:true},true);
             discovery.stage = "done";
             reply = "Your confirmed briefing has been submitted for internal review. This does not approve an account or authorize external actions. Would you like to schedule a consultation or learn about membership pricing?";
           } catch {
