@@ -9,7 +9,7 @@ export async function GET(req:NextRequest){
  try{
  if(!(await engineRouteActor(req)).admin)return NextResponse.json({error:"Forbidden"},{status:403,headers});
  const db=await getDb();
- const [rows]=await db.execute(sql`SELECT r.property_id AS propertyId,r.status,r.created_at AS createdAt,d.owner_id AS ownerId,d.asset_id AS assetId,d.sign_name AS sign,d.wall_color AS wall,d.trim_color AS trim,p.agent_id AS agentId FROM world_property_placement_requests r JOIN world_property_drafts d ON d.id=r.property_id LEFT JOIN world_property_agents p ON p.property_id=d.id WHERE d.environment=${env()} ORDER BY r.created_at DESC LIMIT 200`);
+ const [rows]=await db.execute(sql`SELECT r.property_id AS propertyId,r.status,r.created_at AS createdAt,d.owner_id AS ownerId,d.asset_id AS assetId,d.sign_name AS sign,d.wall_color AS wall,d.trim_color AS trim,p.agent_id AS agentId,l.modelUrl AS modelUrl,l.name AS assetName FROM world_property_placement_requests r JOIN world_property_drafts d ON d.id=r.property_id JOIN world_library_assets l ON l.id=d.asset_id LEFT JOIN world_property_agents p ON p.property_id=d.id WHERE d.environment=${env()} ORDER BY r.created_at DESC LIMIT 200`);
  return NextResponse.json({requests:rows},{headers});
  }catch{return NextResponse.json({error:"Review queue unavailable"},{status:503,headers});}
 }
