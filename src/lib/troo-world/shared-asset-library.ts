@@ -115,5 +115,5 @@ export const OBJECT_LIBRARY: LibraryItem[] = [
   },
 ];
 export function libraryModelUrl(key:string):string|undefined {
- return TERRAIN_LIBRARY_ASSETS.find(a=>a.key===key)?.modelUrl ?? [STOREFRONT,LEVEL2_STORE,AIRPORT].find(a=>a.key===key)?.modelUrl ?? (key==="stadium-elyseum"?"/models/world-assets/stadium-elyseum.glb":undefined);
+ return TERRAIN_LIBRARY_ASSETS.find(a=>a.key===key)?.modelUrl ?? [STOREFRONT,LEVEL2_STORE,AIRPORT].find(a=>a.key===key)?.modelUrl ?? (key==="stadium-elyseum"?"/models/world-assets/stadium-elyseum.glb":OBJECT_LIBRARY.some(a=>a.key===key)?"procedural:"+key:undefined);
 }
