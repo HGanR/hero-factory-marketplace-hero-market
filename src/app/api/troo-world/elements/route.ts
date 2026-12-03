@@ -5,7 +5,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { trooWorldElements } from "@/lib/db/schema";
+import { trooWorldElements, trooWorlds } from "@/lib/db/schema";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -16,6 +16,14 @@ export async function GET(request: NextRequest) {
   try {
     const db = await getDb();
     const worldId = request.nextUrl.searchParams.get("worldId") ?? DEFAULT_WORLD_ID;
+
+    if (worldId !== DEFAULT_WORLD_ID && worldId !== "green-terrain") {
+      const [world] = await db.select({ isPublished: trooWorlds.isPublished })
+        .from(trooWorlds).where(eq(trooWorlds.id, worldId)).limit(1);
+      if (!world?.isPublished) {
+        return NextResponse.json({ error: "World not found" }, { status: 404 });
+      }
+    }
 
     const elements = await db
       .select()
