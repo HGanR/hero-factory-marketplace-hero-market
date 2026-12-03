@@ -241,6 +241,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
   useEffect(() => { if (openRequest > 0) setIsOpen(true); }, [openRequest]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
+  const discoveryRef = useRef<{stage: "idle" | "needs" | "review" | "done"; needs: string}>({stage:"idle", needs:""});
   const [isPending, setIsPending] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [userContext, setUserContext] = useState<UserContext>({ isRegistered: false, hasJoinedCommunity: false });
@@ -400,6 +401,36 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
 
       let reply: string;
       const normalized = text.trim().toLowerCase();
+
+      const discovery = discoveryRef.current;
+      if (bookingStep === "idle" && (discovery.stage === "needs" || discovery.stage === "review" || /^(help me (get started|find services)|start discovery|explore my needs)$/i.test(normalized))) {
+        if (discovery.stage === "idle" || discovery.stage === "done") {
+          discovery.stage = "needs";
+          reply = "Tell me what you want to accomplish, what is getting in your way, and what support you need.";
+        } else if (discovery.stage === "needs") {
+          if (text.trim().length > 1800) {
+            reply = "Please summarize your needs in fewer than 1800 characters.";
+          } else {
+            discovery.needs = text.trim();
+            discovery.stage = "review";
+            reply = "Here is your proposed briefing: " + discovery.needs + "\n\nIs this accurate? Reply confirm to submit it for internal review, or provide a correction.";
+          }
+        } else if (/^(confirm|yes|approved|correct)$/i.test(normalized)) {
+          try {
+            await postRealityLead({sessionId:getLeadSessionId(),businessNeeds:discovery.needs},true);
+            discovery.stage = "done";
+            reply = "Your confirmed briefing has been submitted for internal review. This does not approve an account or authorize external actions. Would you like to schedule a consultation or learn about membership pricing?";
+          } catch {
+            reply = "I could not save your briefing. Please reply confirm to retry.";
+          }
+        } else {
+          discovery.stage = "needs";
+          reply = "Please provide the revised complete briefing so I can show it to you for confirmation.";
+        }
+        setMessages(prev => prev.filter(m => m.id !== "typing").concat({id:`assistant-${Date.now()}`,role:"assistant",content:reply,timestamp:new Date()}));
+        setIsPending(false);
+        return;
+      }
 
       // Explicit membership pricing and checkout requests are distinct from community enrollment.
       if (bookingStep === "idle" && /\b(membership|29\.99|59\.99)\b/i.test(normalized) && /\b(price|cost|pricing|how much|pay|purchase|checkout|subscribe|join|sign up)\b/i.test(normalized)) {
