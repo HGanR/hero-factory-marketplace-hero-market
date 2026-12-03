@@ -38,8 +38,9 @@ const DEFAULT_PLACEMENTS: Placement[] = [
   { elementKey: "harborview-tower", glbUrl: "procedural:harborview", posX: -55, posY: 0, posZ: -55, scale: 1, rotY: 0 },
 ];
 
-function mapPlacement(p: { elementKey: string; glbUrl: string; posX: number; posY: number; posZ: number; scale: number; rotY: number }): Placement {
+function mapPlacement(p: { id?: number; elementKey: string; glbUrl: string; posX: number; posY: number; posZ: number; scale: number; rotY: number }): Placement {
   return {
+    id: p.id,
     elementKey: p.elementKey,
     glbUrl: p.glbUrl,
     posX: p.posX,
