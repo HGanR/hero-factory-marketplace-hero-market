@@ -12,7 +12,7 @@ canvas{display:block;touch-action:none}
 #hud button{font-size:16px;letter-spacing:.14em;text-transform:uppercase;padding:13px 26px;border-width:2px;animation:pulse 2s ease-in-out infinite}
 #hud::after{content:'';display:block;width:2px;height:34px;margin:0 auto;background:linear-gradient(var(--bd),transparent)}
 @keyframes pulse{50%{box-shadow:0 0 28px rgba(0,229,255,.9)}}
-#bubble{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(74px + env(safe-area-inset-bottom,0px));width:min(440px,90vw);display:none;color:var(--fg);background:var(--btn);border:1px solid var(--bd);border-radius:16px;padding:14px 18px;backdrop-filter:blur(10px);box-shadow:0 0 20px rgba(0,229,255,.3);font-size:14px;line-height:1.45;text-align:center}
+#bubble{position:fixed;z-index:20;pointer-events:auto;left:50%;transform:translateX(-50%);bottom:calc(74px + env(safe-area-inset-bottom,0px));width:min(440px,90vw);display:none;color:var(--fg);background:var(--btn);border:1px solid var(--bd);border-radius:16px;padding:14px 18px;backdrop-filter:blur(10px);box-shadow:0 0 20px rgba(0,229,255,.3);font-size:14px;line-height:1.45;text-align:center}
 #bubble p{margin:6px 0 10px}
 #ui{position:fixed;left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom,0px));display:flex;gap:10px;justify-content:center;flex-wrap:wrap;pointer-events:none}
 button{pointer-events:auto;background:var(--btn);color:var(--fg);border:1px solid var(--bd);border-radius:999px;padding:9px 18px;font-size:14px;cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 0 12px rgba(0,229,255,.25)}
@@ -25,6 +25,7 @@ button:hover{box-shadow:0 0 18px rgba(0,229,255,.6)}
 <div id="bubble"><b>Reality</b> · Digital Business Concierge<p>Welcome to TROO-TOWN™. I’m here to help you get started. What would you like to do today?</p><button id="chat">Chat with Reality</button> <button id="exit">Exit building</button></div>
 <div id="ui"><button id="direct">Enter REALITY’s office</button><button id="skip">Skip intro</button><button id="replay" hidden>Replay intro</button><button id="mode">Switch to night</button></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script>
 const renderer=new THREE.WebGLRenderer({antialias:true});
 const compact=matchMedia('(pointer:coarse)').matches||innerWidth<768;renderer.setPixelRatio(Math.min(devicePixelRatio,compact?1.25:1.75));renderer.shadowMap.enabled=!compact;
@@ -150,6 +151,78 @@ sph(.1,0,0,0,sk,head,.92,1.15,1);sph(.112,0,.025,-.035,hr,head,1,1.02,.95);
 [-1,1].forEach(sx=>{sph(.012,sx*.038,.012,.092,M(0x0a0a0a),head,1,.8,.6);box(.04,.008,.01,sx*.038,.04,.095,hr,head);sph(.008,sx*.092,-.02,.01,gd,head);for(let i=0;i<5;i++)sph(.026,sx*(.105+.01*Math.sin(i*3)),.05-i*.05,-.03,hr,head)});
 sph(.012,0,-.01,.1,sk,head);sph(.02,0,-.05,.092,M(0xc8606a),head,1.4,.5,.6);
 for(let i=0;i<20;i++){const t=i/19,y=.13-.62*t*t,z=-.1-.18*t,x=Math.sin(t*13)*.03,r=.05+.018*Math.sin(t*3.2);sph(r,x,y,z,hr,head);sph(r*.8,-x*1.4,y-.02,z-.015,hr,head)}
+// Animated Reality avatar; retain the procedural character until loading succeeds.
+let realityMixer=null;
+const realityFallback=rl.children.slice();
+if(THREE.GLTFLoader){
+ new THREE.GLTFLoader().load('/welcome-center/'+encodeURIComponent('Sister_Reality_Beta_0.1.9_Animated (1).glb'),gltf=>{
+  const model=gltf.scene;
+  const bounds=new THREE.Box3().setFromObject(model);
+  const size=bounds.getSize(new THREE.Vector3());
+  if(!Number.isFinite(size.y)||size.y<=0||bounds.isEmpty())return;
+  const center=bounds.getCenter(new THREE.Vector3()),scale=1.9/size.y;
+  const anchor=new THREE.Group();
+  anchor.scale.setScalar(scale);
+  model.position.x-=center.x;model.position.y-=bounds.min.y;model.position.z-=center.z;
+  anchor.add(model);
+  model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});
+  const clips=gltf.animations||[];
+  const seated=clips.find(c=>/seated|sitting|sit_idle/i.test(c.name));
+  const bones=[];model.traverse(o=>{if(o.isBone)bones.push(o)});
+  const normalized=o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,'');
+  const hips=bones.find(o=>/hips|pelvis|hiproot/i.test(o.name));
+  const childBone=o=>o&&o.children.find(c=>c.isBone);
+  const findBone=(side,kind)=>bones.find(o=>{const n=normalized(o),short=side==='left'?'l':'r';return kind.test(n)&&(n.includes(side)||n.endsWith(short)||n.startsWith(short)||new RegExp('(?:^|[_.:-])'+short+'(?:[_.:-]|$)','i').test(o.name))});
+  const legs=['left','right'].map(side=>{const thigh=findBone(side,/upleg|thigh|upperleg|femur|hip/);const shin=childBone(thigh)||findBone(side,/lowerleg|shin|calf|knee/);const foot=childBone(shin)||findBone(side,/foot|ankle/);return [thigh,shin,foot]});
+  const canPose=hips&&legs.every(([a,b,c])=>a&&b&&c&&a!==b&&b!==c);
+  if(seated||canPose){
+   rl.position.set(3.8,0,-4.2);rl.rotation.y=-Math.PI/2;
+   rl.add(anchor);rl.updateMatrixWorld(true);
+   if(seated){realityMixer=new THREE.AnimationMixer(model);realityMixer.clipAction(seated).play();realityMixer.update(0)}
+   else {
+    // Aim each leg in room coordinates, independent of local bone axes.
+    const aim=(bone,child,dir)=>{rl.updateMatrixWorld(true);const from=child.getWorldPosition(new THREE.Vector3()).sub(bone.getWorldPosition(new THREE.Vector3())).normalize();const q=new THREE.Quaternion().setFromUnitVectors(from,dir.clone().normalize());const parent=bone.parent.getWorldQuaternion(new THREE.Quaternion());bone.quaternion.premultiply(parent.clone().invert().multiply(q).multiply(parent));};
+    for(const [thigh,shin,foot] of legs){aim(thigh,shin,new THREE.Vector3(0,-.08,1));aim(shin,foot,new THREE.Vector3(0,-1,0));}
+   }
+   // Relax the actual GLB arms after seating, including rigs with numbered or Mixamo joints.
+   const armPairs=['left','right'].map(side=>{
+    const upper=findBone(side,/upperarm|uparm|humerus/)||bones.find(o=>{const n=normalized(o);return (n.includes(side)||n.endsWith(side==='left'?'l':'r'))&&/arm/.test(n)&&!/fore|lower|twist/.test(n)});
+    const lower=findBone(side,/forearm|lowerarm|elbow/)||childBone(upper);
+    const hand=findBone(side,/hand|wrist/)||childBone(lower);
+    return [upper,lower,hand];
+   });
+   const relaxAim=(bone,child,dir)=>{
+    if(!bone||!child||bone===child)return;
+    rl.updateMatrixWorld(true);
+    const from=child.getWorldPosition(new THREE.Vector3()).sub(bone.getWorldPosition(new THREE.Vector3()));
+    if(from.lengthSq()<1e-10)return;
+    const q=new THREE.Quaternion().setFromUnitVectors(from.normalize(),dir.normalize());
+    const p=bone.parent.getWorldQuaternion(new THREE.Quaternion());
+    bone.quaternion.premultiply(p.clone().invert().multiply(q).multiply(p));
+   };
+   for(const [upper,lower,hand] of armPairs){
+    relaxAim(upper,lower,new THREE.Vector3(0,-1,0));
+    relaxAim(lower,hand,new THREE.Vector3(0,-1,.12));
+   }
+   // Keep the seated pose rather than allowing a clip to overwrite relaxed arms.
+   if(realityMixer){realityMixer=null;
+    for(const [upper,lower,hand] of armPairs){
+     relaxAim(upper,lower,new THREE.Vector3(0,-1,0));
+     relaxAim(lower,hand,new THREE.Vector3(0,-1,.12));
+    }
+   }
+   rl.updateMatrixWorld(true);
+   if(hips){const p=room.worldToLocal(hips.getWorldPosition(new THREE.Vector3()));rl.position.add(new THREE.Vector3(3.8-p.x,.85-p.y,-4.2-p.z))}
+   else rl.position.y=.05;
+  }else{
+   console.warn('Reality seated rig not recognized; retaining standing pose');
+   const clip=clips.find(c=>/idle|stand|breath/i.test(c.name))||clips[0];
+   if(clip){realityMixer=new THREE.AnimationMixer(model);realityMixer.clipAction(clip).play()}
+   rl.add(anchor);
+  }
+  realityFallback.forEach(o=>o.visible=false);
+ },undefined,error=>console.warn('Reality avatar unavailable; using fallback',error));
+}
 // ---------- 3D lettering
 const P=a=>a.map(p=>new THREE.Vector2(p[0],p[1]));
 const shp=(o,h=[])=>{const s=new THREE.Shape(P(o));h.forEach(x=>s.holes.push(new THREE.Path(P(x))));return s};
@@ -271,8 +344,8 @@ let globePaused=false;const globeButton=document.createElement('button');globeBu
  ring(crown,0,24,-2,12,.09,neon);ring(crown,0,24,-2,11.6,.035,neon);
  const med=new THREE.Mesh(new THREE.CylinderGeometry(2.15,2.15,.3,64),darkMetal);med.rotation.x=Math.PI/2;med.position.set(0,13,5);crown.add(med);ring(crown,0,13,5.2,2.15,.13,amber,true);const emblem=new THREE.Mesh(new THREE.ExtrudeGeometry(shp(L.T[0]),{depth:.12,bevelEnabled:true,bevelThickness:.04,bevelSize:.04,bevelSegments:3}),amber);emblem.scale.setScalar(.85);emblem.position.set(-.935,11.72,5.39);crown.add(emblem);
  label(crown,'TROO HQ',0,8.4,12.8,15,1.8);signMesh.visible=false;float.visible=false;
- function service(name,x,z,r,arena=false){const p=new THREE.Group();p.position.set(x,0,z);district.add(p);const base=new THREE.Mesh(new THREE.CylinderGeometry(r,r,1,48),darkMetal);base.position.y=.5;p.add(base);const body=new THREE.Mesh(new THREE.CylinderGeometry(r*.91,r*.95,5,48),new THREE.MeshPhysicalMaterial({color:0x9bc9e1,metalness:.05,roughness:.12,transparent:true,opacity:.19,depthWrite:false,side:THREE.DoubleSide}));body.position.y=3.5;p.add(body);const roof=new THREE.Mesh(new THREE.SphereGeometry(r,48,20,0,Math.PI*2,0,Math.PI/2),darkMetal);roof.scale.y=arena?.65:.28;roof.position.y=6;p.add(roof);for(let i=0;i<24;i++){const a=i*Math.PI/12;beam(p,[Math.sin(a)*r*.94,1,Math.cos(a)*r*.94],[Math.sin(a)*r*.94,6,Math.cos(a)*r*.94],.055,i%3?amber:neon);if(arena){const curve=new THREE.CatmullRomCurve3([0,.25,.5,.75,1].map(t=>new THREE.Vector3(Math.sin(a)*r*Math.cos(t*Math.PI/2),6+r*.65*Math.sin(t*Math.PI/2),Math.cos(a)*r*Math.cos(t*Math.PI/2))));p.add(new THREE.Mesh(new THREE.TubeGeometry(curve,16,.065,6,false),neon));}}ring(p,0,6,0,r,.1,neon);ring(p,0,1,0,r,.07,amber);label(p,name,0,4.5,r+.1,r*1.65,1.6);return p}
- service('TROOTHHURTZ ARENA',-24,-17,10,true);service('NFT STUDIO',-16,9,6);service('ASSET EXCHANGE',23,9,6);service('MARKETPLACE',31,-18,8);
+ function service(name,x,z,r,arena=false){const p=new THREE.Group();p.position.set(x,0,z);district.add(p);const base=new THREE.Mesh(new THREE.CylinderGeometry(r,r,1,48),darkMetal);base.position.y=.5;p.add(base);const body=new THREE.Mesh(new THREE.CylinderGeometry(r*.91,r*.95,5,48),new THREE.MeshPhysicalMaterial({color:0x9bc9e1,metalness:.05,roughness:.12,transparent:true,opacity:.19,depthWrite:false,side:THREE.DoubleSide}));body.position.y=3.5;p.add(body);const roof=new THREE.Mesh(new THREE.SphereGeometry(r,48,20,0,Math.PI*2,0,Math.PI/2),darkMetal);roof.scale.y=arena?.65:.28;roof.position.y=6;p.add(roof);for(let i=0;i<24;i++){const a=i*Math.PI/12;beam(p,[Math.sin(a)*r*.94,1,Math.cos(a)*r*.94],[Math.sin(a)*r*.94,6,Math.cos(a)*r*.94],.055,i%3?amber:neon);if(arena){const curve=new THREE.CatmullRomCurve3([0,.25,.5,.75,1].map(t=>new THREE.Vector3(Math.sin(a)*r*Math.cos(t*Math.PI/2),6+r*.65*Math.sin(t*Math.PI/2),Math.cos(a)*r*Math.cos(t*Math.PI/2))));p.add(new THREE.Mesh(new THREE.TubeGeometry(curve,16,.065,6,false),neon));}}ring(p,0,6,0,r,.1,neon);ring(p,0,1,0,r,.07,amber);if(arena){label(p,name,0,4.5,r+.1,r*1.65,1.6);const pipe=new THREE.MeshBasicMaterial({color:0x008cff,toneMapped:false});const w=r*1.65/2+.13,h=.93,z=r+.62;const corners=[[-w,8.1-h,z],[w,8.1-h,z],[w,8.1+h,z],[-w,8.1+h,z]];corners.forEach((v,i)=>beam(p,v,corners[(i+1)%4],.12,pipe));ring(p,0,6,0,r+.08,.15,pipe)}else{const c=document.createElement('canvas');c.width=1024;c.height=256;const g=c.getContext('2d');g.fillStyle='#071323';g.fillRect(0,0,1024,256);g.strokeStyle='#00aaff';g.shadowColor='#00aaff';g.shadowBlur=22;g.lineWidth=12;g.strokeRect(12,12,1000,232);g.fillStyle='#d9f7ff';g.font='bold 76px Arial';g.textAlign='center';g.textBaseline='middle';g.fillText(name,512,128,950);const sign=new THREE.Mesh(new THREE.PlaneGeometry(r*1.9,1.9),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c)}));sign.position.set(0,8.8,r+.1);p.add(sign)}return p}
+ service('TROOTHHURTZ ARENA',-24,-17,10,true);service('NFT STUDIO & NFT MARKETPLACE',-16,9,6);service('DIGITAL TRUST',23,9,6);service('SOVEREIGN ID',31,-18,8);
  label(district,'TROOTHHURTZ',-37,18,-53.7,7,10);
  globeMesh.material.color.setHex(0x008cff);globeMesh.material.opacity=.95;globeRing.material=neon;
  ring(globe,0,0,0,2.1,.06,neon);
@@ -391,7 +464,7 @@ function resize(){renderer.setSize(innerWidth,innerHeight);cam.aspect=innerWidth
 addEventListener('resize',resize);resize();setMode(true);
 // ---------- loop
 const clock=new THREE.Clock();
-renderer.setAnimationLoop(()=>{const t=clock.getElapsedTime();
+renderer.setAnimationLoop(()=>{const dt=clock.getDelta(),t=clock.elapsedTime;if(realityMixer)realityMixer.update(Math.min(dt,.1));
 traffic.forEach(v=>{v.object.position.x=((v.offset+v.speed*t)%200+200)%200-100});if(!globePaused)globe.rotation.y=t*.25;globeButton.hidden=mode==='inside'||mode==='walk';
 float.position.y=26+Math.sin(t*.8)*.55;float.rotation.y=Math.sin(t*.3)*.06;float.rotation.z=Math.sin(t*.5)*.01;
 const c=t%7;if(c<1.6){const u=c/1.6;shim.position.set(-20+40*u,float.position.y,8);shim.intensity=(night?9:6)*Math.sin(Math.PI*u)}else shim.intensity=0;
@@ -401,6 +474,7 @@ if(mode==='intro'){const u=Math.min(1,(performance.now()-t0)/1000/DUR),e=u*u*(3-
 cam.position.copy(pc.getPoint(e));look.copy(lc.getPoint(e));cam.lookAt(look);if(u>=1)takeControl()}
 else if(mode==='walk'||mode==='inside'){walkStep(t)}
 else{cam.position.set(tgt.x+rad*Math.sin(ph)*Math.sin(th),Math.max(.8,tgt.y+rad*Math.cos(ph)),tgt.z+rad*Math.sin(ph)*Math.cos(th));cam.lookAt(tgt)}
+bub.style.display=mode==='inside'?'block':'none';
 document.getElementById('direct').hidden=mode==='inside'||mode==='walk';if(mode==='free'&&cam.position.z>0){V.set(3.8,2.7+Math.sin(t*2)*.1,5).project(cam);if(V.z<1&&V.z>-1&&Math.abs(V.x)<.9&&Math.abs(V.y)<.9){hud.style.display='block';hud.style.left=(V.x*.5+.5)*innerWidth+'px';hud.style.top=(-V.y*.5+.5)*innerHeight+'px'}else hud.style.display='none'}else hud.style.display='none';
 doors.forEach((d,i)=>{const open=mode==='walk'||mode==='inside';d.position.x+=((i===0?2.55:5.05)+(open?(i===0?-2.5:2.5):0)-d.position.x)*.08});renderer.render(scene,cam)});
 </script></body></html>
