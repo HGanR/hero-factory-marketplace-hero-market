@@ -126,7 +126,7 @@ export default function WorldsPage() {
           Explore the building catalog before creating your world.
         </p>
 
-        {!loading && isAuthenticated && <BuildingPicker/>}
+        <BuildingPicker authenticated={!loading && isAuthenticated}/>
         {loading ? (
           <div style={{ color: "rgba(224,244,255,0.6)", fontSize: 14 }}>Loading...</div>
         ) : worlds.length === 0 && myWorlds.length === 0 ? (
