@@ -8,7 +8,8 @@ export const welcomeDossierInput = z.object({
   businessStatus: z.enum(["has_business", "planning", "neither"]).optional(),
   businessState: z.string().max(60).nullable().optional(),
   businessNeeds: z.string().trim().min(1).max(2000).optional(),
-}).strict();
+  briefingConfirmed: z.literal(true).optional(),
+}).strict().refine(input => !input.briefingConfirmed || !!input.businessNeeds, { message: "Confirmed briefing requires business needs" });
 
 export type WelcomeDossierInput = z.infer<typeof welcomeDossierInput>;
 
@@ -19,6 +20,7 @@ export function buildWelcomeDossier(previous: Partial<WelcomeDossierInput> & { r
   return {
     ...previous,
     ...input,
+    briefingConfirmed: input.briefingConfirmed === true ? true : input.businessNeeds !== undefined ? undefined : previous.briefingConfirmed,
     source: "reality_welcome_center" as const,
     evidence: "visitor_reported" as const,
     qualification: "pending_review" as const,
