@@ -19,6 +19,7 @@
 import TransitRouteEditor from './TransitRouteEditor';
 import {isTransitBus,type TransitSettings} from '@/lib/troo-world/transit-settings';
 import {OBJECT_LIBRARY} from '@/lib/troo-world/shared-asset-library';
+import MemberPropertyRequests from "./MemberPropertyRequests";
 import StadiumEventsEditor from './StadiumEventsEditor';
 import type {StadiumSettings} from '@/lib/troo-world/stadium-events';
 import AirportPartsEditor from './AirportPartsEditor';
@@ -740,6 +741,7 @@ export default function WorldManagementUI({
           )}
 
           {/* ── Library tab ── */}
+          {activeTab === "library" && <MemberPropertyRequests/>}
           {activeTab === "library" && (
             <>
               <div style={{ color: "rgba(255,255,255,0.45)", fontSize: 11, marginBottom: 2 }}>
