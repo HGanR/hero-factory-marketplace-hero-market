@@ -184,6 +184,33 @@ if(THREE.GLTFLoader){
     const aim=(bone,child,dir)=>{rl.updateMatrixWorld(true);const from=child.getWorldPosition(new THREE.Vector3()).sub(bone.getWorldPosition(new THREE.Vector3())).normalize();const q=new THREE.Quaternion().setFromUnitVectors(from,dir.clone().normalize());const parent=bone.parent.getWorldQuaternion(new THREE.Quaternion());bone.quaternion.premultiply(parent.clone().invert().multiply(q).multiply(parent));};
     for(const [thigh,shin,foot] of legs){aim(thigh,shin,new THREE.Vector3(0,-.08,1));aim(shin,foot,new THREE.Vector3(0,-1,0));}
    }
+   // Relax the actual GLB arms after seating, including rigs with numbered or Mixamo joints.
+   const armPairs=['left','right'].map(side=>{
+    const upper=findBone(side,/upperarm|uparm|humerus/)||bones.find(o=>{const n=normalized(o);return (n.includes(side)||n.endsWith(side==='left'?'l':'r'))&&/arm/.test(n)&&!/fore|lower|twist/.test(n)});
+    const lower=findBone(side,/forearm|lowerarm|elbow/)||childBone(upper);
+    const hand=findBone(side,/hand|wrist/)||childBone(lower);
+    return [upper,lower,hand];
+   });
+   const relaxAim=(bone,child,dir)=>{
+    if(!bone||!child||bone===child)return;
+    rl.updateMatrixWorld(true);
+    const from=child.getWorldPosition(new THREE.Vector3()).sub(bone.getWorldPosition(new THREE.Vector3()));
+    if(from.lengthSq()<1e-10)return;
+    const q=new THREE.Quaternion().setFromUnitVectors(from.normalize(),dir.normalize());
+    const p=bone.parent.getWorldQuaternion(new THREE.Quaternion());
+    bone.quaternion.premultiply(p.clone().invert().multiply(q).multiply(p));
+   };
+   for(const [upper,lower,hand] of armPairs){
+    relaxAim(upper,lower,new THREE.Vector3(0,-1,0));
+    relaxAim(lower,hand,new THREE.Vector3(0,-1,.12));
+   }
+   // Keep the seated pose rather than allowing a clip to overwrite relaxed arms.
+   if(realityMixer){realityMixer=null;
+    for(const [upper,lower,hand] of armPairs){
+     relaxAim(upper,lower,new THREE.Vector3(0,-1,0));
+     relaxAim(lower,hand,new THREE.Vector3(0,-1,.12));
+    }
+   }
    rl.updateMatrixWorld(true);
    if(hips){const p=room.worldToLocal(hips.getWorldPosition(new THREE.Vector3()));rl.position.add(new THREE.Vector3(3.8-p.x,.85-p.y,-4.2-p.z))}
    else rl.position.y=.05;
