@@ -42,7 +42,7 @@ export async function GET(req: NextRequest) {
       .from(aiAgentCollaborators)
       .where(eq(aiAgentCollaborators.userId, userId));
 
-    const agentIds = collabAgentIds.map((c) => c.agentId).filter(Boolean);
+    const agentIds = searchParams.get("ownedOnly") === "1" ? [] : collabAgentIds.map((c) => c.agentId).filter(Boolean);
     let collabRows: typeof ownedRows = [];
     if (agentIds.length > 0) {
       const collabWhere = workspaceId
