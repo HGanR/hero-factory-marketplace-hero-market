@@ -979,7 +979,24 @@ function WorldView({
 
   return (
     <div className={embedded ? "absolute inset-0 bg-[#020408]" : "fixed inset-0 bg-[#020408]"}>
-      <div ref={mountRef} className="absolute inset-0" />
+      <div ref={mountRef} className="absolute inset-0" style={memberVisitor ? { touchAction: "none" } : undefined}
+        onPointerDown={e => { if (memberVisitor && e.pointerType === "touch") e.currentTarget.setPointerCapture(e.pointerId); }}
+        onPointerMove={e => { if (memberVisitor && e.pointerType === "touch" && e.currentTarget.hasPointerCapture(e.pointerId)) {
+          walkYawRef.current -= e.movementX * 0.004;
+          walkPitchRef.current = Math.max(-1.2, Math.min(1.2, walkPitchRef.current - e.movementY * 0.004));
+        } }}
+      />
+      {memberVisitor && <div className="absolute bottom-6 left-4 z-20 grid grid-cols-3 gap-2 md:hidden" style={{ touchAction: "none" }}>
+        {(["", "ArrowUp", "", "ArrowLeft", "ArrowDown", "ArrowRight"] as const).map((key, i) => key ?
+          <button key={i} type="button" aria-label={key.replace("Arrow", "Walk ")}
+            className="h-12 w-12 rounded-full bg-slate-900/80 text-white border border-cyan-400/50"
+            onPointerDown={e => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); keysRef.current[key] = true; }}
+            onPointerUp={() => { delete keysRef.current[key]; }}
+            onPointerCancel={() => { delete keysRef.current[key]; }}
+            onLostPointerCapture={() => { delete keysRef.current[key]; }}>
+            {key === "ArrowUp" ? "↑" : key === "ArrowDown" ? "↓" : key === "ArrowLeft" ? "←" : "→"}
+          </button> : <span key={i} />)}
+      </div>}
       <div className="absolute top-0 left-0 right-0 z-10 flex items-center justify-between px-6 py-4 pointer-events-none" style={{ background: "linear-gradient(to bottom, rgba(2,4,8,0.85) 0%, transparent 100%)" }}>
         <div>
           <h1 className="text-2xl font-bold tracking-wider text-cyan-400">{worldTitle}</h1>
