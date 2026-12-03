@@ -31,6 +31,7 @@ interface OwnedAssetLibraryProps {
   onAssetPurchased?: () => void;
   /** When true, renders without absolute positioning (for nav dropdown) */
   embedded?: boolean;
+  checkoutAssetId?: string;
 }
 
 export function OwnedAssetLibrary({
@@ -40,8 +41,9 @@ export function OwnedAssetLibrary({
   loading,
   onAssetPurchased,
   embedded,
+  checkoutAssetId,
 }: OwnedAssetLibraryProps) {
-  const [showCatalog, setShowCatalog] = useState(false);
+  const [showCatalog, setShowCatalog] = useState(!!checkoutAssetId);
   const [catalog, setCatalog] = useState<CatalogAsset[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState("");
@@ -64,11 +66,11 @@ export function OwnedAssetLibrary({
     setCatalogIndex(0);
     fetch(url, { cache: "no-store" })
       .then((res) => { if (!res.ok) throw new Error("Catalog unavailable"); return res.json(); })
-      .then((data) => { if (active) setCatalog(data.assets ?? []); })
+      .then((data) => { if (active) setCatalog((data.assets ?? []).filter((a:CatalogAsset)=>!checkoutAssetId||a.id===checkoutAssetId)); })
       .catch(() => { if (active) { setCatalog([]); setCatalogError("Unable to load catalog. Close and reopen to retry."); } })
       .finally(() => { if (active) setCatalogLoading(false); });
     return () => { active = false; };
-  }, [showCatalog, catalogCategory]);
+  }, [showCatalog, catalogCategory, checkoutAssetId]);
 
   const ownedIds = new Set(assets.map((a) => a.id));
 
@@ -247,7 +249,7 @@ export function OwnedAssetLibrary({
           >
             None (deselect)
           </button>
-          {assets.map((a) => (
+          {!checkoutAssetId && assets.map((a) => (
             <button
               key={a.id}
               onClick={() => onSelectAsset(a.id)}
