@@ -449,7 +449,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
           } else {
             discovery.needs = text.trim();
             discovery.stage = "review";
-            const terms = discovery.needs.toLowerCase().match(/[a-z0-9]+/g) || [];
+            const terms: string[] = discovery.needs.toLowerCase().match(/[a-z0-9]+/g) || [];
             const matches = CLIENT_SERVICE_OPTIONS.filter(service => service.toLowerCase().split(/\s+/).some(word => word.length > 2 && terms.includes(word)));
             reply = "Here is your proposed briefing: " + discovery.needs + (matches.length ? "\n\nPotential services to discuss: " + matches.join(", ") : "\n\nA specialist can help identify suitable services.") + "\n\nIs this accurate? Reply confirm to submit it for internal review, or provide a correction.";
           }
@@ -656,7 +656,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
         }
         
         // If we have a reply from onboarding flow, send it
-        if (reply! && onboardingStep !== "complete") {
+        if (reply!) {
           setMessages((prev) =>
             prev.filter((m) => m.id !== "typing").concat({
               id: `assistant-${Date.now()}`,
