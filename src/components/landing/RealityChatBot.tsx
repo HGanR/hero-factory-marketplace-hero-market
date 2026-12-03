@@ -866,7 +866,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
             npcId: NPC_ID,
             message: text.trim(),
             sessionId,
-            worldId: "landing-page",
+            worldId: welcomeCenter ? "welcome-center" : "landing-page",
             userContext: {
               isRegistered: userContext.isRegistered,
               hasJoinedCommunity: userContext.hasJoinedCommunity,
