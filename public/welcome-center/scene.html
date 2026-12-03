@@ -12,7 +12,7 @@ canvas{display:block;touch-action:none}
 #hud button{font-size:16px;letter-spacing:.14em;text-transform:uppercase;padding:13px 26px;border-width:2px;animation:pulse 2s ease-in-out infinite}
 #hud::after{content:'';display:block;width:2px;height:34px;margin:0 auto;background:linear-gradient(var(--bd),transparent)}
 @keyframes pulse{50%{box-shadow:0 0 28px rgba(0,229,255,.9)}}
-#bubble{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(74px + env(safe-area-inset-bottom,0px));width:min(440px,90vw);display:none;color:var(--fg);background:var(--btn);border:1px solid var(--bd);border-radius:16px;padding:14px 18px;backdrop-filter:blur(10px);box-shadow:0 0 20px rgba(0,229,255,.3);font-size:14px;line-height:1.45;text-align:center}
+#bubble{position:fixed;z-index:20;pointer-events:auto;left:50%;transform:translateX(-50%);bottom:calc(74px + env(safe-area-inset-bottom,0px));width:min(440px,90vw);display:none;color:var(--fg);background:var(--btn);border:1px solid var(--bd);border-radius:16px;padding:14px 18px;backdrop-filter:blur(10px);box-shadow:0 0 20px rgba(0,229,255,.3);font-size:14px;line-height:1.45;text-align:center}
 #bubble p{margin:6px 0 10px}
 #ui{position:fixed;left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom,0px));display:flex;gap:10px;justify-content:center;flex-wrap:wrap;pointer-events:none}
 button{pointer-events:auto;background:var(--btn);color:var(--fg);border:1px solid var(--bd);border-radius:999px;padding:9px 18px;font-size:14px;cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 0 12px rgba(0,229,255,.25)}
@@ -169,12 +169,14 @@ if(THREE.GLTFLoader){
   const clips=gltf.animations||[];
   const seated=clips.find(c=>/seated|sitting|sit_idle/i.test(c.name));
   const bones=[];model.traverse(o=>{if(o.isBone)bones.push(o)});
-  const findBone=(side,kind)=>bones.find(o=>{const n=o.name.toLowerCase().replace(/[^a-z0-9]/g,'');return (n.includes(side)||n.endsWith(side==='left'?'l':'r'))&&kind.test(n)});
-  const hips=bones.find(o=>/hips|pelvis/i.test(o.name));
-  const legs=['left','right'].map(side=>[findBone(side,/upleg|thigh|upperleg/),findBone(side,/lowerleg|shin|calf|leg(?!.*up)/),findBone(side,/foot|ankle/)]);
+  const normalized=o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,'');
+  const hips=bones.find(o=>/hips|pelvis|hiproot/i.test(o.name));
+  const childBone=o=>o&&o.children.find(c=>c.isBone);
+  const findBone=(side,kind)=>bones.find(o=>{const n=normalized(o),short=side==='left'?'l':'r';return kind.test(n)&&(n.includes(side)||n.endsWith(short)||n.startsWith(short)||new RegExp('(?:^|[_.:-])'+short+'(?:[_.:-]|$)','i').test(o.name))});
+  const legs=['left','right'].map(side=>{const thigh=findBone(side,/upleg|thigh|upperleg|femur|hip/);const shin=childBone(thigh)||findBone(side,/lowerleg|shin|calf|knee/);const foot=childBone(shin)||findBone(side,/foot|ankle/);return [thigh,shin,foot]});
   const canPose=hips&&legs.every(([a,b,c])=>a&&b&&c&&a!==b&&b!==c);
   if(seated||canPose){
-   rl.position.set(3.8,0,-4.2);rl.rotation.y=-Math.PI/2;
+   rl.position.set(3.8,0,-4.2);rl.rotation.y=0;
    rl.add(anchor);rl.updateMatrixWorld(true);
    if(seated){realityMixer=new THREE.AnimationMixer(model);realityMixer.clipAction(seated).play();realityMixer.update(0)}
    else {
@@ -444,6 +446,7 @@ if(mode==='inside'){const ta=Math.atan2(cam.position.x-rl.position.x,cam.positio
 if(mode==='intro'){const u=Math.min(1,(performance.now()-t0)/1000/DUR),e=u*u*(3-2*u);
 cam.position.copy(pc.getPoint(e));look.copy(lc.getPoint(e));cam.lookAt(look);if(u>=1)takeControl()}
 else if(mode==='walk'||mode==='inside'){walkStep(t)}
+bub.style.display=mode==='inside'?'block':'none';
 else{cam.position.set(tgt.x+rad*Math.sin(ph)*Math.sin(th),Math.max(.8,tgt.y+rad*Math.cos(ph)),tgt.z+rad*Math.sin(ph)*Math.cos(th));cam.lookAt(tgt)}
 document.getElementById('direct').hidden=mode==='inside'||mode==='walk';if(mode==='free'&&cam.position.z>0){V.set(3.8,2.7+Math.sin(t*2)*.1,5).project(cam);if(V.z<1&&V.z>-1&&Math.abs(V.x)<.9&&Math.abs(V.y)<.9){hud.style.display='block';hud.style.left=(V.x*.5+.5)*innerWidth+'px';hud.style.top=(-V.y*.5+.5)*innerHeight+'px'}else hud.style.display='none'}else hud.style.display='none';
 doors.forEach((d,i)=>{const open=mode==='walk'||mode==='inside';d.position.x+=((i===0?2.55:5.05)+(open?(i===0?-2.5:2.5):0)-d.position.x)*.08});renderer.render(scene,cam)});
