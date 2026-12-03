@@ -18,6 +18,7 @@
 
 import TransitRouteEditor from './TransitRouteEditor';
 import {isTransitBus,type TransitSettings} from '@/lib/troo-world/transit-settings';
+import {OBJECT_LIBRARY} from '@/lib/troo-world/shared-asset-library';
 import StadiumEventsEditor from './StadiumEventsEditor';
 import type {StadiumSettings} from '@/lib/troo-world/stadium-events';
 import AirportPartsEditor from './AirportPartsEditor';
