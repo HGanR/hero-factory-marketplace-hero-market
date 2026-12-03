@@ -1801,8 +1801,8 @@ function AgentsPageContent() {
         <div className="mb-4">
           <ActiveClientIndicator compact />
         </div>
-        <div className="flex items-center justify-between gap-3">
-          <div>
+        <div className="flex flex-col items-start gap-3 md:flex-row md:items-center md:justify-between">
+          <div className="min-w-0">
             <h1 className="text-2xl font-semibold tracking-tight">AI Agents</h1>
             <p className="mt-1 text-sm text-white/60">
               Private-by-default agent builder • assign to your sites • deploy a widget
@@ -1818,7 +1818,9 @@ function AgentsPageContent() {
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href="/worlds" className="rounded-xl border border-cyan-400/30 px-4 py-2 text-sm">Return to World Explorer</Link>
+            {searchParams.get("from")==="mobile" && <a href="https://mobile.troothhurtz.app/mobile" className="rounded-xl border border-white/10 px-4 py-2 text-sm">Mobile dashboard</a>}
             <Link
               href="/app/agents/overview"
               className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm hover:bg-white/10"
