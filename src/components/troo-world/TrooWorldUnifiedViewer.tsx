@@ -120,6 +120,7 @@ interface Props {
   editMode?: boolean;
   /** Walk mode: first-person walk (WASD + mouse), E to enter building */
   walkMode?: boolean;
+  memberVisitor?: boolean;
   /** Called when placements change (edit mode, after drag) */
   onPlacementsChange?: (placements: Placement[]) => void;
   /** When true, use absolute positioning to fill parent (for embedding in editor) */
@@ -156,6 +157,7 @@ export default function TrooWorldUnifiedViewer({
   placements,
   editMode,
   walkMode,
+  memberVisitor = false,
   onPlacementsChange,
   embedded,
   transformMode = "translate",
@@ -173,7 +175,7 @@ export default function TrooWorldUnifiedViewer({
 }: Props) {
   void _terrainType;
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
-    initialBuilding === "nexus" ? "nexus" : initialBuilding === "meridian" ? "meridian" : initialBuilding === "apex" ? "apex" : initialBuilding === "harborview" ? "harborview" : "world"
+    memberVisitor ? "world" : initialBuilding === "nexus" ? "nexus" : initialBuilding === "meridian" ? "meridian" : initialBuilding === "apex" ? "apex" : initialBuilding === "harborview" ? "harborview" : "world"
   );
   const [hoveredBuilding, setHoveredBuilding] = useState<"nexus" | "meridian" | "apex" | "harborview" | null>(null);
 
@@ -268,6 +270,7 @@ export default function TrooWorldUnifiedViewer({
       placements={placements}
       editMode={editMode}
       walkMode={walkMode}
+      memberVisitor={memberVisitor}
       onPlacementsChange={onPlacementsChange}
       embedded={embedded}
       transformMode={transformMode}
@@ -291,6 +294,7 @@ function WorldView({
   onEnterApex,
   onEnterHarborview,
   walkMode,
+  memberVisitor = false,
   hoveredBuilding,
   setHoveredBuilding,
   placements,
@@ -318,6 +322,7 @@ function WorldView({
   placements?: Placement[] | null;
   editMode?: boolean;
   walkMode?: boolean;
+  memberVisitor?: boolean;
   onPlacementsChange?: (p: Placement[]) => void;
   embedded?: boolean;
   transformMode?: "translate" | "rotate" | "scale";
@@ -853,7 +858,7 @@ function WorldView({
         camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, "YXZ"));
         // Proximity check vs placements
         let found: "nexus" | "meridian" | "apex" | "harborview" | null = null;
-        for (const p of effectivePlacements) {
+        for (const p of memberVisitor ? [] : effectivePlacements) {
           const dx = pos.x - p.posX, dz = pos.z - p.posZ;
           if (Math.sqrt(dx * dx + dz * dz) < PROXIMITY) {
             if (p.elementKey.includes("nexus")) found = "nexus";
@@ -905,7 +910,7 @@ function WorldView({
       renderer.dispose();
       if (mount.contains(renderer.domElement)) mount.removeChild(renderer.domElement);
     };
-  }, [onEnterNexus, onEnterMeridian, onEnterApex, onEnterHarborview, setHoveredBuilding, placements?.map((p) => `${p.elementKey}:${p.glbUrl}`).join(";"), elements?.map((e) => e.id).join(","), editMode, walkMode, onPlacementsChange, onElementsChange]);
+  }, [onEnterNexus, onEnterMeridian, onEnterApex, onEnterHarborview, setHoveredBuilding, placements?.map((p) => `${p.elementKey}:${p.glbUrl}`).join(";"), elements?.map((e) => e.id).join(","), editMode, walkMode, memberVisitor, onPlacementsChange, onElementsChange]);
 
   useEffect(() => {
     const scene = sceneRef.current;
@@ -982,9 +987,9 @@ function WorldView({
             {editMode ? "G/R/S: Move • Rotate • Scale • Click to select • Del: Delete • Esc: Deselect" : walkMode ? "WASD move • Shift run • Click to capture mouse • ESC to exit" : "Click a building to enter • Drag to orbit • Scroll to zoom"}
           </p>
         </div>
-        <Link href="/dashboard" className="pointer-events-auto px-4 py-2 text-sm text-cyan-400 border border-cyan-500/50 rounded-lg hover:bg-cyan-500/10 transition-colors">
+        {!memberVisitor && <Link href="/dashboard" className="pointer-events-auto px-4 py-2 text-sm text-cyan-400 border border-cyan-500/50 rounded-lg hover:bg-cyan-500/10 transition-colors">
           ← Dashboard
-        </Link>
+        </Link>}
       </div>
       {!editMode && !walkMode && (
         <div className="absolute top-[72px] left-4 z-10 w-[200px] pointer-events-auto">
@@ -1006,7 +1011,7 @@ function WorldView({
         </div>
       )}
       <div className="absolute bottom-0 left-0 right-0 z-10 flex flex-col pointer-events-none" style={{ background: "linear-gradient(to top, rgba(2,4,8,0.9) 0%, transparent 100%)" }}>
-        <div className="flex items-center justify-between px-6 py-3">
+        {!memberVisitor && <div className="flex items-center justify-between px-6 py-3">
           <p className="text-slate-400 text-xs tracking-wide">Drag — Orbit | Scroll — Zoom | Right-drag — Pan</p>
           <div className="pointer-events-auto flex items-center gap-4 text-slate-300 text-sm">
             <span>☀️</span>
@@ -1022,7 +1027,7 @@ function WorldView({
             <span className="text-slate-400">SPEED</span>
             <span>{speed.toFixed(1)}x</span>
           </div>
-        </div>
+        </div>}
       {!editMode && !walkMode && (
         <div className="flex flex-wrap gap-6 px-6 py-4">
           <button
