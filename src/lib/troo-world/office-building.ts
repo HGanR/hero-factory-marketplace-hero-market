@@ -2,12 +2,14 @@ import * as THREE from 'three';
 import {terrainLibraryAssetForModel} from './terrain-library';
 import {fromInteriorLocal,toInteriorLocal,type InteriorFrame} from './stadium-navigation';
 import {STOREFRONT,LEVEL2_STORE,storefrontForModel} from '../world-assets/storefront';
-export const isOffice=(p:{glbUrl:string})=>!!storefrontForModel(p.glbUrl);
+export const isRecordingStudio=(p:{glbUrl:string})=>p.glbUrl.split(/[?#]/)[0]==='/models/world-assets/troo_town_recording_studio.glb';
+export const isOffice=(p:{glbUrl:string})=>!!storefrontForModel(p.glbUrl)||isRecordingStudio(p);
 export const BUILDING_NAMES:Record<string,string>={'nexus-tower':'Nexus Tower','meridian-tower':'Meridian Tower','troothhertz-tower':'Troothhertz Tower','stadium-elyseum':'TROOTHHERTZ Stadium','veritas-school':'Veritas'};
 export function importedBuildingName(p:{glbUrl:string;elementKey:string}){return storefrontForModel(p.glbUrl)?.name??terrainLibraryAssetForModel(p.glbUrl)?.name??(p.elementKey.startsWith('airport-')?'Airport':p.elementKey);}
-export function officeEntry(frame:InteriorFrame){return{position:fromInteriorLocal([4.5,2.15,2.8],frame),lookAt:fromInteriorLocal([0,2.15,-2],frame)};}
+export function officeEntry(frame:InteriorFrame&{glbUrl?:string}){if(frame.glbUrl&&isRecordingStudio({glbUrl:frame.glbUrl}))return{position:fromInteriorLocal([0,1.72,3.8],frame),lookAt:fromInteriorLocal([-2.5,1.2,-2.6],frame)};return{position:fromInteriorLocal([4.5,2.15,2.8],frame),lookAt:fromInteriorLocal([0,2.15,-2],frame)};}
 /** Read the supplied model's walkable collision meshes, including its sloping stair ramps. */
 export function officeWalker(frame:InteriorFrame&{glbUrl?:string},findModel:()=>THREE.Object3D|undefined){
+ if(frame.glbUrl&&isRecordingStudio({glbUrl:frame.glbUrl})){const floor=frame.position[1]+.02*frame.scale;return{floor:()=>floor,move:(_from:[number,number,number],wanted:[number,number,number]):[number,number,number]=>{const p=toInteriorLocal(wanted,frame);return fromInteriorLocal([Math.max(-.65,Math.min(4.8,p[0])),1.72,Math.max(-3.8,Math.min(4.5,p[2]))],frame)}};}
  const exteriorTower=frame.glbUrl===LEVEL2_STORE.modelUrl;
  let floor=frame.position[1]+.45*frame.scale;const eye=1.7*frame.scale,ray=new THREE.Raycaster();
  const surface=(x:number,z:number,y:number)=>{
