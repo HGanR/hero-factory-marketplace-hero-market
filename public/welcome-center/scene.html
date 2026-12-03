@@ -446,8 +446,8 @@ if(mode==='inside'){const ta=Math.atan2(cam.position.x-rl.position.x,cam.positio
 if(mode==='intro'){const u=Math.min(1,(performance.now()-t0)/1000/DUR),e=u*u*(3-2*u);
 cam.position.copy(pc.getPoint(e));look.copy(lc.getPoint(e));cam.lookAt(look);if(u>=1)takeControl()}
 else if(mode==='walk'||mode==='inside'){walkStep(t)}
-bub.style.display=mode==='inside'?'block':'none';
 else{cam.position.set(tgt.x+rad*Math.sin(ph)*Math.sin(th),Math.max(.8,tgt.y+rad*Math.cos(ph)),tgt.z+rad*Math.sin(ph)*Math.cos(th));cam.lookAt(tgt)}
+bub.style.display=mode==='inside'?'block':'none';
 document.getElementById('direct').hidden=mode==='inside'||mode==='walk';if(mode==='free'&&cam.position.z>0){V.set(3.8,2.7+Math.sin(t*2)*.1,5).project(cam);if(V.z<1&&V.z>-1&&Math.abs(V.x)<.9&&Math.abs(V.y)<.9){hud.style.display='block';hud.style.left=(V.x*.5+.5)*innerWidth+'px';hud.style.top=(-V.y*.5+.5)*innerHeight+'px'}else hud.style.display='none'}else hud.style.display='none';
 doors.forEach((d,i)=>{const open=mode==='walk'||mode==='inside';d.position.x+=((i===0?2.55:5.05)+(open?(i===0?-2.5:2.5):0)-d.position.x)*.08});renderer.render(scene,cam)});
 </script></body></html>
