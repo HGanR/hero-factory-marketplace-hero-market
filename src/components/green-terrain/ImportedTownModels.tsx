@@ -8,7 +8,7 @@ import PropertyRentSign from './PropertyRentSign';
 import {isTransitBus} from '@/lib/troo-world/transit-settings';
 import {measureModelFootprint} from '@/lib/troo-world/model-footprint';
 import BuildingInteriorLayer from '../world-viewer/BuildingInteriorLayer';
-import {Component,Suspense,type ReactNode,useMemo} from 'react';
+import {Component,Suspense,type ReactNode,useMemo,useEffect} from 'react';
 import {useGLTF,Html} from '@react-three/drei';
 import * as THREE from 'three';
 import type {GreenLayout} from '@/lib/troo-world/green-terrain-layout';
@@ -21,8 +21,10 @@ class ModelBoundary extends Component<{name:string;children:ReactNode},{failed:b
 function GlbModel({placement,selected,onEnter,onSelect}:{placement:ImportedPlacement;selected:boolean;onEnter?:()=>void;onSelect?:()=>void}){
  const {scene}=useGLTF(placement.glbUrl);
  const object=useMemo(()=>{const copy=scene.clone(true);copy.traverse(node=>{if(/^(COL_|COLLISION$|SLOT_.*_placeholder$|AUDIO_|TRIGGER_|INTERACT_|SPAWN_)/.test(node.name))node.visible=false});copy.userData.sidewalkFootprint=measureModelFootprint(copy);return copy},[scene]);
+ const colored=useMemo(()=>{const materials:THREE.Material[]=[];if(!placement.exterior)return {object,materials};const copy=object.clone(true);copy.traverse(node=>{if(!(node instanceof THREE.Mesh))return;const tint=(m:THREE.Material)=>{const name=node.name+' '+m.name;const color=/frame|trim|canopy/i.test(name)?placement.exterior!.trim:/cladding|wall/i.test(name)?placement.exterior!.wall:null;if(!color||!(m instanceof THREE.MeshStandardMaterial))return m;const c=m.clone();c.color.set(color);materials.push(c);return c;};node.material=Array.isArray(node.material)?node.material.map(tint):tint(node.material);});return {object:copy,materials};},[object,placement.exterior?.wall,placement.exterior?.trim]);
+ useEffect(()=>()=>colored.materials.forEach(m=>m.dispose()),[colored]);
  const box=useMemo(()=>new THREE.Box3().setFromObject(object),[object]);const size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3()),radius=Math.hypot(size.x,size.z)/2+.5;
- return <><primitive object={object}/>{selected&&<mesh name="Imported building selection ring" rotation={[-Math.PI/2,0,0]} position={[center.x,.08,center.z]} raycast={()=>{}}><ringGeometry args={[radius,radius+.22,64]}/><meshBasicMaterial color="#ffdd44" transparent opacity={.85} side={THREE.DoubleSide} depthWrite={false}/></mesh>}
+ return <><primitive object={colored.object}/>{selected&&<mesh name="Imported building selection ring" rotation={[-Math.PI/2,0,0]} position={[center.x,.08,center.z]} raycast={()=>{}}><ringGeometry args={[radius,radius+.22,64]}/><meshBasicMaterial color="#ffdd44" transparent opacity={.85} side={THREE.DoubleSide} depthWrite={false}/></mesh>}
  {selected&&onEnter&&isOffice(placement)&&<Html center position={[center.x,box.max.y+1.2,center.z]}><div style={{whiteSpace:'nowrap',background:'#102b40ed',border:'1px solid #62c8ef',borderRadius:10,padding:10,color:'white',textAlign:'center'}}>{onSelect?<button aria-label={'Select '+importedBuildingName(placement)} style={{background:'transparent',color:'white',border:0,fontWeight:700,cursor:'pointer'}} onClick={e=>{e.stopPropagation();onSelect()}}>{importedBuildingName(placement)}</button>:<strong>{importedBuildingName(placement)}</strong>}<br/><button style={{marginTop:7,padding:'8px 14px',background:'#164b63',border:'1px solid #62c8ef',borderRadius:8,color:'white',cursor:'pointer'}} onClick={e=>{e.stopPropagation();onEnter()}}>Enter the Building</button></div></Html>}
  </>;
 }
