@@ -1,3 +1,4 @@
+import { readMemberBuildingCapability } from "@/lib/troo-world/member-building-capability";
 import {storefrontForModel} from '@/lib/world-assets/storefront';
 /**
  * GET /api/world-assets/me — Assets owned by current user/workspace
@@ -31,6 +32,7 @@ export async function GET(request: NextRequest) {
         collisionType: worldLibraryAssets.collisionType,
         instancable: worldLibraryAssets.instancable,
         boundsJson: worldLibraryAssets.boundsJson,
+        metadataJson: worldLibraryAssets.metadataJson,
       })
       .from(userWorldAssets)
       .innerJoin(worldLibraryAssets, eq(userWorldAssets.assetId, worldLibraryAssets.id))
@@ -49,6 +51,7 @@ export async function GET(request: NextRequest) {
         collisionType: a.collisionType,
         instancable: a.instancable,
         boundsJson: a.boundsJson,
+        memberBuilding: readMemberBuildingCapability(a.metadataJson),
         licenseScope: a.licenseScope,
         remainingPlacements: a.remainingPlacements,
         purchasedAt: a.purchasedAt?.toISOString(),
