@@ -193,7 +193,7 @@ export async function upsertRealityLandingLead(
       clientId: null,
       tags,
       customFields: outer,
-    } as Record<string, unknown>);
+    } satisfies typeof crm_contacts.$inferInsert);
   }
 
   const [finalContact] = await db
@@ -234,7 +234,7 @@ export async function upsertRealityLandingLead(
       lastMessageAt: new Date(),
       lastMessagePreview: summaryLine(block).slice(0, 255),
       unreadCount: 0,
-    } as Record<string, unknown>);
+    } satisfies typeof crm_conversations.$inferInsert);
   }
 
   const msgId = crypto.randomUUID();
@@ -246,7 +246,7 @@ export async function upsertRealityLandingLead(
     content: summaryLine(block),
     status: "received",
     metadata: JSON.stringify({ source: "reality_landing", sessionId: payload.sessionId }),
-  } as Record<string, unknown>);
+  } satisfies typeof crm_messages.$inferInsert);
 
   const [convRow] = await db
     .select({ unreadCount: crm_conversations.unreadCount })
