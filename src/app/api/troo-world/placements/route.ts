@@ -101,6 +101,11 @@ export async function GET(request: NextRequest) {
 
     const worlds = await db.select().from(trooWorlds).where(eq(trooWorlds.id, requestedWorldId)).limit(1);
     const activeWorld = worlds[0] ?? null;
+    // Preserve the two official worlds; other worlds must be published before public access.
+    if (requestedWorldId !== DEFAULT_WORLD_ID && requestedWorldId !== GREEN_TERRAIN_WORLD_ID &&
+        (!activeWorld || !activeWorld.isPublished)) {
+      return NextResponse.json({ error: "World not found" }, { status: 404 });
+    }
     const wid = requestedWorldId;
 
     let placements = await db
