@@ -354,7 +354,6 @@ function WorldView({
   const walkPitchRef = useRef(0);
   const keysRef = useRef<Record<string, boolean>>({});
   const pointerLockedRef = useRef(false);
-  const [nearMemberPlacement, setNearMemberPlacement] = useState<Placement | null>(null);
   const [nearBuilding, setNearBuilding] = useState<"nexus" | "meridian" | "apex" | "harborview" | null>(null);
   const [pointerLocked, setPointerLocked] = useState(false);
   const [timePaused, setTimePaused] = useState(false);
@@ -835,7 +834,6 @@ function WorldView({
     const PROXIMITY = 22;
     let nearBuildingRef: "nexus" | "meridian" | "apex" | "harborview" | null = null;
 
-    let nearestMemberId: number | undefined;
     let raf = 0;
     const animate = () => {
       raf = requestAnimationFrame(animate);
@@ -859,19 +857,6 @@ function WorldView({
         pos.z = Math.max(-120, Math.min(120, pos.z));
         camera.position.copy(pos);
         camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, "YXZ"));
-        if (memberVisitor) {
-          let nearest: Placement | null = null;
-          let distance = PROXIMITY;
-          for (const p of effectivePlacements) {
-            if (p.id == null) continue;
-            const d = Math.hypot(pos.x - p.posX, pos.z - p.posZ);
-            if (d < distance) { nearest = p; distance = d; }
-          }
-          if (nearest?.id !== nearestMemberId) {
-            nearestMemberId = nearest?.id;
-            setNearMemberPlacement(nearest);
-          }
-        }
         // Proximity check vs placements
         let found: "nexus" | "meridian" | "apex" | "harborview" | null = null;
         for (const p of memberVisitor ? [] : effectivePlacements) {
@@ -1102,11 +1087,7 @@ function WorldView({
         {walkMode && (
           <>
             <div className="w-4 h-4 border-2 border-cyan-400/80 rounded-full" style={{ marginLeft: -8, marginTop: -8 }} />
-            {memberVisitor && nearMemberPlacement && (
-              <div className="mt-6 bg-slate-900/90 border border-cyan-500/40 rounded-lg px-4 py-2 text-sm text-cyan-400">
-                {placementKeyToDisplayName(nearMemberPlacement.elementKey)}
-              </div>
-            )}
+            
             {nearBuilding && (
               <div className="mt-6 bg-slate-900/90 border border-cyan-500/40 rounded-lg px-4 py-2 text-sm font-medium text-cyan-400">
                 Press <kbd className="px-1.5 py-0.5 bg-slate-700 rounded">E</kbd> to enter {nearBuilding === "nexus" ? "Nexus Tower" : nearBuilding === "apex" ? "Apex Tower" : nearBuilding === "harborview" ? "Harborview Tower" : "Meridian Tower"}
