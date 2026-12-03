@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import AccountAssetLibrary from '@/components/world-editor/AccountAssetLibrary';
+import BuildingPicker from '@/components/world-editor/BuildingPicker';
 import Link from "next/link";
 
 interface WorldSummary {
@@ -115,18 +115,18 @@ export default function WorldsPage() {
         fontFamily: "system-ui, sans-serif",
       }}
     >
-      <div style={{ maxWidth: 800, margin: "0 auto", padding: 24 }}>
+      <div style={{ maxWidth: 1320, margin: "0 auto", padding: 24 }}>
         <h1 style={{ color: "#e0f4ff", fontSize: 28, fontWeight: 800, marginBottom: 8 }}>
           World Explorer
         </h1>
         <p style={{ color: "rgba(224,244,255,0.7)", fontSize: 15, marginBottom: 16 }}>
-          Browse and explore published worlds.
+          Choose a building and design your business.
         </p>
         <p style={{ color: "rgba(224,244,255,0.6)", fontSize: 13, marginBottom: 32 }}>
-          Create a world, then click Edit to place buildings, meeting nodes, and commerce nodes from the Asset Library.
+          Explore the building catalog before creating your world.
         </p>
 
-        {!loading && isAuthenticated && <AccountAssetLibrary/>}
+        {!loading && isAuthenticated && <BuildingPicker/>}
         {loading ? (
           <div style={{ color: "rgba(224,244,255,0.6)", fontSize: 14 }}>Loading...</div>
         ) : worlds.length === 0 && myWorlds.length === 0 ? (
