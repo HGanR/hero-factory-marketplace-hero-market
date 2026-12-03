@@ -114,6 +114,15 @@ const COMMUNITY_JOIN_LINK = "https://www.paypal.com/ncp/payment/F2TG6ELW8M2B4";
 
 // Render message content with links and formatting
 function renderMessageContent(content: string): React.ReactNode {
+  if (content.includes("[[MEMBERSHIP_CHECKOUT]]")) {
+    return content.split("[[MEMBERSHIP_CHECKOUT]]").map((part, index) => (
+      <React.Fragment key={index}>
+        {index > 0 && <a href="https://www.paypal.com/ncp/payment/E8M4TEKENH846" target="_blank" rel="noopener noreferrer" className="font-semibold underline" style={{color: NEON_BLUE}} onClick={(e) => e.stopPropagation()}>Membership checkout (PayPal)</a>}
+        {renderTextWithBold(part, index * 100)}
+      </React.Fragment>
+    ));
+  }
+
   // Check for JOIN_COMMUNITY_LINK marker and replace with actual link
   if (content.includes("[[JOIN_COMMUNITY_LINK]]")) {
     const parts = content.split("[[JOIN_COMMUNITY_LINK]]");
@@ -391,6 +400,15 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
 
       let reply: string;
       const normalized = text.trim().toLowerCase();
+
+      // Explicit membership pricing and checkout requests are distinct from community enrollment.
+      if (bookingStep === "idle" && /\b(membership|29\.99|59\.99)\b/i.test(normalized) && /\b(price|cost|pricing|how much|pay|purchase|checkout|subscribe|join|sign up)\b/i.test(normalized)) {
+        const wantsCheckout = /\b(pay|purchase|checkout|subscribe|join|sign up)\b/i.test(normalized);
+        reply = "Membership is $29.99 per month for the first 12 months, compared with $59.99 per month thereafter — a $360 first-year saving. Membership includes website tools, live assistance, 24/7 support, SMART TRUST Desktop, trust administration and access to the AI workforce. " + (wantsCheckout ? "If you are ready, use [[MEMBERSHIP_CHECKOUT]]. Opening checkout does not confirm payment or approve an account. " : "Would you like the membership checkout link? ") + "You can also schedule a consultation without purchasing.";
+        setMessages((prev) => prev.filter((m) => m.id !== "typing").concat({id: `assistant-${Date.now()}`, role: "assistant", content: reply, timestamp: new Date()}));
+        setIsPending(false);
+        return;
+      }
 
       if (intakeStep) {
         const sid = getLeadSessionId();
