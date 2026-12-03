@@ -25,6 +25,7 @@ button:hover{box-shadow:0 0 18px rgba(0,229,255,.6)}
 <div id="bubble"><b>Reality</b> · Digital Business Concierge<p>Welcome to TROO-TOWN™. I’m here to help you get started. What would you like to do today?</p><button id="chat">Chat with Reality</button> <button id="exit">Exit building</button></div>
 <div id="ui"><button id="direct">Enter REALITY’s office</button><button id="skip">Skip intro</button><button id="replay" hidden>Replay intro</button><button id="mode">Switch to night</button></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script>
 const renderer=new THREE.WebGLRenderer({antialias:true});
 const compact=matchMedia('(pointer:coarse)').matches||innerWidth<768;renderer.setPixelRatio(Math.min(devicePixelRatio,compact?1.25:1.75));renderer.shadowMap.enabled=!compact;
@@ -150,6 +151,27 @@ sph(.1,0,0,0,sk,head,.92,1.15,1);sph(.112,0,.025,-.035,hr,head,1,1.02,.95);
 [-1,1].forEach(sx=>{sph(.012,sx*.038,.012,.092,M(0x0a0a0a),head,1,.8,.6);box(.04,.008,.01,sx*.038,.04,.095,hr,head);sph(.008,sx*.092,-.02,.01,gd,head);for(let i=0;i<5;i++)sph(.026,sx*(.105+.01*Math.sin(i*3)),.05-i*.05,-.03,hr,head)});
 sph(.012,0,-.01,.1,sk,head);sph(.02,0,-.05,.092,M(0xc8606a),head,1.4,.5,.6);
 for(let i=0;i<20;i++){const t=i/19,y=.13-.62*t*t,z=-.1-.18*t,x=Math.sin(t*13)*.03,r=.05+.018*Math.sin(t*3.2);sph(r,x,y,z,hr,head);sph(r*.8,-x*1.4,y-.02,z-.015,hr,head)}
+// Animated Reality avatar; retain the procedural character until loading succeeds.
+let realityMixer=null;
+const realityFallback=rl.children.slice();
+if(THREE.GLTFLoader){
+ new THREE.GLTFLoader().load('/welcome-center/'+encodeURIComponent('Sister_Reality_Beta_0.1.9_Animated (1).glb'),gltf=>{
+  const model=gltf.scene;
+  const bounds=new THREE.Box3().setFromObject(model);
+  const size=bounds.getSize(new THREE.Vector3());
+  if(!Number.isFinite(size.y)||size.y<=0||bounds.isEmpty())return;
+  const center=bounds.getCenter(new THREE.Vector3()),scale=1.9/size.y;
+  const anchor=new THREE.Group();
+  anchor.scale.setScalar(scale);
+  model.position.x-=center.x;model.position.y-=bounds.min.y;model.position.z-=center.z;
+  anchor.add(model);
+  model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});
+  const clips=gltf.animations||[];
+  const clip=clips.find(c=>/idle|stand|breath/i.test(c.name))||clips[0];
+  if(clip){realityMixer=new THREE.AnimationMixer(model);realityMixer.clipAction(clip).play()}
+  rl.add(anchor);realityFallback.forEach(o=>o.visible=false);
+ },undefined,error=>console.warn('Reality avatar unavailable; using fallback',error));
+}
 // ---------- 3D lettering
 const P=a=>a.map(p=>new THREE.Vector2(p[0],p[1]));
 const shp=(o,h=[])=>{const s=new THREE.Shape(P(o));h.forEach(x=>s.holes.push(new THREE.Path(P(x))));return s};
@@ -391,7 +413,7 @@ function resize(){renderer.setSize(innerWidth,innerHeight);cam.aspect=innerWidth
 addEventListener('resize',resize);resize();setMode(true);
 // ---------- loop
 const clock=new THREE.Clock();
-renderer.setAnimationLoop(()=>{const t=clock.getElapsedTime();
+renderer.setAnimationLoop(()=>{const dt=clock.getDelta(),t=clock.elapsedTime;if(realityMixer)realityMixer.update(Math.min(dt,.1));
 traffic.forEach(v=>{v.object.position.x=((v.offset+v.speed*t)%200+200)%200-100});if(!globePaused)globe.rotation.y=t*.25;globeButton.hidden=mode==='inside'||mode==='walk';
 float.position.y=26+Math.sin(t*.8)*.55;float.rotation.y=Math.sin(t*.3)*.06;float.rotation.z=Math.sin(t*.5)*.01;
 const c=t%7;if(c<1.6){const u=c/1.6;shim.position.set(-20+40*u,float.position.y,8);shim.intensity=(night?9:6)*Math.sin(Math.PI*u)}else shim.intensity=0;
