@@ -447,8 +447,14 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
               }
             }
             visitorContact.current.name = name;
+            if (welcomeCenter) {
+              setIntakeStep(null);
+              setOnboardingStep("complete");
+              reply = `Nice to meet you, **${name}**! What brings you to Hero Market today? Are you exploring for yourself, starting a business, or looking to grow an existing one?`;
+            } else {
             setIntakeStep("await_email");
             reply = `Nice to meet you, **${name}**! Do you mind sharing your **email address**? I'll only use it so our team can follow up if needed, and it shows up in our CRM for the specialists who help new members.`;
+            }
           }
         } else if (intakeStep === "await_email") {
           const em = text.trim();
@@ -549,7 +555,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
       }
 
       // Handle onboarding flow for new visitors
-      if (onboardingStep && onboardingStep !== "complete") {
+      if (!welcomeCenter && onboardingStep && onboardingStep !== "complete") {
         const isYes = /^(yes|yeah|yep|sure|ok|okay|please|y)$/i.test(normalized) || /^yes/i.test(normalized);
         const isNo = /^(no|nope|nah|n|not really|i don'?t)$/i.test(normalized) || /^no\b/i.test(normalized) || /\b(?:not sure|unsure|don\u0027t know|need guidance|guide me)\b/i.test(normalized);
         
