@@ -245,7 +245,7 @@ export async function upsertRealityLandingLead(
     channel: CHANNEL,
     content: summaryLine(block),
     status: "received",
-    metadata: JSON.stringify({ source: "reality_landing", sessionId: payload.sessionId }),
+    metadata: { source: "reality_landing", sessionId: payload.sessionId },
   } satisfies typeof crm_messages.$inferInsert);
 
   const [convRow] = await db
