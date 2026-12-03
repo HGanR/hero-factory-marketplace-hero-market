@@ -91,6 +91,9 @@ function TrooWorldLoading() {
 
 function TrooWorldPageContent() {
   const searchParams = useSearchParams();
+  const worldId = searchParams?.get("worldId") || DEFAULT_WORLD_ID;
+  const memberWorld = worldId !== DEFAULT_WORLD_ID;
+  const [worldTitle, setWorldTitle] = useState("TROO WORLD");
   const [placements, setPlacements] = useState<Placement[] | null>(null);
   const [elements, setElements] = useState<WorldElementData[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -107,14 +110,16 @@ function TrooWorldPageContent() {
       setError("");
       try {
         const [placeRes, elemRes] = await Promise.all([
-          fetch(`/api/troo-world/placements?worldId=${encodeURIComponent(DEFAULT_WORLD_ID)}`, { credentials: "include" }),
-          fetch(`/api/troo-world/elements?worldId=${encodeURIComponent(DEFAULT_WORLD_ID)}`, { credentials: "include" }),
+          fetch(`/api/troo-world/placements?worldId=${encodeURIComponent(worldId)}`, { credentials: "include" }),
+          fetch(`/api/troo-world/elements?worldId=${encodeURIComponent(worldId)}`, { credentials: "include" }),
         ]);
         if (cancelled) return;
 
         const placeData = await placeRes.json().catch(() => ({}));
         const elemData = await elemRes.json().catch(() => ({}));
 
+        if (memberWorld && (!placeRes.ok || !elemRes.ok)) throw new Error("World unavailable or not published");
+        setWorldTitle(memberWorld ? String(placeData.worldName || "Member World") : "TROO WORLD");
         if (!placeRes.ok) {
           // Fallback: localStorage (saved from modeling), then default layout
           const stored = getPlacementsFromStorage(DEFAULT_WORLD_ID);
@@ -141,6 +146,7 @@ function TrooWorldPageContent() {
         setElements(el);
       } catch (e) {
         if (!cancelled) {
+          if (memberWorld) { setError("World unavailable or not published"); setPlacements([]); setElements([]); return; }
           const stored = getPlacementsFromStorage(DEFAULT_WORLD_ID);
           if (stored?.length) {
             setPlacements(stored);
@@ -158,7 +164,7 @@ function TrooWorldPageContent() {
     }
     load();
     return () => { cancelled = true; };
-  }, []);
+  }, [worldId, memberWorld]);
 
   if (loading) {
     return (
@@ -171,6 +177,7 @@ function TrooWorldPageContent() {
     );
   }
 
+  if (memberWorld && error) return <main role="alert">{error}</main>;
   return (
     <div className="fixed inset-0 bg-[#0a1020]" style={{ width: "100vw", height: "100vh", overflow: "hidden" }}>
       <div className="absolute top-4 left-4 z-20 flex flex-wrap gap-2 items-center">
@@ -180,12 +187,12 @@ function TrooWorldPageContent() {
         >
           ← Dashboard
         </Link>
-        <Link
+        {!memberWorld && <Link
           href="/modeling"
           className="px-4 py-2 text-sm text-slate-400 border border-slate-500/50 rounded-lg hover:bg-slate-500/10 transition-colors"
         >
           Edit World (Modeling)
-        </Link>
+        </Link>}
         <button
           type="button"
           onClick={() => setWalkMode((w) => !w)}
@@ -203,9 +210,9 @@ function TrooWorldPageContent() {
           {error}
         </div>
       )}
-      <PropertyListings worldId={DEFAULT_WORLD_ID} />
+      {!memberWorld && <PropertyListings worldId={DEFAULT_WORLD_ID} />}
       <TrooWorldUnifiedViewer
-        worldTitle="TROO WORLD"
+        worldTitle={worldTitle}
         initialBuilding={validBuilding}
         placements={placements ?? undefined}
         elements={elements ?? undefined}
