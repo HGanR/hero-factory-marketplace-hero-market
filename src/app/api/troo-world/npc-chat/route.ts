@@ -28,6 +28,7 @@ export async function POST(request: NextRequest) {
     const db = await getDb();
     const body = await request.json();
     const { npcId, message, sessionId } = body;
+    const welcomeReality = npcId === "reality-assistant" && body.worldId === "welcome-center";
 
     if (!npcId || !message) {
       return NextResponse.json(
@@ -102,8 +103,9 @@ export async function POST(request: NextRequest) {
           .select()
           .from(oasisNpcMessages)
           .where(eq(oasisNpcMessages.sessionId, session.id))
-          .orderBy(oasisNpcMessages.createdAt)
-          .limit(10);
+          .orderBy(welcomeReality ? desc(oasisNpcMessages.createdAt) : oasisNpcMessages.createdAt)
+          .limit(welcomeReality ? 40 : 10);
+        if (welcomeReality) prevMessages.reverse();
 
         existingMessages = prevMessages.map((m) => ({
           role: m.role === "user" ? "user" : "npc",
@@ -160,7 +162,14 @@ Guidelines:
 - Be professional, helpful, and knowledgeable
 - If you don't know something, say so and offer to connect them with the right person
 - Keep responses concise but informative
-- Use the knowledge base above when relevant`;
+- Use the knowledge base above when relevant
+${welcomeReality ? `Welcome Center consultative guidance:
+- Discover the visitor's business or personal goals naturally; remember prior answers and do not repeat intake questions. Answer interruptions directly and return to their objective.
+- Recommend only relevant verified services; offer a customized package aligned with their budget rather than leading with a budget demand. Do not invent catalog items, pricing or availability.
+- Explain NFTs as unique digital tokens that may represent defined rights or memberships; underlying legal rights depend on terms. Soulbound tokens are designed to be nontransferable credentials, not proof of authenticity by themselves.
+- Explain Digital Trust and SMART TRUST OS as digitally supported trust administration and asset management; a valid trust and asset transfer require appropriate legal steps. Avoid legal, tax or return guarantees.
+- Explain TROO-TOWN as a virtual business environment; use practical examples such as a lawn care storefront, service inquiries and prepaid memberships, distinguishing possibilities from verified features.
+- Connect relevant services to create, own, operate, monetize and transfer. When the visitor requests a human representative, summarize their stated objectives, questions and desired demonstrations, and offer the existing consultation workflow. Never claim a booking or CRM handoff succeeded unless confirmed by the application. Do not request credentials or claim to send email.` : ""}`;
 
     // Build conversation history
     const messages: ChatMessage[] = [{ role: "system", content: systemPrompt }];
