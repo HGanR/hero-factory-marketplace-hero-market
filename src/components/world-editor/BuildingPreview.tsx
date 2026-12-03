@@ -5,6 +5,8 @@ import { Bounds, OrbitControls, useGLTF } from "@react-three/drei";
 import { Mesh, Material, MeshStandardMaterial } from "three";
 import {buildApexExterior} from "@/lib/troo-world/apex/ApexExterior";
 import {buildHarborviewExterior} from "@/lib/troo-world/harborview/HarborviewExterior";
+import ImportedTownModels from "@/components/green-terrain/ImportedTownModels";
+import {AIRPORT,placeAirport} from "@/lib/troo-world/airport";
 import StadiumElyseum from "@/components/green-terrain/StadiumElyseum";
 import CorporateBuilding from "@/components/green-terrain/CorporateBuilding";
 import MeridianTower from "@/components/green-terrain/MeridianTower";
@@ -55,7 +57,7 @@ export default function BuildingPreview({url,wall,trim}:{url:string;wall:string;
  return <div style={{height:420,background:"#101923",borderRadius:16,overflow:"hidden"}}>
  <Canvas camera={{position:[8,5,9],fov:40}} dpr={[1,1.5]}>
  <hemisphereLight args={["#ffffff","#9aaac0",2]}/><directionalLight position={[5,10,5]} intensity={3}/><directionalLight position={[-5,4,-5]} intensity={2}/>
- <Suspense fallback={null}><Bounds fit clip observe margin={1.25}>{url.endsWith("/stadium-elyseum.glb")?<NativePreview key={url} url="procedural:stadium-elyseum"/>:url.startsWith("procedural:")?<NativePreview key={url} url={url}/>:<Model key={url} url={url} wall={wall} trim={trim}/>}</Bounds></Suspense>
+ <Suspense fallback={null}><Bounds fit clip observe margin={1.25}>{url.split(/[?#]/)[0]===AIRPORT.modelUrl?<ImportedTownModels placements={placeAirport([])} canFocusAirport={false}/>:url.endsWith("/stadium-elyseum.glb")?<NativePreview key={url} url="procedural:stadium-elyseum"/>:url.startsWith("procedural:")?<NativePreview key={url} url={url}/>:<Model key={url} url={url} wall={wall} trim={trim}/>}</Bounds></Suspense>
  <OrbitControls makeDefault autoRotate autoRotateSpeed={0.6} enablePan={false}/>
  </Canvas></div>;
 }
