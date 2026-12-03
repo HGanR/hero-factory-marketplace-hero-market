@@ -328,6 +328,14 @@ export const trooWorlds = mysqlTable("troo_worlds", {
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
 
+// Separate ownership preserves existing official world records.
+export const trooWorldOwners = mysqlTable("troo_world_owners", {
+  worldId: varchar("worldId", { length: 64 }).primaryKey(),
+  userId: int("userId").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
 export const trooWorldPlacements = mysqlTable("troo_world_placements", {
   id: int("id").autoincrement().primaryKey(),
   worldId: varchar("worldId", { length: 64 }).notNull(),
