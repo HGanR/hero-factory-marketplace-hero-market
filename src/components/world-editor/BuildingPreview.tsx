@@ -5,6 +5,7 @@ import { Bounds, OrbitControls, useGLTF } from "@react-three/drei";
 import { Mesh, Material, MeshStandardMaterial } from "three";
 import {buildApexExterior} from "@/lib/troo-world/apex/ApexExterior";
 import {buildHarborviewExterior} from "@/lib/troo-world/harborview/HarborviewExterior";
+import StadiumElyseum from "@/components/green-terrain/StadiumElyseum";
 import CorporateBuilding from "@/components/green-terrain/CorporateBuilding";
 import MeridianTower from "@/components/green-terrain/MeridianTower";
 import TroothhertzTower from "@/components/green-terrain/TroothhertzTower";
@@ -14,6 +15,7 @@ import {WorldObjectRenderer,type WorldObjectType} from "@/components/green-terra
 function NativePreview({url}:{url:string}){
  const key=url.slice("procedural:".length);
  switch(key){
+ case "stadium-elyseum":return <StadiumElyseum position={[0,0,0]} showHud={false}/>;
  case "apex":case "harborview":return <Procedural url={url}/>;
  case "nexus-corporate-tower":case "vertex":return <CorporateBuilding/>;
  case "meridian-tower":return <MeridianTower position={[0,0,0]}/>;
@@ -53,7 +55,7 @@ export default function BuildingPreview({url,wall,trim}:{url:string;wall:string;
  return <div style={{height:420,background:"#101923",borderRadius:16,overflow:"hidden"}}>
  <Canvas camera={{position:[8,5,9],fov:40}} dpr={[1,1.5]}>
  <hemisphereLight args={["#ffffff","#9aaac0",2]}/><directionalLight position={[5,10,5]} intensity={3}/><directionalLight position={[-5,4,-5]} intensity={2}/>
- <Suspense fallback={null}><Bounds fit clip observe margin={1.25}>{url.startsWith("procedural:")?<NativePreview key={url} url={url}/>:<Model key={url} url={url} wall={wall} trim={trim}/>}</Bounds></Suspense>
+ <Suspense fallback={null}><Bounds fit clip observe margin={1.25}>{url.endsWith("/stadium-elyseum.glb")?<NativePreview key={url} url="procedural:stadium-elyseum"/>:url.startsWith("procedural:")?<NativePreview key={url} url={url}/>:<Model key={url} url={url} wall={wall} trim={trim}/>}</Bounds></Suspense>
  <OrbitControls makeDefault autoRotate autoRotateSpeed={0.6} enablePan={false}/>
  </Canvas></div>;
 }
