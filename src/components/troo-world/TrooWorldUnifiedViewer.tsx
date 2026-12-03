@@ -79,6 +79,7 @@ function placementKeyToDisplayName(key: string): string {
 }
 
 export type Placement = {
+  id?: number;
   elementKey: string;
   glbUrl: string;
   posX: number;
