@@ -176,15 +176,15 @@ export function Pond({ position, rotation = [0, 0, 0], isSelected, onSelect }: W
 export function Bench({ position, rotation = [0, 0, 0], isSelected, onSelect }: WorldObjectProps) {
   return (
     <group position={position} rotation={rotation} onClick={onSelect}>
-      {[-0.12, 0, 0.12].map((x, i) => (
+      {[-0.24,-0.12,0,0.12,0.24].map((x, i) => (
         <mesh key={i} position={[x, 0.52, 0]} castShadow>
           <boxGeometry args={[0.08, 0.06, 1.4]} />
           <meshLambertMaterial color={0x8b5e3c} />
         </mesh>
       ))}
-      {[-0.1, 0.04].map((x, i) => (
-        <mesh key={i} position={[x, 0.88, -0.55]} rotation={[0.22, 0, 0]} castShadow>
-          <boxGeometry args={[0.07, 0.05, 1.4]} />
+      {[0.72,0.88].map((y, i) => (
+        <mesh key={i} position={[-0.25-(y-0.52)*0.1, y, 0]} rotation={[0, 0, 0.1]} castShadow>
+          <boxGeometry args={[0.05, 0.12, 1.4]} />
           <meshLambertMaterial color={0x8b5e3c} />
         </mesh>
       ))}
@@ -198,14 +198,14 @@ export function Bench({ position, rotation = [0, 0, 0], isSelected, onSelect }: 
             <cylinderGeometry args={[0.04, 0.04, 0.55, 6]} />
             <meshStandardMaterial color={0x555566} metalness={0.8} roughness={0.3} />
           </mesh>
-          <mesh position={[0, 0.08, 0]} castShadow>
+          <mesh position={[0, 0.49, 0]} castShadow>
             <boxGeometry args={[0.58, 0.04, 0.04]} />
             <meshStandardMaterial color={0x555566} metalness={0.8} roughness={0.3} />
           </mesh>
         </group>
       ))}
       {[-0.55, 0.55].map((z, i) => (
-        <mesh key={i} position={[-0.22, 0.72, z]} rotation={[0.22, 0, 0.1]} castShadow>
+        <mesh key={i} position={[-0.28, 0.72, z]} rotation={[0, 0, 0.1]} castShadow>
           <cylinderGeometry args={[0.03, 0.03, 0.55, 6]} />
           <meshStandardMaterial color={0x555566} metalness={0.8} roughness={0.3} />
         </mesh>
