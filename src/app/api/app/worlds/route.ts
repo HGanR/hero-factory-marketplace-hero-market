@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { getDb } from "@/lib/db";
 import { requireUserId } from "@/lib/auth";
@@ -28,7 +28,8 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => null);
     const name = typeof body?.name === "string" ? body.name.trim() : "";
     if (!name || name.length > 180) return NextResponse.json({ error: "Enter a world name of up to 180 characters" }, { status: 400 });
-    const id = "world-" + randomUUID();
+    // UUID fits both legacy venue/world-link records and the world registry.
+    const id = randomUUID();
     const db = await getDb();
     await db.transaction(async tx => {
       await tx.insert(trooWorlds).values({ id, name, slug: id, isDefault: false, isPublished: false });
