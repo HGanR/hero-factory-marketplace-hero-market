@@ -180,7 +180,7 @@ function TrooWorldPageContent() {
   if (memberWorld && error) return <main role="alert">{error}</main>;
   return (
     <div className="fixed inset-0 bg-[#0a1020]" style={{ width: "100vw", height: "100vh", overflow: "hidden" }}>
-      <div className="absolute top-4 left-4 z-20 flex flex-wrap gap-2 items-center">
+      {!memberWorld && <div className="absolute top-4 left-4 z-20 flex flex-wrap gap-2 items-center">
         <Link
           href="/dashboard"
           className="px-4 py-2 text-sm text-cyan-400 border border-cyan-500/50 rounded-lg hover:bg-cyan-500/10 transition-colors"
@@ -204,7 +204,7 @@ function TrooWorldPageContent() {
         >
           {walkMode ? "🚶 First-person" : "🔄 Orbit view"}
         </button>
-      </div>
+      </div>}
       {error && (
         <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 px-4 py-2 bg-red-900/80 text-red-200 rounded-lg text-sm">
           {error}
@@ -217,7 +217,7 @@ function TrooWorldPageContent() {
         placements={placements ?? undefined}
         elements={elements ?? undefined}
         editMode={false}
-        walkMode={walkMode}
+        walkMode={memberWorld ? true : walkMode}
         embedded
       />
     </div>
