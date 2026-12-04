@@ -915,6 +915,9 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
             timestamp: new Date(),
           })
       );
+      if (welcomeCenter && !bookingStep && !intakeStep) {
+        window.dispatchEvent(new CustomEvent("welcome-reality:topic", {detail: text.trim().slice(0,1000)}));
+      }
       setIsPending(false);
     },
     [isPending, sessionId, userContext, bookingStep, appointmentData, availableSlots, onboardingStep, intakeStep, welcomeCenter, messages]
