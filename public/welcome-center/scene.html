@@ -132,6 +132,37 @@ box(1.7,1.5,.18,6.65,2.1,-7.76,titanium,room);
 // Dedicated unobstructed 16:9 presentation display; media integration follows separately.
 box(3.8,2.16,.12,3.8,2.35,-7.58,M(0x05070d),room);
 const scr=new THREE.Mesh(new THREE.PlaneGeometry(3.68,2.07),new THREE.MeshBasicMaterial({color:0x080d17}));scr.position.set(3.8,2.35,-7.51);room.add(scr);
+ // Presentation bridge: only the same-origin Welcome Center parent may select media.
+ let presentationVideo=null,presentationTexture=null,presentationGeneration=0;
+ function clearPresentation(){
+   presentationGeneration++;
+   if(presentationVideo){presentationVideo.pause();presentationVideo.removeAttribute('src');presentationVideo.load();presentationVideo=null;}
+   if(presentationTexture){presentationTexture.dispose();presentationTexture=null;}
+   scr.material.map=null;scr.material.color.setHex(0x080d17);scr.material.needsUpdate=true;
+ }
+ window.addEventListener('message',event=>{
+   if(event.source!==parent||event.origin!==location.origin)return;
+   const data=event.data;
+   if(data?.type==='welcome-center:media-clear'){clearPresentation();return;}
+   if(data?.type!=='welcome-center:media-play'||typeof data.url!=='string')return;
+   let url;try{url=new URL(data.url,location.origin);}catch{return;}
+   if(url.origin!==location.origin||!url.pathname.startsWith('/api/public/reality-media/'))return;
+   if(data.mime!=='video/mp4')return;
+   clearPresentation();
+   const generation=presentationGeneration;
+   const video=document.createElement('video');presentationVideo=video;
+   video.muted=true;video.loop=true;video.playsInline=true;video.preload='metadata';
+   video.addEventListener('loadeddata',()=>{
+     if(generation!==presentationGeneration)return;
+     presentationTexture=new THREE.VideoTexture(video);presentationTexture.colorSpace=THREE.SRGBColorSpace;
+     scr.material.map=presentationTexture;scr.material.color.setHex(0xffffff);scr.material.needsUpdate=true;
+     video.play().catch(()=>{if(generation===presentationGeneration)clearPresentation();});
+   },{once:true});
+   video.addEventListener('error',()=>{if(generation===presentationGeneration)clearPresentation();},{once:true});
+   video.src=url.href;
+ });
+ window.addEventListener('pagehide',clearPresentation);
+
 // Reality: standing concierge, stylized from the reference
 const rl=new THREE.Group();rl.position.set(1.9,0,-3.3);rl.rotation.y=.3;room.add(rl);
 const sk=M(0xc68e69,{roughness:.55}),blk=M(0x16171b,{roughness:.7}),wh=M(0xf6f6f4,{roughness:.6}),gd=M(0xd9a93a,{metalness:1,roughness:.25}),hr=M(0x0f0a08,{roughness:.45});
