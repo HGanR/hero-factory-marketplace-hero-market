@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { list, put, head } from "@vercel/blob";
+import { list, put, head, get } from "@vercel/blob";
 import { resolveNpcAdminSession } from "@/lib/admin/require-npc-admin";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -8,7 +8,7 @@ const reply=(data:unknown,status=200)=>NextResponse.json(data,{status,headers:{"
 const valid=(s:unknown):s is string=>typeof s==="string"&&/^reality-media\/drafts\/[0-9a-f-]{36}(?:-[A-Za-z0-9]+)?\.(mp4|gif)$/.test(s);
 export async function GET(req:NextRequest){
  if(!await resolveNpcAdminSession(req))return reply({error:"Unauthorized"},401);
- try{const result=await list({prefix,limit:100});return reply({entries:result.blobs.map(b=>({pathname:b.pathname,updatedAt:b.uploadedAt})),hasMore:result.hasMore});}catch{return reply({error:"Catalog unavailable"},503);}
+ try{const result=await list({prefix,limit:100});const entries=await Promise.all(result.blobs.map(async b=>{const item=await get(b.pathname,{access:"private"});if(!item||item.statusCode!==200)throw new Error("Catalog entry unavailable");return JSON.parse(await new Response(item.stream).text());}));return reply({entries,hasMore:result.hasMore});}catch{return reply({error:"Catalog unavailable"},503);}
 }
 export async function POST(req:NextRequest){
  if(!await resolveNpcAdminSession(req))return reply({error:"Unauthorized"},401);
