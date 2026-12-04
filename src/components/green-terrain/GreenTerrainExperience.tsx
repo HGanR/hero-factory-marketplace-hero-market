@@ -1772,6 +1772,14 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
     setVeritasPos(snappedPos);
   }, [snapPosition, saveToHistory]);
 
+  const handleDeleteImport = useCallback(() => {
+    if(readOnly || !isEditorMode || !selectedAirportKey || !imports.some(p=>p.elementKey===selectedAirportKey))return;
+    saveToHistory();
+    setImports(rows=>rows.filter(p=>p.elementKey!==selectedAirportKey));
+    setSelectedAirportKey(null);
+    setSelectedAirportPart("whole");
+  },[readOnly,isEditorMode,selectedAirportKey,imports,saveToHistory]);
+
   // Arrow key movement step size (hold Shift for larger steps)
   const MOVE_STEP = 1;
   const MOVE_STEP_LARGE = 5;
@@ -1782,6 +1790,7 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
       if(!isEditorMode)return;
       if(e.target instanceof Element&&e.target.closest('input,textarea,select,button,a,[contenteditable="true"]'))return;
       if (e.key === "Delete" || e.key === "Backspace") {
+        if (selectedAirportKey !== null) { e.preventDefault(); handleDeleteImport(); return; }
         if (selectedTreeId !== null) handleDeleteTree();
         else if (selectedObjectId !== null) handleDeleteObject();
       }
@@ -1863,7 +1872,7 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [rotationTarget,readOnly,isEditorMode,selectedAirportKey,imports,handleMoveAirport, selectedTreeId, selectedObjectId, stadiumSelected, stadiumPos, veritasSelected, veritasPos, trees, placedObjects, handleDeleteTree, handleDeleteObject, handleRotateObject, handleMoveTree, handleMoveObject, handleMoveStadium, handleMoveVeritas, undo, redo]);
+  }, [rotationTarget,readOnly,isEditorMode,selectedAirportKey,imports,handleMoveAirport, selectedTreeId, selectedObjectId, stadiumSelected, stadiumPos, veritasSelected, veritasPos, trees, placedObjects, handleDeleteTree, handleDeleteObject, handleDeleteImport, handleRotateObject, handleMoveTree, handleMoveObject, handleMoveStadium, handleMoveVeritas, undo, redo]);
 
   const selectedTree = trees.find(t => t.id === selectedTreeId) ?? null;
   const selectedObject = placedObjects.find(o => o.id === selectedObjectId) ?? null;
