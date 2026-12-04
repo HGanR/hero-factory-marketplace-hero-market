@@ -232,6 +232,7 @@ interface AppointmentData {
   date?: string;
   time?: string;
   topic?: string;
+  preferredWindow?: string;
 }
 
 type BookingStep = "idle" | "collecting_name" | "collecting_email" | "collecting_date" | "confirming_date" | "collecting_time" | "collecting_topic" | "confirming";
@@ -253,9 +254,10 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
   /** Stable per page load — merges CRM updates for one landing visitor. */
   const leadSessionRef = useRef<string | null>(null);
   const visitorContact = useRef({ name: "", email: "" });
-  const beginBooking = (): string => {
+  const beginBooking = (request = ""): string => {
     const { name, email } = visitorContact.current;
-    setAppointmentData({ name, email });
+    const topic = welcomeCenter ? messages.filter(m => m.role === "user" && m.content.trim() !== name && !looksLikeEmail(m.content.trim())).map(m => m.content.trim()).join("\n").slice(0, 1800) : "";
+    setAppointmentData({ name, email, ...(topic ? { topic } : {}), ...(welcomeCenter && request ? { preferredWindow: request } : {}) });
     setBookingStep(name ? (email ? "collecting_date" : "collecting_email") : "collecting_name");
     return name && email ? "I have your contact details from this consultation. What date would you prefer for your appointment?" : name ? "What email should our specialist use to contact you?" : getAppointmentOfferResponse() + "\n\nLet\u0027s start with your **name**. What should I call you?";
   };
@@ -641,7 +643,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
               visitorContact.current.email = email;
               setAppointmentData(prev => ({ ...prev, email }));
               setBookingStep("collecting_date");
-              reply = "Perfect! When would you like to schedule your appointment?\n\nYou can say things like:\n• **March 16, 2026** or **March 16th 2026**\n• **3/16/2026** or **3-16-2026** or **03 16 2026**\n• **March 16th 12pm** (date and time together)\n• **tomorrow** or **next Tuesday**\n\n**Available Hours:**\n• Monday - Friday: 9:00 AM - 9:00 PM\n• Saturday - Sunday: 10:00 AM - 10:00 PM";
+              reply = welcomeCenter && appointmentData.preferredWindow ? `Thanks. You mentioned: "${appointmentData.preferredWindow}". What date should I check?` : "Perfect! When would you like to schedule your appointment?\n\nYou can say things like:\n• **March 16, 2026** or **March 16th 2026**\n• **3/16/2026** or **3-16-2026** or **03 16 2026**\n• **March 16th 12pm** (date and time together)\n• **tomorrow** or **next Tuesday**\n\n**Available Hours:**\n• Monday - Friday: 9:00 AM - 9:00 PM\n• Saturday - Sunday: 10:00 AM - 10:00 PM";
             }
             break;
             
@@ -770,14 +772,14 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
             if (formattedTime && availableSlots.includes(formattedTime)) {
               setAppointmentData(prev => ({ ...prev, time: formattedTime! }));
               setBookingStep("collecting_topic");
-              reply = `Great, **${formattedTime}** it is!\n\nWhat topic would you like to discuss? For example:\n• Trust Structuring\n• Family Office Organization\n• Entity Setup\n• Website Development\n• NFT Website Development\n• NFT Development\n• Seal Creation\n• 3D World Consultation\n• General Consultation`;
+              reply = welcomeCenter && appointmentData.topic ? `Great, **${formattedTime}**. Here are your earlier inquiries for the specialist:\n\n${appointmentData.topic}\n\nIs this correct? Reply yes or enter a revised brief.` : `Great, **${formattedTime}** it is!\n\nWhat topic would you like to discuss? For example:\n• Trust Structuring\n• Family Office Organization\n• Entity Setup\n• Website Development\n• NFT Website Development\n• NFT Development\n• Seal Creation\n• 3D World Consultation\n• General Consultation`;
             } else {
               reply = `I couldn't understand that time. Please select one of the available times:\n\n${availableSlots.map(s => `• ${s}`).join("\n")}\n\nPlease choose a listed time.`;
             }
             break;
             
           case "collecting_topic":
-            const topic = text.trim();
+            const topic = welcomeCenter && appointmentData.topic && /^(yes|correct|confirm|sure|okay|ok)$/i.test(normalized) ? appointmentData.topic : text.trim();
             if (welcomeCenter && topic.length <= 2000) {
               try {
                 await postRealityLead({ sessionId: getLeadSessionId(), businessNeeds: topic, ...(appointmentData.name ? { displayName: appointmentData.name } : {}), ...(appointmentData.email ? { email: appointmentData.email } : {}) }, true);
@@ -828,9 +830,10 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
         return;
       }
 
-      // Check if user wants to schedule an appointment
-      if (/(schedule|book|appointment|meet|speak.*specialist|consultation.*time)/i.test(normalized)) {
-        reply = beginBooking();
+      // Welcome Center: recognize direct requests for a human, not just booking keywords.
+      const humanRequest = welcomeCenter && /\b(?:talk|speak|connect|chat|meet)\b.{0,50}\b(?:person|human|representative|specialist|advisor|someone|live agent)\b|\b(?:live|human)\s+(?:consultation|representative)\b/i.test(normalized) && !/\b(?:don.t|do not|not ready|no need)\b/i.test(normalized);
+      if (humanRequest || /(schedule|book|appointment|meet|speak.*specialist|consultation.*time)/i.test(normalized)) {
+        reply = beginBooking(welcomeCenter ? text.trim() : "");
         
         setMessages((prev) =>
           prev.filter((m) => m.id !== "typing").concat({
@@ -895,6 +898,13 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
         reply = localResponse;
       }
 
+      if (welcomeCenter && /^(yes|yeah|yep|sure|please|okay|ok)$/i.test(normalized)) {
+        const last = [...messages].reverse().find(m => m.role === "assistant" && !m.isTyping);
+        if (last && /(?:would you like|shall i|can i|may i).{0,100}(?:arrange|schedule|book|consultation|representative)/is.test(last.content)) {
+          reply = beginBooking();
+        }
+      }
+
       setMessages((prev) =>
         prev
           .filter((m) => m.id !== "typing")
@@ -907,7 +917,7 @@ export default function RealityChatBot({ openRequest = 0 }: { openRequest?: numb
       );
       setIsPending(false);
     },
-    [isPending, sessionId, userContext, bookingStep, appointmentData, availableSlots, onboardingStep, intakeStep, welcomeCenter]
+    [isPending, sessionId, userContext, bookingStep, appointmentData, availableSlots, onboardingStep, intakeStep, welcomeCenter, messages]
   );
 
   const handleSubmit = (e: React.FormEvent) => {
