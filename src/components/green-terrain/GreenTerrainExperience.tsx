@@ -1788,7 +1788,9 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
     const onKey = (e: KeyboardEvent) => {
       if(readOnly)return;
       if(!isEditorMode)return;
-      if(e.target instanceof Element&&e.target.closest('input,textarea,select,button,a,[contenteditable="true"]'))return;
+      if(e.target instanceof Element&&e.target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]'))return;
+      if(e.isComposing || e.repeat && (e.key === "Delete" || e.key === "Backspace"))return;
+      if(e.target instanceof Element&&e.target.closest('button,a') && !(selectedAirportKey !== null && (e.key === "Delete" || e.key === "Backspace")) && !((e.ctrlKey || e.metaKey) && ["z","y"].includes(e.key.toLowerCase())))return;
       if (e.key === "Delete" || e.key === "Backspace") {
         if (selectedAirportKey !== null) { e.preventDefault(); handleDeleteImport(); return; }
         if (selectedTreeId !== null) handleDeleteTree();
@@ -2048,6 +2050,7 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
 
       {readOnly&&modelError&&<p role="alert" style={{position:"fixed",top:100,left:20,zIndex:250,background:"#07192c",padding:15,color:"white"}}>{modelError}</p>}
       {admission&&<StadiumAdmission event={admission} operator={!!presenceView.profile?.admin} onAdmitted={enterStadiumCamera} onRoomReady={(room,credentials)=>setEventConnection({room,credentials})} onRoomEnded={()=>{setEventConnection(null);setAdmission(null);handleExitBuilding();}} onClose={()=>{setEventConnection(null);setAdmission(null);if(insideBuilding==='stadium')handleExitBuilding();}}/>}
+      {!readOnly&&isEditorMode&&selectedAirportKey&&imports.some(p=>p.elementKey===selectedAirportKey)&&<button type="button" aria-label="Delete selected building" onClick={handleDeleteImport} style={{position:"absolute",left:"50%",bottom:100,transform:"translateX(-50%)",zIndex:40,background:"#8b2535",color:"white",border:"1px solid #e3a0aa",borderRadius:8,padding:"10px 16px",cursor:"pointer"}}>Delete selected building</button>}
       {/* World Management Sidebar */}
       {!readOnly&&<WorldManagementUI
         previewMode={previewMode}
