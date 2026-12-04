@@ -3,6 +3,7 @@ import {INTERSECTION_SPAWN} from './town-placement';
 
 /** Admin's Green Terrain library only. These are not marketplace catalog entries. */
 export const TERRAIN_LIBRARY_ASSETS=[
+ {key:'troo-town-recording-studio-v9',name:'TROO-TOWN Recording Studio V9',icon:'🎙️',category:'Buildings',modelUrl:'/models/world-assets/TROO-Studio-V9-Materials.glb',defaultScale:1,description:'Refined recording studio with neon signage and repaired stair landings. Recording functionality pending.'},
  {key:'troo-town-recording-studio',name:'TROO-TOWN Recording Studio',icon:'🎙️',category:'Buildings',modelUrl:'/models/world-assets/troo_town_recording_studio.glb',defaultScale:1,description:'Recording studio for administrator placement in TROO-TOWN.'},
  {key:'forest-habitat',name:'Forest Habitat',icon:'🌳',category:'Buildings',modelUrl:'/models/green-terrain/forest-habitat.glb',defaultScale:1,description:'Furnished forest habitat with patio, landscaping and architectural detail. Green Terrain placement only.'},
  {key:'for-rent-sign',name:'For Rent / For Sale Sign',icon:'🏷️',category:'Property Signs',modelUrl:'procedural:for-rent-sign',defaultScale:1,description:'Placeable property sign with nighttime spotlights. Position beside the listing building; link the property agent in Assign Property Agent.'},
