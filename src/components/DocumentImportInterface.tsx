@@ -252,7 +252,7 @@ export const DocumentImportInterface: React.FC<DocumentImportInterfaceProps> = (
       setImportResult({ success: result.success, errors: result.success ? [] : ["Document processing failed. Verify the file format and try again."], confidence: result.confidence, processingTime: result.processingTime });
 
       if (result.success) {
-        setExtractedData({ ...result.extractedData, rawText: "", accountInfo: { ...result.extractedData.accountInfo, accountNumber: undefined, routingNumber: undefined } });
+        setExtractedData({ ...result.extractedData, accountInfo: { ...result.extractedData.accountInfo, accountNumber: "", accountName: "", routingNumber: undefined } });
 
         // Convert to review transactions
         const reviewTxns: ReviewTransaction[] = result.extractedData.transactions.map(
