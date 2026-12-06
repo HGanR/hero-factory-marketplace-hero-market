@@ -249,10 +249,10 @@ export const DocumentImportInterface: React.FC<DocumentImportInterfaceProps> = (
 
       // Process the actual document
       const result = await DocumentImportSystem.processDocument(uploadedFiles[0]);
-      setImportResult(result);
+      setImportResult(null);
 
       if (result.success) {
-        setExtractedData(result.extractedData);
+        setExtractedData({ ...result.extractedData, rawText: "", accountInfo: { ...result.extractedData.accountInfo, accountNumber: undefined, routingNumber: undefined } });
 
         // Convert to review transactions
         const reviewTxns: ReviewTransaction[] = result.extractedData.transactions.map(
@@ -283,6 +283,10 @@ export const DocumentImportInterface: React.FC<DocumentImportInterfaceProps> = (
         currentProcessingStep.message = "Processing failed";
         setProcessingSteps([...steps]);
       }
+    }
+    finally {
+      setUploadedFiles([]);
+      if (fileInputRef.current) fileInputRef.current.value = "";
     }
   }, [uploadedFiles, processingSteps]);
 
@@ -385,6 +389,12 @@ export const DocumentImportInterface: React.FC<DocumentImportInterfaceProps> = (
     const accountInfo = extractedData?.accountInfo;
 
     onImportComplete(selectedTxns, accountInfo);
+    setUploadedFiles([]);
+    setExtractedData(null);
+    setImportResult(null);
+    setReviewTransactions([]);
+    setSelectedTransactions(new Set());
+    if (fileInputRef.current) fileInputRef.current.value = "";
     setCurrentStep("complete");
   }, [reviewTransactions, extractedData, onImportComplete]);
 
