@@ -1,0 +1,29 @@
+name: Financial security validation
+on:
+  push:
+    branches:
+      - security/financial-data-containment-20261206
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Financial vault security tests
+        run: node --experimental-strip-types --test tests/security/private-vault-crypto.test.ts
+      - name: Application type check
+        if: ${{ !cancelled() }}
+        run: npx --no-install tsc --noEmit
+      - name: Application build
+        if: ${{ !cancelled() }}
+        run: npm run build
