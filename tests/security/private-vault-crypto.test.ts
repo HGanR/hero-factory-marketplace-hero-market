@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sealFinancialRecord, openFinancialRecord } from "../../src/lib/accounting/private-vault-crypto.ts";
+// Node 22 executes the explicit TypeScript path; the application type checker uses the extensionless type reference.
+import { createRequire } from "node:module";
+const { sealFinancialRecord, openFinancialRecord } = createRequire(import.meta.url)("../../src/lib/accounting/private-vault-crypto.ts") as typeof import("../../src/lib/accounting/private-vault-crypto");
 
 const password = "synthetic-test-passphrase-only";
 const value = { description: "synthetic confidential record", amount: 42 };
