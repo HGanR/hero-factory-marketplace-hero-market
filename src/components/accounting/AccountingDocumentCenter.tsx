@@ -207,8 +207,7 @@ export function AccountingDocumentCenter() {
   return (
     <div className="space-y-6">
       <p className="text-sm text-slate-400">
-        Upload <strong className="text-slate-200">PDFs and source files</strong> for preparer review. Metadata is stored on the
-        server when you are signed in. Use <strong>Handoff Packet</strong> for a ZIP that includes these files.
+        Financial file uploads are temporarily unavailable while private storage is being secured. Keep original documents on your device; do not enter sensitive identifiers in placeholders.
       </p>
 
       {uploadError && (
@@ -302,8 +301,8 @@ export function AccountingDocumentCenter() {
             />
           </label>
           <label className="cursor-pointer rounded-lg bg-cyan-800 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-700 disabled:opacity-50">
-            <input type="file" className="hidden" disabled={uploading || !profileId} onChange={onUploadFile} />
-            {uploading ? "Uploading…" : profileId ? "Choose file" : "Save profile first"}
+            <input type="file" className="hidden" disabled={true} onChange={onUploadFile} />
+            {"Uploads paused for security"}
           </label>
         </div>
       </div>
