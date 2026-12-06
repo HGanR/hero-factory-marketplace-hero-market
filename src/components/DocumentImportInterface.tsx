@@ -79,7 +79,7 @@ export const DocumentImportInterface: React.FC<DocumentImportInterfaceProps> = (
   const [processingSteps, setProcessingSteps] = useState<ProcessingStep[]>([]);
   const [extractedData, setExtractedData] = useState<ExtractedFinancialData | null>(null);
   const [reviewTransactions, setReviewTransactions] = useState<ReviewTransaction[]>([]);
-  const [importResult, setImportResult] = useState<DocumentImportResult | null>(null);
+  const [importResult, setImportResult] = useState<Pick<DocumentImportResult, "success" | "errors" | "confidence" | "processingTime"> | null>(null);
   const [selectedTransactions, setSelectedTransactions] = useState<Set<string>>(new Set());
   const [filterCategory, setFilterCategory] = useState<string>("all");
   const [searchTerm, setSearchTerm] = useState("");
@@ -249,7 +249,7 @@ export const DocumentImportInterface: React.FC<DocumentImportInterfaceProps> = (
 
       // Process the actual document
       const result = await DocumentImportSystem.processDocument(uploadedFiles[0]);
-      setImportResult(null);
+      setImportResult({ success: result.success, errors: result.success ? [] : ["Document processing failed. Verify the file format and try again."], confidence: result.confidence, processingTime: result.processingTime });
 
       if (result.success) {
         setExtractedData({ ...result.extractedData, rawText: "", accountInfo: { ...result.extractedData.accountInfo, accountNumber: undefined, routingNumber: undefined } });
@@ -271,11 +271,11 @@ export const DocumentImportInterface: React.FC<DocumentImportInterfaceProps> = (
         // Handle error
         const lastStep = steps[steps.length - 1];
         lastStep.status = "error";
-        lastStep.message = result.errors[0] || "Processing failed";
+        lastStep.message = "Document processing failed";
         setProcessingSteps([...steps]);
       }
-    } catch (error) {
-      console.error("Processing error:", error);
+    } catch {
+      console.error("Document processing failed");
       const steps = [...processingSteps];
       const currentProcessingStep = steps.find((s) => s.status === "processing");
       if (currentProcessingStep) {
@@ -391,7 +391,6 @@ export const DocumentImportInterface: React.FC<DocumentImportInterfaceProps> = (
     onImportComplete(selectedTxns, accountInfo);
     setUploadedFiles([]);
     setExtractedData(null);
-    setImportResult(null);
     setReviewTransactions([]);
     setSelectedTransactions(new Set());
     if (fileInputRef.current) fileInputRef.current.value = "";
