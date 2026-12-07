@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import PrivateWorldAssetDelivery from "@/components/executive-admin/PrivateWorldAssetDelivery";
 import { useRouter } from "next/navigation";
 import {
   ExecutiveInboxAttachmentsList,
@@ -358,6 +359,10 @@ export default function ExecutiveInboxPage() {
             onFilterChange={setRecipientFilter}
           />
         ) : null}
+
+        {isExecutiveAdmin && (
+          <div className="mb-4"><PrivateWorldAssetDelivery recipients={recipients} onDelivered={load} /></div>
+        )}
 
         <textarea
           className="mb-2 min-h-[120px] w-full rounded-xl border border-slate-700 bg-slate-900/60 px-3 py-2 text-sm"
