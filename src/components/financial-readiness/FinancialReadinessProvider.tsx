@@ -3,7 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { financialReadinessReducer, initialFinancialReadinessState, type FinancialReadinessAction, type FinancialReadinessState } from "./state";
 import { mergeWithDefaults } from "./persistence";
-import { verifiedVaultOwner, readEncryptedState, writeEncryptedState } from "./encryptedPersistence";
+import { verifiedVaultOwner, hasEncryptedState, readEncryptedState, writeEncryptedState } from "./encryptedPersistence";
 
 type Ctx = { state: FinancialReadinessState; dispatch: React.Dispatch<FinancialReadinessAction> };
 const FinancialReadinessContext = createContext<Ctx | null>(null);
@@ -15,6 +15,11 @@ export function FinancialReadinessProvider({ children }: { children: React.React
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [mode, setMode] = useState<"checking" | "create" | "unlock" | "unavailable">("checking");
+  const [retry, setRetry] = useState(0);
+  const expectedOwner = useRef<string | null>(null);
+  const initialization = useRef<AbortController | null>(null);
   const session = useRef<{ owner: string; passphrase: string; controller: AbortController } | null>(null);
   const attempt = useRef(0);
   const queue = useRef<Promise<void>>(Promise.resolve());
@@ -25,6 +30,8 @@ export function FinancialReadinessProvider({ children }: { children: React.React
   useEffect(() => { latestState.current = state; }, [state]);
   const lock = useCallback(() => {
     attempt.current++;
+    initialization.current?.abort();
+    setConfirmation("");
     session.current?.controller.abort();
     session.current = null;
     hydratedState.current = null;
@@ -39,28 +46,49 @@ export function FinancialReadinessProvider({ children }: { children: React.React
     session.current?.controller.abort();
     session.current = null;
   }, []);
+  useEffect(() => {
+    if (unlocked) return;
+    let active = true;
+    expectedOwner.current = null;
+    setMode("checking");
+    (async () => {
+      const owner = await verifiedVaultOwner();
+      const exists = await hasEncryptedState(owner);
+      if (active) { expectedOwner.current = owner; setMode(exists ? "unlock" : "create"); }
+    })().catch(() => { if (active) setMode("unavailable"); });
+    return () => { active = false; initialization.current?.abort(); };
+  }, [unlocked, retry]);
   async function unlock(event: React.FormEvent) {
     event.preventDefault();
-    if (busy || password.length < 12) return;
+    if (busy || password.length < 12 || (mode !== "create" && mode !== "unlock")) return;
+    if (mode === "create" && password !== confirmation) { setError("Passphrases must match."); return; }
+    const creating = mode === "create";
+    const controller = new AbortController();
+    initialization.current = controller;
     const generation = ++attempt.current;
     const passphrase = password;
     setPassword("");
+    setConfirmation("");
     setBusy(true);
     setError("");
     try {
       await queue.current;
       const owner = await verifiedVaultOwner();
+      if (owner !== expectedOwner.current) throw new Error("Vault identity changed");
       const loaded = await readEncryptedState(owner, passphrase);
+      if (creating !== (loaded === null)) throw new Error("Vault state changed");
       if (generation !== attempt.current) return;
       if (loaded !== null && (typeof loaded !== "object" || Array.isArray(loaded))) throw new Error("Invalid record");
       const next = loaded === null ? initialFinancialReadinessState : mergeWithDefaults(loaded as Partial<FinancialReadinessState>);
+      if (creating) await writeEncryptedState(owner, passphrase, next, controller.signal, true);
+      if (generation !== attempt.current || controller.signal.aborted) return;
       session.current = { owner, passphrase, controller: new AbortController() };
       lastActivity.current = Date.now();
       hydratedState.current = next;
       baseDispatch({ type: "hydrate", payload: next });
       setUnlocked(true);
     } catch {
-      if (generation === attempt.current) setError("Unable to unlock vault. Check your session and passphrase.");
+      if (generation === attempt.current) { setError(creating ? "Unable to create vault. Check your login and try again. Existing records are not overwritten." : "Unable to unlock vault. Check your login and passphrase."); setRetry(n => n + 1); }
     } finally {
       if (generation === attempt.current) setBusy(false);
     }
@@ -143,12 +171,14 @@ export function FinancialReadinessProvider({ children }: { children: React.React
           <svg width="116" height="126" viewBox="0 0 92 100" fill="none"><path d="M46 4 85 20V46C85 70 67 86 46 96 25 86 7 70 7 46V20Z" fill="#082b50" fillOpacity=".85" stroke="#e0faff" strokeWidth="3"/><path d="M46 13 77 26V46C77 64 64 78 46 87 28 78 15 64 15 46V26Z" stroke="#22d3ee" strokeWidth="2"/><rect x="32" y="43" width="28" height="25" rx="4" fill="#67e8f9"/><path d="M38 43V35a8 8 0 0 1 16 0v8" stroke="#a5f3fc" strokeWidth="4"/><circle cx="46" cy="53" r="3" fill="#082b50"/><path d="M46 55v7" stroke="#082b50" strokeWidth="3"/></svg>
         </div>
         <h2 className="mb-3 text-center text-2xl font-semibold tracking-tight sm:text-3xl">Private Financial Vault</h2>
-        <p className="mb-5 text-sm leading-relaxed text-slate-100 sm:text-base">Use your vault passphrase (at least 12 characters). Records are encrypted on this device. Keep your passphrase safe; it cannot be recovered here.</p>
+        <p className="mb-5 text-sm leading-relaxed text-slate-100 sm:text-base">{mode === "create" ? "Create a unique vault passphrase of at least 12 characters and confirm it below." : mode === "unlock" ? "Enter your existing vault passphrase (at least 12 characters)." : mode === "checking" ? "Checking your vault and website session…" : "Unable to verify your website login or local vault storage. Sign in to the website and retry."} Records are encrypted in this browser. Keep your passphrase safe; it cannot be recovered here.</p>
         <label className="relative block text-sm font-medium">Vault passphrase
-          <input type="password" autoComplete="off" value={password} onChange={e => setPassword(e.target.value)} minLength={12} required className="mt-2 block w-full rounded-2xl border border-cyan-200/90 bg-[#06132c]/90 px-4 py-3 text-white shadow-[inset_0_0_12px_#0891b255,0_0_8px_#22d3ee66] outline-none focus:ring-2 focus:ring-cyan-200" />
+          <input type="password" autoComplete={mode === "create" ? "new-password" : "current-password"} disabled={busy || mode === "checking" || mode === "unavailable"} value={password} onChange={e => setPassword(e.target.value)} minLength={12} required className="mt-2 block w-full rounded-2xl border border-cyan-200/90 bg-[#06132c]/90 px-4 py-3 text-white shadow-[inset_0_0_12px_#0891b255,0_0_8px_#22d3ee66] outline-none focus:ring-2 focus:ring-cyan-200" />
         </label>
+        {mode === "create" && <label className="relative mt-4 block text-sm font-medium">Confirm vault passphrase<input type="password" autoComplete="new-password" required minLength={12} value={confirmation} onChange={e => setConfirmation(e.target.value)} disabled={busy} className="mt-2 block w-full rounded-2xl border border-cyan-200/90 bg-[#06132c]/90 px-4 py-3 text-white outline-none focus:ring-2 focus:ring-cyan-200" /></label>}
+        {mode === "unavailable" && <button type="button" onClick={() => setRetry(n => n + 1)} className="mt-4 underline">Retry session check</button>}
         {error && <p role="alert" className="mt-3 text-sm text-rose-200">{error}</p>}
-        <button type="submit" disabled={busy || password.length < 12} className="relative mx-auto mt-6 flex min-w-[250px] items-center justify-center gap-2 rounded-[22px] border-2 border-cyan-100 bg-gradient-to-b from-[#164e83] to-[#082447] px-6 py-3 font-semibold shadow-[0_0_5px_#fff,0_0_18px_#22d3ee,inset_0_0_16px_#38bdf899] transition hover:brightness-125 focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-70"><svg aria-hidden="true" width="20" height="24" viewBox="0 0 20 24" fill="none"><rect x="2" y="10" width="16" height="12" rx="3" fill="#a5f3fc"/><path d="M5 10V6a5 5 0 0 1 10 0v4" stroke="#a5f3fc" strokeWidth="2"/><path d="M10 14v4" stroke="#082447" strokeWidth="2"/></svg>{busy ? "Unlocking…" : "Unlock Vault"}</button>
+        <button type="submit" disabled={busy || password.length < 12 || (mode !== "create" && mode !== "unlock") || (mode === "create" && password !== confirmation)} className="relative mx-auto mt-6 flex min-w-[250px] items-center justify-center gap-2 rounded-[22px] border-2 border-cyan-100 bg-gradient-to-b from-[#164e83] to-[#082447] px-6 py-3 font-semibold shadow-[0_0_5px_#fff,0_0_18px_#22d3ee,inset_0_0_16px_#38bdf899] transition hover:brightness-125 focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-70"><svg aria-hidden="true" width="20" height="24" viewBox="0 0 20 24" fill="none"><rect x="2" y="10" width="16" height="12" rx="3" fill="#a5f3fc"/><path d="M5 10V6a5 5 0 0 1 10 0v4" stroke="#a5f3fc" strokeWidth="2"/><path d="M10 14v4" stroke="#082447" strokeWidth="2"/></svg>{busy ? "Please wait…" : mode === "create" ? "Create Vault" : "Unlock Vault"}</button>
       </form>
     </div>
   );
