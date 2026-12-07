@@ -43,7 +43,7 @@ export async function GET(request: NextRequest) {
     const reviewItems = await listReviewItemsForProfile(prof[0].id);
     return NextResponse.json({ ok: true, reviewItems });
   } catch (e) {
-    console.error("[review-items GET]", e);
+    console.error("[review-items GET] failed");
     return NextResponse.json({ error: "Failed to list review items" }, { status: 500 });
   }
 }
@@ -96,7 +96,7 @@ export async function POST(request: NextRequest) {
     });
     return NextResponse.json({ ok: true, reviewItem: created });
   } catch (e) {
-    console.error("[review-items POST]", e);
+    console.error("[review-items POST] failed");
     return NextResponse.json({ error: "Failed to create review item" }, { status: 500 });
   }
 }
