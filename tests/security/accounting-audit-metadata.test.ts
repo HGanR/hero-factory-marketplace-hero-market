@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sanitizeAccountingAuditMetadata } from "../../src/lib/accounting/pre-accounting/server/audit-metadata.ts";
+import { sanitizeAccountingAuditMetadata } from "../../src/lib/accounting/pre-accounting/server/audit-metadata";
 
 test("retains only recognized operational metadata", () => {
   assert.deepEqual(sanitizeAccountingAuditMetadata({
