@@ -1,5 +1,6 @@
 "use client";
 
+import "./studio.css";
 import React, { useCallback, useEffect, useState, Suspense } from "react";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -341,12 +342,13 @@ function AccountingReportingContent() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-900 p-6 text-slate-100">
-      <div className="mx-auto max-w-7xl space-y-6">
+    <div className="eleanor-studio min-h-screen p-4 md:p-6 text-slate-100">
+      <div className="mx-auto max-w-[1800px] space-y-6">
         <AccountingComplianceBanner />
-        <div className="flex items-end justify-between gap-4">
+        <div className="studio-header flex flex-wrap items-center justify-between gap-4">
           <div>
-            <div className="text-3xl font-bold">Reporting</div>
+            <div className="studio-title text-3xl font-bold">ELEANOR</div>
+            <div className="studio-subtitle">TAX &amp; ACCOUNTING STUDIO</div>
             <div className="mt-1 text-sm text-slate-300">
               Document uploads and transaction tagging for compliance reporting.
             </div>
@@ -365,7 +367,7 @@ function AccountingReportingContent() {
           defaultValue={tabFromUrl === "banker" ? "banker" : "documents"}
           className="space-y-4"
         >
-          <TabsList className="bg-slate-950">
+          <TabsList className="studio-nav">
             <TabsTrigger value="documents">Document Upload</TabsTrigger>
             <TabsTrigger value="transactions">Transaction Tagging</TabsTrigger>
             <TabsTrigger value="spreadsheet">Business Spreadsheet</TabsTrigger>
@@ -373,20 +375,20 @@ function AccountingReportingContent() {
           </TabsList>
           <TabsContent value="documents">
             <div className="space-y-4">
-              <div className="rounded-lg border border-cyan-900 bg-slate-950 p-4">
+              <div className="studio-tile p-4">
                 <h2 className="text-lg font-semibold">Private documents and CPA preparation</h2>
                 <p className="text-sm text-slate-300">Store encrypted documents on this browser. Open a CSV statement for local transaction review, reconciliation and CPA downloads. Other reporting tabs are separate workflows and do not automatically receive vault records.</p>
               </div>
               <PrivateDocumentVault />
             </div>
           </TabsContent>
-          <TabsContent value="transactions">
+          <TabsContent value="transactions" className="studio-tile p-4">
             <TransactionTaggingPanel />
           </TabsContent>
-          <TabsContent value="spreadsheet">
+          <TabsContent value="spreadsheet" className="studio-tile p-4">
             <BusinessSpreadsheetPanel />
           </TabsContent>
-          <TabsContent value="banker">
+          <TabsContent value="banker" className="studio-tile p-4">
             <BankerSummaryPanel />
           </TabsContent>
         </Tabs>
