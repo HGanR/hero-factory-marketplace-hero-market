@@ -190,13 +190,13 @@ export function FinancialReadinessProvider({ children }: { children: React.React
   const value = useMemo(() => ({ state, dispatch }), [state, dispatch]);
   return unlocked ? (
     <FinancialReadinessContext.Provider value={value}>
-      <div className="min-h-screen bg-[#050d20]/90 px-3 py-6 sm:px-6">
-        <div className="mx-auto max-w-7xl rounded-3xl border border-cyan-400/50 bg-[#09172b] shadow-[0_0_24px_#22d3ee33]">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-cyan-400/30 px-5 py-4">
+      <div className="min-h-screen bg-[#050d20]/55 px-3 py-6 sm:px-6">
+        <div className="mx-auto max-w-7xl">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-400/60 bg-[#09172b]/95 px-5 py-4 shadow-[0_0_14px_#22d3ee44]">
             <p role="status" aria-live="polite" className="text-sm text-cyan-100">{dirty ? "Financial changes pending save" : "No pending financial changes"}</p>
       <button type="button" onClick={() => { if (hydratedState.current === state || window.confirm("Unsaved financial changes may be lost. Lock anyway?")) lock(); }} className="rounded-xl border border-cyan-300 bg-[#102e49] px-4 py-2 text-cyan-100 hover:bg-[#17466a]">Lock financial vault</button>
           </div>
-          {children}
+          <div className="mt-4 rounded-2xl bg-[#09172b]/95 [&:has(.financial-holo-hub)]:bg-transparent">{children}</div>
         </div>
       </div>
     </FinancialReadinessContext.Provider>
