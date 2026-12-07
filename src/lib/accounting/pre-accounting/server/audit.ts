@@ -1,4 +1,5 @@
 import "server-only";
+import { sanitizeAccountingAuditMetadata } from "./audit-metadata";
 
 import { getDb } from "@/lib/db";
 import { accountingAuditLog } from "@/lib/db/schema.pre-accounting";
@@ -13,6 +14,7 @@ export type InsertAccountingAuditLogInput = {
 };
 
 export async function insertAccountingAuditLog(input: InsertAccountingAuditLogInput): Promise<void> {
+  const metadata = sanitizeAccountingAuditMetadata(input.metadata);
   const db = await getDb();
   await db.insert(accountingAuditLog).values({
     accountingProfileId: input.accountingProfileId ?? null,
@@ -20,6 +22,6 @@ export async function insertAccountingAuditLog(input: InsertAccountingAuditLogIn
     actionType: input.actionType,
     entityType: input.entityType,
     entityId: input.entityId,
-    metadataJson: input.metadata != null ? JSON.stringify(input.metadata) : null,
+    metadataJson: metadata !== null ? JSON.stringify(metadata) : null,
   });
 }
