@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
-import { getAuthedUserId } from "@/lib/api/auth";
+import { getFinancialMemberId } from "@/lib/accounting/private-member-session";
 import { getDb } from "@/lib/db";
 import { accountingProfiles, taxFormCandidates } from "@/lib/db/schema.pre-accounting";
 import { insertAccountingAuditLog } from "@/lib/accounting/pre-accounting/server/audit";
@@ -35,7 +35,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 export async function PATCH(request: NextRequest, ctx: Ctx) {
   try {
-    const userId = await getAuthedUserId();
+    const userId = await getFinancialMemberId();
     if (!userId) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
