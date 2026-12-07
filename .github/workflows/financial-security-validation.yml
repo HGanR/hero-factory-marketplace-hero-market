@@ -1,0 +1,58 @@
+name: Financial security validation
+on:
+  push:
+    branches:
+      - security/financial-production-baseline-20261206
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Financial vault security tests
+        run: node --experimental-strip-types --test tests/security/private-vault-crypto.test.ts
+      - name: Encrypted persistence security tests
+        run: |
+          node --version
+          node --require ./tests/security/register-typescript.cjs --test tests/security/encrypted-persistence.test.ts
+      - name: Binary document security tests
+        run: node --require ./tests/security/register-typescript.cjs --test tests/security/private-document-crypto.test.ts
+      - name: Portable document backup tests
+        run: node --require ./tests/security/register-typescript.cjs --test tests/security/private-document-backup.test.ts
+      - name: Local financial pipeline tests
+        if: ${{ !cancelled() }}
+        run: node --require ./tests/security/register-typescript.cjs --test tests/security/private-financial-pipeline.test.ts
+      - name: Application type check
+        if: ${{ !cancelled() }}
+        run: npx --no-install tsc --noEmit
+      - name: Application build
+        if: ${{ !cancelled() }}
+        run: npm run build
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fa6ad85390d3659c18b1eab5d23d6ab9e37c4514
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Unchanged main baseline type check
+        run: npx --no-install tsc --noEmit
+      - name: Unchanged main baseline build
+        if: ${{ !cancelled() }}
+        run: npm run build
