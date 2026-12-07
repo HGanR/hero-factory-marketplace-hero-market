@@ -56,14 +56,14 @@ export function PrivateTransactionReview({read, signal, owner, documentId, save,
     try{report=reportEntityAccounts([{scope,rows,rejectedCount:rejected.length}],owner,scope.entityId,Number(reportYear)).accounts[0];}catch{}
   }
   const reportPeriods=report?(period==="monthly"?report.monthly.map(p=>({label:"Month "+p.month,...p})):period==="quarterly"?report.quarterly.map(p=>({label:"Quarter "+p.quarter,...p})):[{label:reportYear,...report.annual}]):[];
-  async function download(format: "xlsx"|"pdf"|"csv"|"json"){
+  async function download(format: "xlsx"|"pdf"|"csv"|"json"|"docx"|"zip"){
     if(operation.current||busy||signal.aborted||!scope||!summary?.complete||!summary.included||!reconciliation?.balanced||!report)return;
     if(!window.confirm("Download unencrypted financial information to this device? Only share it with an authorized recipient."))return;
     operation.current=true;setBusy(true);setMessage("");
     try{
       const snapshot={statement:{scope,rows,rejectedCount:rejected.length},openingCents:parseBalance(opening),closingCents:parseBalance(closing),currency};
       const {createCpaDownload}=await import("@/lib/accounting/private-cpa-download");
-      const {blob,filename}=await createCpaDownload(snapshot,owner,Number(reportYear),format,signal);
+      const {blob,filename}=format==="docx"||format==="zip"?await (await import("@/lib/accounting/private-cpa-package")).createCpaPackage(snapshot,owner,Number(reportYear),format,signal):await createCpaDownload(snapshot,owner,Number(reportYear),format,signal);
       signal.throwIfAborted();
       const url=URL.createObjectURL(blob);
       try{
@@ -138,7 +138,7 @@ export function PrivateTransactionReview({read, signal, owner, documentId, save,
       <div className="border rounded p-3 space-y-2">
         <h6 className="font-semibold">CPA and tax preparer downloads</h6>
         <p>Exports include this statement only. Files are unencrypted after download. No IRS submission or external transmission.</p>
-        {(["xlsx","pdf","csv","json"] as const).map(format=><button key={format} type="button" disabled={busy||!report||signal.aborted} onClick={()=>void download(format)} className="border rounded px-3 py-2 mr-2">Download {format.toUpperCase()}</button>)}
+        {(["xlsx","pdf","csv","json","docx","zip"] as const).map(format=><button key={format} type="button" disabled={busy||!report||signal.aborted} onClick={()=>void download(format)} className="border rounded px-3 py-2 mr-2">Download {format.toUpperCase()}</button>)}
       </div>
       {!report?<p>Complete classification and reconciliation before reporting.</p>:<>
         <p>Transactions outside selected year: {report.outsideYear}</p>
