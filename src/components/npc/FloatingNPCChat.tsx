@@ -352,7 +352,7 @@ export function FloatingNPCChat({
 
   // Restore sessionId from sessionStorage when context changes
   useEffect(() => {
-    const stored = loadSessionId(npcId, context);
+    const stored = npcId === "gt-eleanor-voss" ? null : loadSessionId(npcId, context);
     setSessionId(stored);
   }, [npcId, context?.source, context?.trustId]);
 
@@ -595,7 +595,8 @@ export function FloatingNPCChat({
     async (text?: string, opts?: { navIntent?: JarvaNavIntent }) => {
       const messageText = (text || inputValue).trim();
       if (!messageText || chatBusy) return;
-      const userDisplay = displayLabelForLaneMessage(messageText) ?? messageText;
+      const privateEleanor = npcId === "gt-eleanor-voss";
+      const userDisplay = privateEleanor ? "Private intake command" : (displayLabelForLaneMessage(messageText) ?? messageText);
 
       const userMsg: ChatMessage = {
         id: `user-${Date.now()}`,
@@ -611,6 +612,9 @@ export function FloatingNPCChat({
       }
 
       try {
+        if (privateEleanor && !guidedHandler) {
+          throw new Error("Private intake unavailable");
+        }
         if (guidedHandler) {
           const { reply } = await guidedHandler(messageText);
           const npcMsg: ChatMessage = {
@@ -646,11 +650,11 @@ export function FloatingNPCChat({
       } catch (handlerErr) {
         console.error(
           guidedHandler ? "[FloatingNPCChat] guidedHandler failed" : "[FloatingNPCChat] /api/npc/chat failed",
-          handlerErr
+          privateEleanor ? "Private intake failed" : handlerErr
         );
         setWorkflowNavUi(null);
         const devHint =
-          process.env.NODE_ENV === "development" && handlerErr instanceof Error
+          !privateEleanor && process.env.NODE_ENV === "development" && handlerErr instanceof Error
             ? ` (${handlerErr.message.slice(0, 280)})`
             : "";
         const npcMsg: ChatMessage = {
