@@ -20,11 +20,13 @@ export function FinancialReadinessProvider({ children }: { children: React.React
   const queue = useRef<Promise<void>>(Promise.resolve());
   const lastActivity = useRef(Date.now());
   const hydratedState = useRef<FinancialReadinessState | null>(null);
+  const [dirty, setDirty] = useState(false);
   const lock = useCallback(() => {
     attempt.current++;
     session.current?.controller.abort();
     session.current = null;
     hydratedState.current = null;
+    setDirty(false);
     setPassword("");
     setBusy(false);
     setUnlocked(false);
@@ -97,10 +99,12 @@ export function FinancialReadinessProvider({ children }: { children: React.React
     const current = session.current;
     if (!unlocked || !current) return;
     if (hydratedState.current === state) return;
+    setDirty(true);
     const timer = window.setTimeout(() => {
       queue.current = queue.current.then(async () => {
         if (current.controller.signal.aborted) return;
         await writeEncryptedState(current.owner, current.passphrase, state, current.controller.signal);
+        if (session.current === current) hydratedState.current = state;
       }).catch(() => {
         if (session.current === current) {
           setError("Vault save failed. Previously saved records were retained.");
@@ -110,13 +114,19 @@ export function FinancialReadinessProvider({ children }: { children: React.React
     }, 400);
     return () => window.clearTimeout(timer);
   }, [state, unlocked, lock]);
+  useEffect(() => {
+    if (!unlocked || !dirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unlocked, dirty]);
   const dispatch = useCallback((action: FinancialReadinessAction) => {
     if (session.current) baseDispatch(action);
   }, []);
   const value = useMemo(() => ({ state, dispatch }), [state, dispatch]);
   return unlocked ? (
     <FinancialReadinessContext.Provider value={value}>
-      <button type="button" onClick={lock} className="rounded border px-3 py-2">Lock financial vault</button>
+      <button type="button" onClick={() => { if (hydratedState.current === state || window.confirm("Unsaved financial changes may be lost. Lock anyway?")) lock(); }} className="rounded border px-3 py-2">Lock financial vault</button>
       {children}
     </FinancialReadinessContext.Provider>
   ) : (
