@@ -1,6 +1,8 @@
 import { sealDocument, openDocument, type PrivateDocumentEnvelope } from "./private-document-crypto";
 
-type StoredDocument = { owner: string; id: string; envelope: PrivateDocumentEnvelope };
+import { sealFinancialRecord, openFinancialRecord, type VaultEnvelope } from "./private-vault-crypto";
+export type DocumentMetadata = { name: string; mimeType: string };
+type StoredDocument = { owner: string; id: string; envelope: PrivateDocumentEnvelope; metadata?: VaultEnvelope };
 async function verifyOwner(owner: string) {
   const response = await fetch("/api/financial-readiness/vault-session", { credentials: "same-origin", cache: "no-store" });
   if (!response.ok || (await response.json()).owner !== owner) throw new Error("Vault session unavailable");
@@ -24,14 +26,15 @@ async function operation<T>(mode: IDBTransactionMode, run: (store: IDBObjectStor
     });
   } finally { db.close(); }
 }
-export async function savePrivateDocument(owner: string, passphrase: string, bytes: ArrayBuffer, signal: AbortSignal): Promise<string> {
+export async function savePrivateDocument(owner: string, passphrase: string, bytes: ArrayBuffer, signal: AbortSignal, metadata?: DocumentMetadata): Promise<string> {
   signal.throwIfAborted();
   await verifyOwner(owner);
   const id = crypto.randomUUID();
   const envelope = await sealDocument(bytes, passphrase, owner, id);
+  const sealedMetadata = metadata ? await sealFinancialRecord({ name: metadata.name.slice(0, 255), mimeType: metadata.mimeType.slice(0, 128) }, passphrase, owner, "document-metadata:" + id) : undefined;
   await verifyOwner(owner);
   signal.throwIfAborted();
-  await operation("readwrite", store => store.add({ owner, id, envelope } satisfies StoredDocument));
+  await operation("readwrite", store => store.add({ owner, id, envelope, metadata: sealedMetadata } satisfies StoredDocument));
   return id;
 }
 export async function readPrivateDocument(owner: string, id: string, passphrase: string, signal: AbortSignal): Promise<ArrayBuffer> {
@@ -45,4 +48,22 @@ export async function readPrivateDocument(owner: string, id: string, passphrase:
     signal.throwIfAborted();
     return bytes;
   } catch (error) { new Uint8Array(bytes).fill(0); throw error; }
+}
+
+export async function listPrivateDocuments(owner: string, passphrase: string, signal: AbortSignal): Promise<Array<{id: string; metadata: DocumentMetadata | null}>> {
+  signal.throwIfAborted();
+  await verifyOwner(owner);
+  const keys = await operation("readonly", store => store.getAllKeys(IDBKeyRange.bound([owner], [owner, []], false, true)));
+  const result: Array<{id: string; metadata: DocumentMetadata | null}> = [];
+  for (const key of keys) {
+    signal.throwIfAborted();
+    if (!Array.isArray(key) || key[0] !== owner || typeof key[1] !== "string") continue;
+    const record = await operation("readonly", store => store.get(key)) as StoredDocument | undefined;
+    if (!record || record.owner !== owner || record.id !== key[1]) continue;
+    const metadata = record.metadata ? await openFinancialRecord(record.metadata, passphrase, owner, "document-metadata:" + record.id) as DocumentMetadata : null;
+    result.push({ id: record.id, metadata });
+  }
+  await verifyOwner(owner);
+  signal.throwIfAborted();
+  return result;
 }
