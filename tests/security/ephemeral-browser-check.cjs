@@ -38,5 +38,49 @@ function compile(name) {
     assert.deepEqual(requests,[]);
     assert.deepEqual(logs,[]);
     console.log("PASS: isolated Chromium processor canary; no observed network, console or persistent browser storage");
+
+    // Separate context: real IndexedDB and Web Crypto, simulated member-session endpoint.
+    const vaultContext=await browser.newContext({serviceWorkers:"block"});
+    try {
+      let owner="101";
+      await vaultContext.route("**/*",r=>{
+        const url=r.request().url();
+        if(url==="https://vault-test.invalid/") return r.fulfill({contentType:"text/html",body:"<!doctype html><title>Vault isolation</title>"});
+        if(url==="https://vault-test.invalid/api/financial-readiness/vault-session") return r.fulfill({status:owner?200:401,contentType:"application/json",body:JSON.stringify({owner})});
+        return r.abort();
+      });
+      const vault=await vaultContext.newPage();
+      await vault.goto("https://vault-test.invalid/");
+      await vault.evaluate(codes=>{
+        const modules={};
+        for(const [name,code] of codes){
+          const exports={};
+          new Function("exports","require",code)(exports,n=>{if(!(n in modules))throw Error("Unexpected import");return modules[n];});
+          modules[name]=exports;
+        }
+        window.testStore=modules["./private-document-store"];
+      },["private-vault-crypto","private-document-crypto","private-document-store"].map(n=>["./"+n,compile(n)]));
+      const id=await vault.evaluate(async()=>{
+        const s=window.testStore,p="synthetic-passphrase-101",signal=new AbortController().signal;
+        const id=await s.savePrivateDocument("101",p,new TextEncoder().encode("SYNTHETIC_PRIVATE_101").buffer,signal,{name:"synthetic.csv",mimeType:"text/csv"});
+        window.testBackup=await s.exportPrivateDocument("101",id,p,signal);
+        return id;
+      });
+      owner="202";
+      const denied=await vault.evaluate(async id=>{
+        const s=window.testStore,p="synthetic-passphrase-101",signal=new AbortController().signal;
+        const list=await s.listPrivateDocuments("202",p,signal);
+        const attempts=[()=>s.readPrivateDocument("101",id,p,signal),()=>s.readPrivateDocument("202",id,p,signal),()=>s.deletePrivateDocument("101",id,p,signal),()=>s.exportPrivateDocument("101",id,p,signal),()=>s.restorePrivateDocument("202",window.testBackup,p,signal)];
+        return {count:list.length,blocked:await Promise.all(attempts.map(async fn=>{try{await fn();return false;}catch{return true;}}))};
+      },id);
+      assert.equal(denied.count,0);
+      assert.deepEqual(denied.blocked,[true,true,true,true,true]);
+      owner="101";
+      assert.equal(await vault.evaluate(async id=>new TextDecoder().decode(await window.testStore.readPrivateDocument("101",id,"synthetic-passphrase-101",new AbortController().signal)),id),"SYNTHETIC_PRIVATE_101");
+      owner=null;
+      assert.equal(await vault.evaluate(async id=>{try{await window.testStore.readPrivateDocument("101",id,"synthetic-passphrase-101",new AbortController().signal);return false;}catch{return true;}},id),true);
+      console.log("PASS: real browser IndexedDB isolation with simulated member sessions, cross-owner backup rejection and session revocation");
+    } finally {await vaultContext.close();}
+
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
