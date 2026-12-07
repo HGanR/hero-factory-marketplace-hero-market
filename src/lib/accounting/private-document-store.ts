@@ -89,3 +89,36 @@ export async function deletePrivateDocument(owner: string, id: string, passphras
     });
   } finally { db.close(); }
 }
+
+/** Structured-clone backup; caller handles portable file serialization. */
+export async function exportPrivateDocument(owner: string, id: string, passphrase: string, signal: AbortSignal): Promise<StoredDocument> {
+  signal.throwIfAborted();
+  await verifyOwner(owner);
+  const record = await operation("readonly", store => store.get([owner, id])) as StoredDocument | undefined;
+  if (!record || record.owner !== owner || record.id !== id) throw new Error("Document unavailable");
+  await validateBackup(record, owner, passphrase);
+  await verifyOwner(owner);
+  signal.throwIfAborted();
+  return record;
+}
+async function validateBackup(record: StoredDocument, owner: string, passphrase: string) {
+  if (record.owner !== owner || !/^[0-9a-f-]{36}$/i.test(record.id)) throw new Error("Invalid backup identity");
+  const bytes = await openDocument(record.envelope, passphrase, owner, record.id);
+  new Uint8Array(bytes).fill(0);
+  if (record.metadata) {
+    const metadata = await openFinancialRecord(record.metadata, passphrase, owner, "document-metadata:" + record.id) as DocumentMetadata;
+    if (!metadata || typeof metadata.name !== "string" || typeof metadata.mimeType !== "string" ||
+        metadata.name.length > 255 || metadata.mimeType.length > 128) throw new Error("Invalid backup metadata");
+  }
+}
+export async function restorePrivateDocument(owner: string, backup: StoredDocument, passphrase: string, signal: AbortSignal): Promise<string> {
+  signal.throwIfAborted();
+  await verifyOwner(owner);
+  const record = structuredClone(backup);
+  await validateBackup(record, owner, passphrase);
+  await verifyOwner(owner);
+  signal.throwIfAborted();
+  // add, not put: never replace an existing document during recovery.
+  await operation("readwrite", store => store.add(record));
+  return record.id;
+}
