@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import type { ListSortId } from "./listSort";
 import { sortVaultDocuments } from "./listSort";
-import { Building2, Scale, Sparkles, Wrench } from "lucide-react";
+import { Building2, Scale, Sparkles, Wrench, ShieldCheck, Calculator, ClipboardCheck, Files, BarChart3, CalendarDays, ChevronRight } from "lucide-react";
 import { AIAdvisorPanel } from "./AIAdvisorPanel";
 import { HubIntake } from "./HubIntake";
 import { HubSummaryCards } from "./HubSummaryCards";
@@ -81,7 +81,7 @@ export function HubLanding() {
   const trust = useEntityTrustOnboarding({});
 
   return (
-    <div className="max-w-6xl mx-auto px-4 py-10 lg:py-14">
+    <div className="financial-holo-hub max-w-6xl mx-auto px-4 py-8 lg:py-10">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-3 text-sm">
           <Link href="/dashboard" className="text-cyan-300/90 hover:text-cyan-200">
@@ -110,19 +110,39 @@ export function HubLanding() {
         </button>
       </div>
 
-      <header className="mb-8">
+      <header className="holo-surface mb-8 p-6 sm:p-8">
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-cyan-400/90 mb-2">
-          TroothHurtz · Financial Readiness Center
+          TROO TOWN · ELEANOR™
         </p>
         <h1 className="text-3xl sm:text-4xl font-bold text-white tracking-tight">
-          One hub. Three systems. Built to scale with your business.
+          Tax & Financial Services Center
         </h1>
         <p className="mt-4 text-lg text-slate-400 max-w-3xl leading-relaxed">
-          The Financial Readiness Center is separate from AI Revenue OS, Trust Records, and Accounting — but
-          designed to hand off cleanly when you connect revenue, entities, and compliance workflows. Progress,
-          drafts, and generated letters persist in this browser until you reset.
+          Manage accounting, tax preparation, credit readiness and debt resolution from one workspace. Financial readiness records are encrypted in this browser. Accounting modules retain their existing access requirements.
         </p>
       </header>
+
+      <section aria-label="Financial services" className="mb-10 grid gap-6 sm:grid-cols-2">
+        {[
+          {title:"Entity Management",description:"Business and trust profiles",Icon:Building2,href:"/accounting/reporting?tab=entities"},
+          {title:"Private Document Vault",description:"Private imports and encrypted records",Icon:ShieldCheck,href:"/accounting/reporting?tab=documents"},
+          {title:"Accounting & Bookkeeping",description:"Transaction tagging and ledgers",Icon:Calculator,href:"/accounting/reporting?tab=transactions"},
+          {title:"Tax Readiness",description:"Preparation and compliance",Icon:ClipboardCheck,href:"/accounting/reporting?tab=readiness"},
+          {title:"Financial Analytics",description:"Income and expense analysis",Icon:BarChart3,href:"/accounting/reporting?tab=spreadsheet"},
+          {title:"Credit Foundation",description:"Build your credit profile",Icon:Sparkles,href:"/financial-readiness/foundation"},
+          {title:"Credit Optimization",description:"Review credit and track disputes",Icon:Wrench,href:"/financial-readiness/optimization"},
+          {title:"Debt Resolution",description:"Manage debt and matters",Icon:Scale,href:"/financial-readiness/resolution"},
+          {title:"CPA Export Center",description:"Professional reporting packages",Icon:Files,href:"/accounting/reporting?tab=cpa"},
+          {title:"Consultation",description:"Professional appointments",Icon:CalendarDays,href:"/consultations"}
+        ].map(({title,description,Icon,href}) => (
+          <Link key={title} href={href} className="holo-service group relative flex min-h-[154px] flex-col justify-center gap-2 p-6 pr-12 focus-visible:ring-2 focus-visible:ring-cyan-100">
+            <ChevronRight aria-hidden="true" className="absolute right-5 top-1/2 h-5 w-5 text-cyan-200 transition-transform group-hover:translate-x-1"/>
+            <Icon aria-hidden="true" className="h-7 w-7 text-cyan-200"/>
+            <span className="text-lg font-semibold text-white">{title}</span>
+            <span className="text-sm text-slate-300">{description}</span>
+          </Link>
+        ))}
+      </section>
 
       <div className="mb-6">
         <HubUrgencyStrip />
@@ -376,6 +396,28 @@ export function HubLanding() {
 
         <AIAdvisorPanel context={{ module: "hub", stepLabel: "Overview", state }} />
       </div>
+      <style jsx global>{`
+        .financial-holo-hub .holo-service,
+        .financial-holo-hub .holo-surface,
+        .financial-holo-hub :is(section,article,div,a).rounded-2xl.border,
+        .financial-holo-hub :is(section,article,div,a).rounded-xl.border {
+          position: relative;
+          border: 1px solid #54dcf5;
+          border-radius: 18px;
+          background: linear-gradient(135deg,rgba(12,47,70,.96),rgba(7,19,38,.97) 55%,rgba(39,22,65,.96));
+          box-shadow: 0 0 14px #22d3ee44,inset 0 0 20px #38bdf812;
+        }
+        .financial-holo-hub .holo-service::before,
+        .financial-holo-hub .holo-service::after {
+          content: ""; position:absolute; pointer-events:none; width:38%; height:24px;
+          border-color:#b5f8ff; border-style:solid; filter:drop-shadow(0 0 5px #22d3ee);
+        }
+        .financial-holo-hub .holo-service::before { top:0; left:0; border-width:3px 0 0 3px; border-top-left-radius:18px; }
+        .financial-holo-hub .holo-service::after { bottom:0; right:0; border-width:0 3px 3px 0; border-bottom-right-radius:18px; border-color:#e4b4ff; }
+        .financial-holo-hub .holo-service { transition:box-shadow .2s,border-color .2s; }
+        .financial-holo-hub .holo-service:hover,.financial-holo-hub .holo-service:focus-visible { border-color:#e0faff; box-shadow:0 0 24px #22d3ee88,0 0 36px #a855f744,inset 0 0 24px #22d3ee22; }
+        .financial-holo-hub .text-slate-500 { color:#a9bdd1; }
+      `}</style>
     </div>
   );
 }

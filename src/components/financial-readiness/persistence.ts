@@ -2,64 +2,22 @@
  * Browser persistence for Financial Readiness — no extra dependencies.
  */
 
-import { migrateV2ToV3, migrateVaultDocumentFromLegacy } from "./migrateState";
-import { FR_PERSIST_VERSION, initialFinancialReadinessState, type FinancialReadinessState } from "./state";
+import { migrateVaultDocumentFromLegacy } from "./migrateState";
+import { initialFinancialReadinessState, type FinancialReadinessState } from "./state";
 
-const STORAGE_KEY_V3 = "hf_financial_readiness_v3";
-const STORAGE_KEY_V2 = "hf_financial_readiness_v2";
 
+// Fail closed until authenticated encrypted persistence is integrated.
+// Legacy records are not read, migrated or silently deleted.
 export function loadFinancialReadinessState(): FinancialReadinessState | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const v3 = window.localStorage.getItem(STORAGE_KEY_V3);
-    if (v3) {
-      const parsed = JSON.parse(v3) as unknown;
-      if (!parsed || typeof parsed !== "object") return null;
-      return mergeWithDefaults(parsed as Partial<FinancialReadinessState>);
-    }
-    const v2 = window.localStorage.getItem(STORAGE_KEY_V2);
-    if (v2) {
-      const parsed = JSON.parse(v2) as unknown;
-      if (!parsed || typeof parsed !== "object") return null;
-      const migrated = mergeWithDefaults(migrateV2ToV3(parsed as Partial<FinancialReadinessState>));
-      try {
-        window.localStorage.setItem(STORAGE_KEY_V3, JSON.stringify(migrated));
-      } catch {
-        /* ignore */
-      }
-      return migrated;
-    }
-    return null;
-  } catch {
-    return null;
-  }
+  return null;
 }
 
-export function saveFinancialReadinessState(state: FinancialReadinessState): void {
-  if (typeof window === "undefined") return;
-  try {
-    const payload: FinancialReadinessState = {
-      ...state,
-      meta: {
-        ...state.meta,
-        version: FR_PERSIST_VERSION,
-        updatedAt: new Date().toISOString(),
-      },
-    };
-    window.localStorage.setItem(STORAGE_KEY_V3, JSON.stringify(payload));
-  } catch {
-    /* quota / private mode */
-  }
+export function saveFinancialReadinessState(_state: FinancialReadinessState): void {
+  // Session-only beta mode; never write financial records in plaintext.
 }
 
 export function clearFinancialReadinessStorage(): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.removeItem(STORAGE_KEY_V3);
-    window.localStorage.removeItem(STORAGE_KEY_V2);
-  } catch {
-    /* ignore */
-  }
+  // Do not delete legacy records without explicit migration or deletion consent.
 }
 
 /** Merge persisted partial state with defaults so new fields hydrate safely. */
