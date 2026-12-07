@@ -9,7 +9,7 @@ import { useAccount, useReadContract, useChainId } from "wagmi";
 
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { PrivateDocumentVault } from "@/components/accounting/PrivateDocumentVault";
+import { FinancialPrivacyModes } from "@/components/accounting/FinancialPrivacyModes";
 import TransactionTaggingPanel from "@/components/reporting/TransactionTaggingPanel";
 import BusinessSpreadsheetPanel from "@/components/reporting/BusinessSpreadsheetPanel";
 import BankerSummaryPanel from "@/components/reporting/BankerSummaryPanel";
@@ -404,9 +404,9 @@ function AccountingReportingContent() {
             <div className="space-y-4">
               <div className="studio-tile p-4">
                 <h2 className="text-lg font-semibold">Private documents and CPA preparation</h2>
-                <p className="text-sm text-slate-300">Store encrypted documents on this browser. Open a CSV statement for local transaction review, reconciliation and CPA downloads. Other reporting tabs are separate workflows and do not automatically receive vault records.</p>
+                <p className="text-sm text-slate-300">Choose temporary CSV processing or explicitly select encrypted vault storage for transaction review, reconciliation and CPA downloads. Other reporting tabs are separate workflows.</p>
               </div>
-              <PrivateDocumentVault />
+              <FinancialPrivacyModes />
             </div>
           </TabsContent>
           <TabsContent value="transactions" className="studio-tile p-4">
