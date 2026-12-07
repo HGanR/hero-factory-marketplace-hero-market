@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import type { ListSortId } from "./listSort";
 import { sortVaultDocuments } from "./listSort";
-import { Building2, Scale, Sparkles, Wrench } from "lucide-react";
+import { Building2, Scale, Sparkles, Wrench, ShieldCheck, Calculator, ClipboardCheck, Files, BarChart3, CalendarDays } from "lucide-react";
 import { AIAdvisorPanel } from "./AIAdvisorPanel";
 import { HubIntake } from "./HubIntake";
 import { HubSummaryCards } from "./HubSummaryCards";
@@ -112,17 +112,36 @@ export function HubLanding() {
 
       <header className="mb-8">
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-cyan-400/90 mb-2">
-          TroothHurtz · Financial Readiness Center
+          TROO TOWN · ELEANOR™
         </p>
         <h1 className="text-3xl sm:text-4xl font-bold text-white tracking-tight">
-          One hub. Three systems. Built to scale with your business.
+          Tax & Financial Services Center
         </h1>
         <p className="mt-4 text-lg text-slate-400 max-w-3xl leading-relaxed">
-          The Financial Readiness Center is separate from AI Revenue OS, Trust Records, and Accounting — but
-          designed to hand off cleanly when you connect revenue, entities, and compliance workflows. Progress,
-          drafts, and generated letters persist in this browser until you reset.
+          Manage accounting, tax preparation, credit readiness and debt resolution from one workspace. Financial readiness records are encrypted in this browser. Accounting modules retain their existing access requirements.
         </p>
       </header>
+
+      <section aria-label="Financial services" className="mb-10 grid gap-4 sm:grid-cols-2">
+        {[
+          {title:"Entity Management",description:"Business and trust profiles",Icon:Building2,href:"/accounting/reporting?tab=entities"},
+          {title:"Private Document Vault",description:"Private imports and encrypted records",Icon:ShieldCheck,href:"/accounting/reporting?tab=documents"},
+          {title:"Accounting & Bookkeeping",description:"Transaction tagging and ledgers",Icon:Calculator,href:"/accounting/reporting?tab=transactions"},
+          {title:"Tax Readiness",description:"Preparation and compliance",Icon:ClipboardCheck,href:"/accounting/reporting?tab=readiness"},
+          {title:"Financial Analytics",description:"Income and expense analysis",Icon:BarChart3,href:"/accounting/reporting?tab=spreadsheet"},
+          {title:"Credit Foundation",description:"Build your credit profile",Icon:Sparkles,href:"/financial-readiness/foundation"},
+          {title:"Credit Optimization",description:"Review credit and track disputes",Icon:Wrench,href:"/financial-readiness/optimization"},
+          {title:"Debt Resolution",description:"Manage debt and matters",Icon:Scale,href:"/financial-readiness/resolution"},
+          {title:"CPA Export Center",description:"Professional reporting packages",Icon:Files,href:"/accounting/reporting?tab=cpa"},
+          {title:"Consultation",description:"Professional appointments",Icon:CalendarDays,href:"/consultations"}
+        ].map(({title,description,Icon,href}) => (
+          <Link key={title} href={href} className="group relative flex min-h-[132px] flex-col justify-center gap-2 rounded-2xl border border-cyan-400/80 bg-gradient-to-br from-[#102d45] via-[#0b192e] to-[#201936] p-5 shadow-[0_0_12px_#22d3ee33,inset_0_0_18px_#22d3ee11] transition hover:border-cyan-100 hover:shadow-[0_0_22px_#22d3ee77] focus-visible:ring-2 focus-visible:ring-cyan-100">
+            <Icon aria-hidden="true" className="h-7 w-7 text-cyan-200"/>
+            <span className="text-lg font-semibold text-white">{title}</span>
+            <span className="text-sm text-slate-300">{description}</span>
+          </Link>
+        ))}
+      </section>
 
       <div className="mb-6">
         <HubUrgencyStrip />
