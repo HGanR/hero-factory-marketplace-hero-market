@@ -398,7 +398,7 @@ function AccountingReportingContent() {
             {id:"entities",title:"Entity Management",description:"Entity registry integration is pending. Existing accounting entity tools remain available.",action:"Open accounting workspace",go:()=>router.push("/accounting")},
             {id:"readiness",title:"Tax Readiness",description:"Not assessed. Readiness requires verified entity information and reviewed financial records.",action:"Open private vault",go:()=>setStudioTab("documents")},
             {id:"cpa",title:"CPA Export Center",description:"Open a CSV statement in the private vault, complete transaction review and reconcile balances to access CPA downloads.",action:"Open private vault",go:()=>setStudioTab("documents")},
-            {id:"consultation",title:"Consultation",description:"Connection to the existing consultation calendar is pending. No appointments are created here.",action:"Return to studio",go:()=>setStudioTab("overview")}
+            {id:"consultation",title:"Consultation",description:"Choose a specialist and request a date and time through the existing consultation system. Do not include confidential financial records or tax identifiers in booking notes. Vault documents are not attached.",action:"Open consultation scheduling",go:()=>router.push("/consultations")}
           ].map(item=><TabsContent key={item.id} value={item.id} className="studio-tile p-6 space-y-4"><h2 className="text-xl font-semibold">{item.title}</h2><p>{item.description}</p><Button onClick={item.go}>{item.action}</Button></TabsContent>)}
           <TabsContent value="documents">
             <div className="space-y-4">
