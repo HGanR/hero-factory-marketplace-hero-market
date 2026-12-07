@@ -79,7 +79,7 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
 
     return NextResponse.json({ ok: true, quarterlyWorkflow: row[0] ?? null });
   } catch (e) {
-    console.error("[quarter PATCH]", e);
+    console.error("[quarter PATCH] failed");
     return NextResponse.json({ error: "Update failed" }, { status: 500 });
   }
 }
