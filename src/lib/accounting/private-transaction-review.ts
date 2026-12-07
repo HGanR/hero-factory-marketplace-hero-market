@@ -29,3 +29,33 @@ export function summarizeReviewedTransactions(rows: ReviewedTransaction[]) {
   }
   return {totals,pending,excluded,included,complete:pending===0};
 }
+
+/** Calendar periods only; fiscal-year reporting requires separate configuration. */
+export function summarizeCalendarPeriods(rows: ReviewedTransaction[], year: number) {
+  if (!Number.isInteger(year) || year < 1900 || year > 9999) throw new Error("Invalid reporting year");
+  const selected = rows.filter(r => r.date.slice(0,4) === String(year));
+  const months = Array.from({length:12},(_,i)=>selected.filter(r=>Number(r.date.slice(5,7))===i+1));
+  return {
+    year,
+    annual: summarizeReviewedTransactions(selected),
+    monthly: months.map((r,i)=>({month:i+1,...summarizeReviewedTransactions(r)})),
+    quarterly: Array.from({length:4},(_,i)=>({quarter:i+1,...summarizeReviewedTransactions(months.slice(i*3,i*3+3).flat())})),
+    outsideYear: rows.length-selected.length
+  };
+}
+/** Reconcile a single account statement, not a combined multi-account ledger. */
+export function reconcileStatement(rows: ReviewedTransaction[], openingCents: number, closingCents: number, rejectedCount: number) {
+  if (![openingCents,closingCents,rejectedCount].every(Number.isSafeInteger) || rejectedCount<0) throw new Error("Invalid reconciliation inputs");
+  let movement=0, unresolved=0;
+  for (const row of rows) {
+    if(row.possibleDuplicate && row.duplicateDisposition==="exclude") continue;
+    if(row.possibleDuplicate && row.duplicateDisposition!=="include") {unresolved++;continue;}
+    if(!Number.isSafeInteger(row.cents)) throw new Error("Invalid amount");
+    movement+=row.cents;
+    if(!Number.isSafeInteger(movement)) throw new Error("Unsafe total");
+  }
+  const expectedClosingCents=openingCents+movement;
+  const differenceCents=closingCents-expectedClosingCents;
+  if(!Number.isSafeInteger(expectedClosingCents)||!Number.isSafeInteger(differenceCents)) throw new Error("Unsafe balance");
+  return {movementCents:movement,expectedClosingCents,differenceCents,unresolved,rejectedCount,balanced:differenceCents===0 && unresolved===0 && rejectedCount===0};
+}
