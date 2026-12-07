@@ -56,6 +56,24 @@ export function PrivateTransactionReview({read, signal, owner, documentId, save,
     try{report=reportEntityAccounts([{scope,rows,rejectedCount:rejected.length}],owner,scope.entityId,Number(reportYear)).accounts[0];}catch{}
   }
   const reportPeriods=report?(period==="monthly"?report.monthly.map(p=>({label:"Month "+p.month,...p})):period==="quarterly"?report.quarterly.map(p=>({label:"Quarter "+p.quarter,...p})):[{label:reportYear,...report.annual}]):[];
+  async function download(format: "xlsx"|"pdf"|"csv"|"json"){
+    if(operation.current||busy||signal.aborted||!scope||!summary?.complete||!summary.included||!reconciliation?.balanced||!report)return;
+    if(!window.confirm("Download unencrypted financial information to this device? Only share it with an authorized recipient."))return;
+    operation.current=true;setBusy(true);setMessage("");
+    try{
+      const snapshot={statement:{scope,rows,rejectedCount:rejected.length},openingCents:parseBalance(opening),closingCents:parseBalance(closing),currency};
+      const {createCpaDownload}=await import("@/lib/accounting/private-cpa-download");
+      const {blob,filename}=await createCpaDownload(snapshot,owner,Number(reportYear),format,signal);
+      signal.throwIfAborted();
+      const url=URL.createObjectURL(blob);
+      try{
+        const link=document.createElement("a");link.href=url;link.download=filename;
+        document.body.appendChild(link);try{link.click();}finally{link.remove();}
+      }finally{setTimeout(()=>URL.revokeObjectURL(url),30000);}
+      setMessage("Download requested. Check your browser downloads.");
+    }catch{if(!signal.aborted)setMessage("Unable to generate financial export.");}
+    finally{operation.current=false;if(!signal.aborted)setBusy(false);}
+  }
   async function persist(){
     if(operation.current||busy||signal.aborted||!scope||!summary?.complete||!reconciliation?.balanced||!summary.included||!["USD","EUR","GBP","CAD","AUD"].includes(currency))return;
     operation.current=true;setBusy(true);setMessage("");
@@ -115,8 +133,13 @@ export function PrivateTransactionReview({read, signal, owner, documentId, save,
     <section className="border rounded-lg p-3 space-y-2">
       <h5 className="font-semibold">Statement financial reports</h5>
       <p>Single reviewed statement only. Calendar periods, {currency}. Cash movements by approved classification; not a profit and loss statement or tax return. No aggregation across saved snapshots.</p>
-      <label>Calendar year <input inputMode="numeric" maxLength={4} value={reportYear} onChange={e=>setReportYear(e.target.value)}/></label>
+      <label>Calendar year <input inputMode="numeric" maxLength={4} disabled={busy} value={reportYear} onChange={e=>setReportYear(e.target.value)}/></label>
       <label>Period <select value={period} onChange={e=>setPeriod(e.target.value)}><option value="annual">Annual</option><option value="quarterly">Quarterly</option><option value="monthly">Monthly</option></select></label>
+      <div className="border rounded p-3 space-y-2">
+        <h6 className="font-semibold">CPA and tax preparer downloads</h6>
+        <p>Exports include this statement only. Files are unencrypted after download. No IRS submission or external transmission.</p>
+        {(["xlsx","pdf","csv","json"] as const).map(format=><button key={format} type="button" disabled={busy||!report||signal.aborted} onClick={()=>void download(format)} className="border rounded px-3 py-2 mr-2">Download {format.toUpperCase()}</button>)}
+      </div>
       {!report?<p>Complete classification and reconciliation before reporting.</p>:<>
         <p>Transactions outside selected year: {report.outsideYear}</p>
         {reportPeriods.map(p=><details key={p.label} open={period==="annual"}><summary>{p.label} — {p.included} included transactions</summary>
