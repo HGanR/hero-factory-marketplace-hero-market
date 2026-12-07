@@ -71,12 +71,18 @@ export function FinancialReadinessProvider({ children }: { children: React.React
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ identifier: identifier.trim(), password: loginPassword }),
       });
-      if (!response.ok) throw new Error("Sign-in failed");
-      await verifiedVaultOwner();
+      if (!response.ok) {
+        setError(response.status === 401 || response.status === 404 ? "Member login rejected (check your member credentials)." : response.status === 403 ? "Member account access is not authorized." : response.status >= 500 ? "Member login service unavailable (server error)." : "Member login request failed (HTTP " + response.status + ").");
+        return;
+      }
+      try { await verifiedVaultOwner(); } catch {
+        setError("Login returned success, but the private vault could not verify the member session. Contact support; do not change your password.");
+        return;
+      }
       setIdentifier("");
       setRetry(n => n + 1);
     } catch {
-      setError("Unable to establish a member session. Check your member credentials or contact support if the problem persists.");
+      setError("Unable to reach the member login service. Retry the connection.");
     } finally {
       setLoginPassword("");
       setLoginBusy(false);
