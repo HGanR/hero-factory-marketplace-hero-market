@@ -23,6 +23,15 @@ test("encrypted persistence isolates owners and rejects cancelled writes", async
     assert.equal([...records.values()][0].includes("private test record"), false);
     assert.deepEqual(await readEncryptedState("101", passphrase), state);
     await assert.rejects(readEncryptedState("101", "wrong-passphrase-test"));
+    const saved = [...records.values()][0];
+    let checks = 0;
+    globalThis.fetch = async () => {
+      if (++checks === 2) records.set([...records.keys()][0], saved + " ");
+      return new Response(JSON.stringify({ owner }), { status: 200 });
+    };
+    await assert.rejects(writeEncryptedState("101", passphrase, state, controller.signal), /record changed/);
+    assert.equal([...records.values()][0], saved + " ");
+    globalThis.fetch = async () => new Response(JSON.stringify({ owner }), { status: authorized ? 200 : 401 });
     owner = "202";
     await assert.rejects(readEncryptedState("101", passphrase));
     assert.equal(await readEncryptedState("202", passphrase), null);
