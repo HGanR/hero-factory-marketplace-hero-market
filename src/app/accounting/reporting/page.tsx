@@ -101,7 +101,11 @@ function AccountingReportingContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const tabFromUrl = searchParams?.get("tab");
-  const [studioTab, setStudioTab] = useState(tabFromUrl === "banker" ? "banker" : "overview");
+  const allowedTabs = ["overview", "documents", "transactions", "spreadsheet", "banker", "entities", "readiness", "cpa", "consultation"];
+  const [studioTab, setStudioTab] = useState(tabFromUrl && allowedTabs.includes(tabFromUrl) ? tabFromUrl : "overview");
+  useEffect(() => {
+    if (tabFromUrl && allowedTabs.includes(tabFromUrl)) setStudioTab(tabFromUrl);
+  }, [tabFromUrl]);
   const { address, isConnected } = useAccount();
   const chainId = useChainId();
   const [isTokenHolder, setIsTokenHolder] = useState(false);
@@ -355,6 +359,9 @@ function AccountingReportingContent() {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <Button variant="secondary" onClick={() => router.push("/financial-readiness")}>
+              Financial Services Center
+            </Button>
             <Button variant="secondary" onClick={() => router.push("/dashboard")}>
               Home
             </Button>
