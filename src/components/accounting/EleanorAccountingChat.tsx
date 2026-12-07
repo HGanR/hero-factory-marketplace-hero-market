@@ -26,7 +26,20 @@ export function EleanorAccountingChat() {
   const serverWorkspace = ctx?.serverWorkspace ?? null;
 
   const guidedHandler = useCallback(
-    (message: string) => handleEleanorAccountingMessage(message, { serverWorkspace }),
+    async (message: string) => {
+      // Guided intake accepts commands, not financial records. Fail closed on
+      // unrecognized free text; this is not a general-purpose PII detector.
+      const command = message.trim().replace(/\s+/g, " ");
+      const allowed = /^(?:(?:set entity to )?(?:individual|sole proprietor|single member llc|partnership|s-corp|c-corp|trust|estate|nonprofit)|(?:tax year )?20\d{2}|cash(?: basis)?|accrual(?: basis)?|unknown|help|missing documents|quarterly(?: q[1-4])?|handoff summary|probable forms|what next|ledger review|(?:yes|no) (?:employees|contractors|payroll service|loans|mileage|home office|inventory|bank accounts|credit cards|payment processors))\??$/i;
+      if (command.length > 80 || !allowed.test(command)) {
+        return { reply: "For privacy, use short intake commands only. Do not enter names, account numbers, routing numbers, tax IDs or statement contents. Try: Missing documents, What next, or Tax year 2026." };
+      }
+      try {
+        return await handleEleanorAccountingMessage(command, { serverWorkspace });
+      } catch {
+        return { reply: "Unable to complete this intake command. Please try again." };
+      }
+    },
     [serverWorkspace]
   );
 
@@ -44,7 +57,7 @@ export function EleanorAccountingChat() {
       bubbleAriaLabel="Open Eleanor — pre-accounting assistant for tax preparer handoff"
       avatarSrc="/npc/eleanor-avatar.png"
       avatarAlt="Eleanor — pre-accounting intake"
-      inputPlaceholder="Describe your entity, year, documents, or ask for checklists…"
+      inputPlaceholder="Use short intake commands; never enter financial identifiers"
       initialGreeting={INITIAL_GREETING}
       guidedHandler={guidedHandler}
       postGreetingBuilder={postGreetingBuilder}
