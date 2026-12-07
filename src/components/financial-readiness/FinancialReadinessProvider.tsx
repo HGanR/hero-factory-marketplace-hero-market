@@ -18,6 +18,9 @@ export function FinancialReadinessProvider({ children }: { children: React.React
   const [confirmation, setConfirmation] = useState("");
   const [mode, setMode] = useState<"checking" | "create" | "unlock" | "unavailable">("checking");
   const [retry, setRetry] = useState(0);
+  const [identifier, setIdentifier] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [loginBusy, setLoginBusy] = useState(false);
   const expectedOwner = useRef<string | null>(null);
   const initialization = useRef<AbortController | null>(null);
   const session = useRef<{ owner: string; passphrase: string; controller: AbortController } | null>(null);
@@ -58,8 +61,30 @@ export function FinancialReadinessProvider({ children }: { children: React.React
     })().catch(() => { if (active) setMode("unavailable"); });
     return () => { active = false; initialization.current?.abort(); };
   }, [unlocked, retry]);
+  async function signIn() {
+    if (loginBusy || !identifier.trim() || !loginPassword) return;
+    setLoginBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/marketplace/login", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ identifier: identifier.trim(), password: loginPassword }),
+      });
+      if (!response.ok) throw new Error("Sign-in failed");
+      await verifiedVaultOwner();
+      setIdentifier("");
+      setRetry(n => n + 1);
+    } catch {
+      setError("Unable to establish a member session. Check your member credentials or contact support if the problem persists.");
+    } finally {
+      setLoginPassword("");
+      setLoginBusy(false);
+    }
+  }
   async function unlock(event: React.FormEvent) {
     event.preventDefault();
+    if (mode === "unavailable") { await signIn(); return; }
     if (busy || password.length < 12 || (mode !== "create" && mode !== "unlock")) return;
     if (mode === "create" && password !== confirmation) { setError("Passphrases must match."); return; }
     const creating = mode === "create";
@@ -172,13 +197,13 @@ export function FinancialReadinessProvider({ children }: { children: React.React
         </div>
         <h2 className="mb-3 text-center text-2xl font-semibold tracking-tight sm:text-3xl">Private Financial Vault</h2>
         <p className="mb-5 text-sm leading-relaxed text-slate-100 sm:text-base">{mode === "create" ? "Create a unique vault passphrase of at least 12 characters and confirm it below." : mode === "unlock" ? "Enter your existing vault passphrase (at least 12 characters)." : mode === "checking" ? "Checking your vault and website session…" : "Unable to verify your website login or local vault storage. Sign in to the website and retry."} Records are encrypted in this browser. Keep your passphrase safe; it cannot be recovered here.</p>
-        <label className="relative block text-sm font-medium">Vault passphrase
+        {mode === "unavailable" ? <div className="relative space-y-3"><label className="block text-sm">Member email or username<input autoComplete="username" value={identifier} onChange={e => setIdentifier(e.target.value)} disabled={loginBusy} className="mt-1 block w-full rounded-xl border border-cyan-200 bg-[#06132c]/90 px-4 py-3 text-white" /></label><label className="block text-sm">Website password<input type="password" autoComplete="current-password" value={loginPassword} onChange={e => setLoginPassword(e.target.value)} disabled={loginBusy} className="mt-1 block w-full rounded-xl border border-cyan-200 bg-[#06132c]/90 px-4 py-3 text-white" /></label><button type="submit" disabled={loginBusy || !identifier.trim() || !loginPassword} className="w-full rounded-xl border border-cyan-200 bg-[#164e83] px-4 py-3 font-semibold disabled:opacity-50">{loginBusy ? "Signing in…" : "Sign in to website"}</button></div> : mode !== "checking" && <label className="relative block text-sm font-medium">Vault passphrase
           <input type="password" autoComplete={mode === "create" ? "new-password" : "current-password"} disabled={busy || mode === "checking" || mode === "unavailable"} value={password} onChange={e => setPassword(e.target.value)} minLength={12} required className="mt-2 block w-full rounded-2xl border border-cyan-200/90 bg-[#06132c]/90 px-4 py-3 text-white shadow-[inset_0_0_12px_#0891b255,0_0_8px_#22d3ee66] outline-none focus:ring-2 focus:ring-cyan-200" />
-        </label>
+        </label>}
         {mode === "create" && <label className="relative mt-4 block text-sm font-medium">Confirm vault passphrase<input type="password" autoComplete="new-password" required minLength={12} value={confirmation} onChange={e => setConfirmation(e.target.value)} disabled={busy} className="mt-2 block w-full rounded-2xl border border-cyan-200/90 bg-[#06132c]/90 px-4 py-3 text-white outline-none focus:ring-2 focus:ring-cyan-200" /></label>}
         {mode === "unavailable" && <button type="button" onClick={() => setRetry(n => n + 1)} className="mt-4 underline">Retry session check</button>}
         {error && <p role="alert" className="mt-3 text-sm text-rose-200">{error}</p>}
-        <button type="submit" disabled={busy || password.length < 12 || (mode !== "create" && mode !== "unlock") || (mode === "create" && password !== confirmation)} className="relative mx-auto mt-6 flex min-w-[250px] items-center justify-center gap-2 rounded-[22px] border-2 border-cyan-100 bg-gradient-to-b from-[#164e83] to-[#082447] px-6 py-3 font-semibold shadow-[0_0_5px_#fff,0_0_18px_#22d3ee,inset_0_0_16px_#38bdf899] transition hover:brightness-125 focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-70"><svg aria-hidden="true" width="20" height="24" viewBox="0 0 20 24" fill="none"><rect x="2" y="10" width="16" height="12" rx="3" fill="#a5f3fc"/><path d="M5 10V6a5 5 0 0 1 10 0v4" stroke="#a5f3fc" strokeWidth="2"/><path d="M10 14v4" stroke="#082447" strokeWidth="2"/></svg>{busy ? "Please wait…" : mode === "create" ? "Create Vault" : "Unlock Vault"}</button>
+        {(mode === "create" || mode === "unlock") && <button type="submit" disabled={busy || password.length < 12 || (mode !== "create" && mode !== "unlock") || (mode === "create" && password !== confirmation)} className="relative mx-auto mt-6 flex min-w-[250px] items-center justify-center gap-2 rounded-[22px] border-2 border-cyan-100 bg-gradient-to-b from-[#164e83] to-[#082447] px-6 py-3 font-semibold shadow-[0_0_5px_#fff,0_0_18px_#22d3ee,inset_0_0_16px_#38bdf899] transition hover:brightness-125 focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-70"><svg aria-hidden="true" width="20" height="24" viewBox="0 0 20 24" fill="none"><rect x="2" y="10" width="16" height="12" rx="3" fill="#a5f3fc"/><path d="M5 10V6a5 5 0 0 1 10 0v4" stroke="#a5f3fc" strokeWidth="2"/><path d="M10 14v4" stroke="#082447" strokeWidth="2"/></svg>{busy ? "Please wait…" : mode === "create" ? "Create Vault" : "Unlock Vault"}</button>}
       </form>
     </div>
   );
