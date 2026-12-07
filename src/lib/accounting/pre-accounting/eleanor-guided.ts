@@ -1,11 +1,7 @@
 import type { EleanorAccountingStage, FilerEntityType, PreAccountingProfile } from "./types";
 import type { PreAccountingWorkspaceResponse } from "./api-client";
 import {
-  loadEleanorAccountingSession,
-  loadPreAccountingProfile,
-  readTransactionSnapshotFromLocalStorage,
-  saveEleanorAccountingSession,
-  savePreAccountingProfile,
+  defaultPreAccountingProfile,
 } from "./profile-storage";
 import { buildMissingDocumentsList } from "./compute-readiness";
 import { computeTaxFormCandidates } from "./tax-form-candidates";
@@ -253,15 +249,15 @@ function parseYesNo(text: string): boolean | null {
 }
 
 export function buildEleanorAccountingPostGreeting(ctx?: EleanorServerContext | null): string | undefined {
-  const profile = loadPreAccountingProfile();
-  const snap = readTransactionSnapshotFromLocalStorage();
+  const profile = defaultPreAccountingProfile();
+  const snap = { incomeCount: 0, expenseCount: 0, uncategorizedCount: 0, totalTransactions: 0 };
   const missingLocal = buildMissingDocumentsList(profile);
   const missingServer = serverMissingDocLines(ctx);
   const missing = missingServer.length ? missingServer : missingLocal;
   const rs = parseReadinessRow(ctx?.serverWorkspace?.readinessSnapshot ?? null);
   const lines: string[] = [
     `**Context:** Tax year **${profile.taxYear}**, entity profile **${profile.filerEntityType.replace(/_/g, " ")}**.`,
-    `**Ledger snapshot (local):** ${snap.totalTransactions} transactions (${snap.uncategorizedCount} may need categorization).`,
+    `**Ledger snapshot:** Private chat does not read legacy browser records.`,
   ];
   if (rs?.bookkeepingScore != null && rs?.handoffPercent != null) {
     lines.push(
@@ -293,9 +289,9 @@ export async function handleEleanorAccountingMessage(
   message: string,
   ctx?: EleanorServerContext | null
 ): Promise<{ reply: string }> {
-  const profile = loadPreAccountingProfile();
-  const session = loadEleanorAccountingSession();
-  const snap = readTransactionSnapshotFromLocalStorage();
+  const profile = defaultPreAccountingProfile();
+  const session = { stage: "identify_filer" as const };
+  const snap = { incomeCount: 0, expenseCount: 0, uncategorizedCount: 0, totalTransactions: 0 };
   const lower = message.toLowerCase().trim();
 
   if (/\bnext step|what next|best action|recommended|priority\b/.test(lower)) {
@@ -355,7 +351,6 @@ export async function handleEleanorAccountingMessage(
   }
 
   if (/\bhandoff|export|packet|summary for preparer\b/.test(lower)) {
-    saveEleanorAccountingSession({ stage: "packet_handoff", lastReplyAt: new Date().toISOString() });
     const missingLocal = buildMissingDocumentsList(profile);
     const missingSrv = serverMissingDocLines(ctx);
     const docGaps = serverDocumentGaps(ctx);
@@ -368,7 +363,7 @@ export async function handleEleanorAccountingMessage(
         "**Professional handoff — draft checklist (not a completed return package)**",
         "",
         `• Filer / entity: **${profile.filerEntityType.replace(/_/g, " ")}** · Year **${profile.taxYear}** · Basis: **${profile.accountingBasis}**`,
-        `• Transactions in workspace: **${snap.totalTransactions}** · Items to review: **${snap.uncategorizedCount}**`,
+        "• Ledger totals are unavailable in private chat; review the authenticated workspace.",
         srvForms.count > 0
           ? `• **Server-stored** probable forms: **${srvForms.count}** — top items:\n${formatList(srvForms.lines)}`
           : `• Probable forms (local heuristic): **${forms.length}** — see **Potential IRS Forms**`,
@@ -405,7 +400,6 @@ export async function handleEleanorAccountingMessage(
   }
 
   if (/\bquarter|q1|q2|q3|q4|estimated\b/.test(lower)) {
-    saveEleanorAccountingSession({ stage: "request_records", lastReplyAt: new Date().toISOString() });
     const qgaps = serverQuarterGaps(ctx);
     return {
       reply: [
@@ -424,12 +418,9 @@ export async function handleEleanorAccountingMessage(
 
   const entity = parseEntityType(message);
   if (entity) {
-    const next = { ...profile, filerEntityType: entity };
-    savePreAccountingProfile(next);
-    saveEleanorAccountingSession({ stage: nextStage(session.stage), lastReplyAt: new Date().toISOString() });
     return {
       reply: [
-        `I’ve set your **entity / filer type** toward **${entity.replace(/_/g, " ")}**. A tax preparer will **confirm** classification and forms.`,
+        `Your requested **entity / filer type** is **${entity.replace(/_/g, " ")}**. A tax preparer will **confirm** classification and forms.`,
         "",
         "If this is correct, tell me your **tax year** (e.g. “2025”) and whether books are **cash** or **accrual**.",
         "",
@@ -440,11 +431,9 @@ export async function handleEleanorAccountingMessage(
 
   const year = parseYear(message);
   if (year) {
-    savePreAccountingProfile({ ...profile, taxYear: year });
-    saveEleanorAccountingSession({ stage: nextStage(session.stage), lastReplyAt: new Date().toISOString() });
     return {
       reply: [
-        `Tax year noted as **${year}**. **You may need** prior-year returns and quarterly statements for comparison — upload what you have.`,
+        `Requested tax year: **${year}**. **You may need** prior-year returns and quarterly statements for comparison — upload what you have.`,
         "",
         "Next: say **cash** or **accrual** (or “unknown”) for bookkeeping basis.",
         "",
@@ -460,11 +449,9 @@ export async function handleEleanorAccountingMessage(
         : /^accrual$|accrual basis/.test(lower.trim()) || lower.includes("accrual")
           ? "accrual"
           : "unknown";
-    savePreAccountingProfile({ ...profile, accountingBasis: basis });
-    saveEleanorAccountingSession({ stage: "business_facts", lastReplyAt: new Date().toISOString() });
     return {
       reply: [
-        `Bookkeeping basis recorded as **${basis}**. **Your preparer** will confirm whether books match return presentation.`,
+        `Requested bookkeeping basis: **${basis}**. **Your preparer** will confirm whether books match return presentation.`,
         "",
         "Quick facts — reply **yes/no** to each: **employees?** **contractors?** **payroll service?** **loans?** **mileage?** **home office?**",
         "",
@@ -489,11 +476,9 @@ export async function handleEleanorAccountingMessage(
     if (/quarterly estimate|estimated tax/i.test(message)) p.filedQuarterlyEstimates = yn;
     if (/payroll return|941|940/i.test(message)) p.filedPayrollReturns = yn;
     if (/prior year|last year return/i.test(message)) p.priorYearReturnAvailable = yn;
-    savePreAccountingProfile(p);
-    saveEleanorAccountingSession({ stage: "request_records", lastReplyAt: new Date().toISOString() });
     return {
       reply: [
-        "Thanks — I’ve updated your **intake facts** (local workspace only). **A licensed preparer** validates what belongs on the return.",
+        "These intake facts are not saved by private chat. Update them in the authenticated workspace. **A licensed preparer** validates what belongs on the return.",
         "",
         "**You may need:** monthly or quarterly statements, W-2/1099/K-1, payroll reports, loan statements, asset purchase docs, and depreciation records where applicable.",
         "",
@@ -505,7 +490,6 @@ export async function handleEleanorAccountingMessage(
   }
 
   if (/\bforms?\b|schedule|1040|1120|1099|k-1|941\b/.test(lower)) {
-    saveEleanorAccountingSession({ stage: "forms_checklist", lastReplyAt: new Date().toISOString() });
     const srv = serverFormSummary(ctx);
     if (srv.count > 0) {
       return {
@@ -539,11 +523,10 @@ export async function handleEleanorAccountingMessage(
   }
 
   if (/\bledger|categor|uncategor|transaction\b/.test(lower)) {
-    saveEleanorAccountingSession({ stage: "ledger_review", lastReplyAt: new Date().toISOString() });
     return {
       reply: [
         "**Ledger review** — before handoff, a preparer commonly wants:",
-        `• Uncategorized or “needs review” items minimized (you have **${snap.uncategorizedCount}** flagged heuristically).`,
+        "• Minimize uncategorized or needs-review items in the authenticated ledger.",
         "• Business vs personal separation, splits, and receipt/statement links where material.",
         "",
         "Use the **Ledger** tab for categorization, imports, and attachments.",
