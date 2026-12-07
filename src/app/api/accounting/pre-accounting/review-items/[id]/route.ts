@@ -73,7 +73,7 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
     const updated = await updateReviewItem(row[0].profileId, itemId, userId, patch);
     return NextResponse.json({ ok: true, reviewItem: updated });
   } catch (e) {
-    console.error("[review-items PATCH]", e);
+    console.error("[review-items PATCH] failed");
     return NextResponse.json({ error: "Update failed" }, { status: 500 });
   }
 }
