@@ -4,7 +4,7 @@ import "./studio.css";
 import React, { useCallback, useEffect, useState, Suspense } from "react";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, Building2, ShieldCheck, ClipboardCheck, Files, BarChart3, CalendarDays, ChevronRight } from "lucide-react";
 import { useAccount, useReadContract, useChainId } from "wagmi";
 
 import { Button } from "@/components/ui/button";
@@ -101,6 +101,7 @@ function AccountingReportingContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const tabFromUrl = searchParams?.get("tab");
+  const [studioTab, setStudioTab] = useState(tabFromUrl === "banker" ? "banker" : "overview");
   const { address, isConnected } = useAccount();
   const chainId = useChainId();
   const [isTokenHolder, setIsTokenHolder] = useState(false);
@@ -364,15 +365,41 @@ function AccountingReportingContent() {
         </div>
 
         <Tabs
-          defaultValue={tabFromUrl === "banker" ? "banker" : "documents"}
+          value={studioTab} onValueChange={setStudioTab}
           className="space-y-4"
         >
           <TabsList className="studio-nav">
+            <TabsTrigger value="overview">Studio Overview</TabsTrigger>
             <TabsTrigger value="documents">Document Upload</TabsTrigger>
             <TabsTrigger value="transactions">Transaction Tagging</TabsTrigger>
             <TabsTrigger value="spreadsheet">Business Spreadsheet</TabsTrigger>
             <TabsTrigger value="banker">Banker Summary</TabsTrigger>
           </TabsList>
+          <TabsContent value="overview">
+            <div className="studio-launch-grid">
+              {[
+                {title:"Entity Management",description:"Business & trust profiles",Icon:Building2,target:"entities"},
+                {title:"Private Vault",description:"Encrypted financial records",Icon:ShieldCheck,target:"documents"},
+                {title:"Tax Readiness",description:"Preparation & compliance",Icon:ClipboardCheck,target:"readiness"},
+                {title:"CPA Export Center",description:"Professional reporting",Icon:Files,target:"cpa"},
+                {title:"Financial Analytics",description:"Income & expense analysis",Icon:BarChart3,target:"spreadsheet"},
+                {title:"Consultation",description:"Professional appointments",Icon:CalendarDays,target:"consultation"}
+              ].map(({title,description,Icon,target})=>(
+                <button key={target} type="button" className="studio-launch-card" onClick={()=>setStudioTab(target)}>
+                  <Icon className="studio-launch-icon" aria-hidden="true"/>
+                  <span className="studio-launch-title">{title}</span>
+                  <span className="studio-launch-description">{description}</span>
+                  <ChevronRight className="studio-launch-arrow" aria-hidden="true"/>
+                </button>
+              ))}
+            </div>
+          </TabsContent>
+          {[
+            {id:"entities",title:"Entity Management",description:"Entity registry integration is pending. Existing accounting entity tools remain available.",action:"Open accounting workspace",go:()=>router.push("/accounting")},
+            {id:"readiness",title:"Tax Readiness",description:"Not assessed. Readiness requires verified entity information and reviewed financial records.",action:"Open private vault",go:()=>setStudioTab("documents")},
+            {id:"cpa",title:"CPA Export Center",description:"Open a CSV statement in the private vault, complete transaction review and reconcile balances to access CPA downloads.",action:"Open private vault",go:()=>setStudioTab("documents")},
+            {id:"consultation",title:"Consultation",description:"Connection to the existing consultation calendar is pending. No appointments are created here.",action:"Return to studio",go:()=>setStudioTab("overview")}
+          ].map(item=><TabsContent key={item.id} value={item.id} className="studio-tile p-6 space-y-4"><h2 className="text-xl font-semibold">{item.title}</h2><p>{item.description}</p><Button onClick={item.go}>{item.action}</Button></TabsContent>)}
           <TabsContent value="documents">
             <div className="space-y-4">
               <div className="studio-tile p-4">
