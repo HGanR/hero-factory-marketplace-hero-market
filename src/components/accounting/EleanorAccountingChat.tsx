@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
+import { privateEleanorCommand } from "@/lib/accounting/eleanor-private-command";
 import { FloatingNPCChat } from "@/components/npc/FloatingNPCChat";
 import {
   buildEleanorAccountingPostGreeting,
@@ -29,9 +30,8 @@ export function EleanorAccountingChat() {
     async (message: string) => {
       // Guided intake accepts commands, not financial records. Fail closed on
       // unrecognized free text; this is not a general-purpose PII detector.
-      const command = message.trim().replace(/\s+/g, " ");
-      const allowed = /^(?:(?:set entity to )?(?:individual|sole proprietor|single member llc|partnership|s-corp|c-corp|trust|estate|nonprofit)|(?:tax year )?20\d{2}|cash(?: basis)?|accrual(?: basis)?|unknown|help|missing documents|quarterly(?: q[1-4])?|handoff summary|probable forms|what next|ledger review|(?:yes|no) (?:employees|contractors|payroll service|loans|mileage|home office|inventory|bank accounts|credit cards|payment processors))\??$/i;
-      if (command.length > 80 || !allowed.test(command)) {
+      const command = privateEleanorCommand(message);
+      if (command === null) {
         return { reply: "For privacy, use short intake commands only. Do not enter names, account numbers, routing numbers, tax IDs or statement contents. Try: Missing documents, What next, or Tax year 2026." };
       }
       try {
