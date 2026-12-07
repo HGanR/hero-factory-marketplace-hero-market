@@ -124,24 +124,33 @@ export function HubLanding() {
 
       <section aria-label="Financial services" className="mb-10 grid gap-6 sm:grid-cols-2">
         {[
-          {title:"Entity Management",description:"Business and trust profiles",Icon:Building2,href:"/accounting/reporting?tab=entities"},
-          {title:"Private Document Vault",description:"Private imports and encrypted records",Icon:ShieldCheck,href:"/accounting/reporting?tab=documents"},
-          {title:"Accounting & Bookkeeping",description:"Transaction tagging and ledgers",Icon:Calculator,href:"/accounting/reporting?tab=transactions"},
-          {title:"Tax Readiness",description:"Preparation and compliance",Icon:ClipboardCheck,href:"/accounting/reporting?tab=readiness"},
-          {title:"Financial Analytics",description:"Income and expense analysis",Icon:BarChart3,href:"/accounting/reporting?tab=spreadsheet"},
+          {title:"Entity Management",description:"Business and trust profiles",Icon:Building2,href:null},
+          {title:"Private Document Vault",description:"Encrypted readiness letters and matter records",Icon:ShieldCheck,href:"#documents"},
+          {title:"Accounting & Bookkeeping",description:"Open the existing accounting workspace",Icon:Calculator,href:"/accounting"},
+          {title:"Tax Readiness",description:"Preparation and compliance",Icon:ClipboardCheck,href:null},
+          {title:"Financial Analytics",description:"View the existing accounting dashboard",Icon:BarChart3,href:"/accounting"},
           {title:"Credit Foundation",description:"Build your credit profile",Icon:Sparkles,href:"/financial-readiness/foundation"},
           {title:"Credit Optimization",description:"Review credit and track disputes",Icon:Wrench,href:"/financial-readiness/optimization"},
           {title:"Debt Resolution",description:"Manage debt and matters",Icon:Scale,href:"/financial-readiness/resolution"},
-          {title:"CPA Export Center",description:"Professional reporting packages",Icon:Files,href:"/accounting/reporting?tab=cpa"},
+          {title:"CPA Export Center",description:"Professional reporting packages",Icon:Files,href:null},
           {title:"Consultation",description:"Professional appointments",Icon:CalendarDays,href:"/consultations"}
-        ].map(({title,description,Icon,href}) => (
-          <Link key={title} href={href} className="holo-service group relative flex min-h-[154px] flex-col justify-center gap-2 p-6 pr-12 focus-visible:ring-2 focus-visible:ring-cyan-100">
-            <ChevronRight aria-hidden="true" className="absolute right-5 top-1/2 h-5 w-5 text-cyan-200 transition-transform group-hover:translate-x-1"/>
-            <Icon aria-hidden="true" className="h-7 w-7 text-cyan-200"/>
-            <span className="text-lg font-semibold text-white">{title}</span>
-            <span className="text-sm text-slate-300">{description}</span>
-          </Link>
-        ))}
+        ].map(({title,description,Icon,href}) => {
+          const content = (
+            <>
+              {href && <ChevronRight aria-hidden="true" className="absolute right-5 top-1/2 h-5 w-5 text-cyan-200 transition-transform group-hover:translate-x-1"/>}
+              <Icon aria-hidden="true" className="h-7 w-7 text-cyan-200"/>
+              <span className="text-lg font-semibold text-white">{title}</span>
+              <span className="text-sm text-slate-300">{description}</span>
+              {!href && <span className="text-xs font-medium text-amber-200">Planned integration — not available yet</span>}
+            </>
+          );
+          const cardClass = "holo-service relative flex min-h-[154px] flex-col justify-center gap-2 p-6 pr-12";
+          return href ? (
+            <Link key={title} href={href} className={`${cardClass} group focus-visible:ring-2 focus-visible:ring-cyan-100`}>{content}</Link>
+          ) : (
+            <div key={title} aria-disabled="true" className={`${cardClass} pointer-events-none opacity-75`}>{content}</div>
+          );
+        })}
       </section>
 
       <div className="mb-6">
