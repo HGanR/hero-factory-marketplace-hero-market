@@ -1,0 +1,17 @@
+.eleanor-studio{background:radial-gradient(ellipse at 15% 0%,#103b58 0,transparent 42%),radial-gradient(ellipse at 95% 30%,#261744 0,transparent 45%),#040d1b;color:#e5f7ff;min-height:100vh}
+.eleanor-studio .studio-header,.eleanor-studio .studio-tile,.eleanor-studio section.rounded-xl{border:1px solid #36cfff;border-radius:16px;background:linear-gradient(135deg,#123b50b8,#071727e8 48%,#251943b8);box-shadow:0 0 12px #00cfff45,inset 0 1px 1px #a4f7ff70,inset 0 0 18px #00aaff14;transition:box-shadow .22s,border-color .22s,transform .22s}
+.eleanor-studio .studio-header{padding:20px}
+.eleanor-studio .studio-title{letter-spacing:.12em;text-shadow:0 0 18px #37dfff}
+.eleanor-studio .studio-subtitle{letter-spacing:.18em;color:#8cecff;font-size:.75rem}
+.eleanor-studio .studio-nav{display:flex;flex-wrap:wrap;gap:10px;height:auto;width:100%;padding:10px;background:#071a2c;border-block:1px solid #39dfff;border-radius:12px}
+.eleanor-studio .studio-nav [role=tab]{flex:1 1 170px;white-space:normal;transform:skewX(-12deg);font-style:italic;min-height:44px}
+.eleanor-studio button:not([aria-label]),.eleanor-studio .studio-nav [role=tab]{border:1px solid #39bde6;border-radius:9px;background:linear-gradient(180deg,#23516b99,#071827 65%,#14384d);color:#e4faff;box-shadow:inset 0 1px 2px #a1efff55,0 0 6px #00cfff30;padding:9px 14px;transition:box-shadow .2s,border-color .2s,background .2s}
+.eleanor-studio .studio-nav [data-state=active]{border-color:#a7faff;background:linear-gradient(135deg,#12647e,#122c49);box-shadow:0 0 18px #00dfff,inset 0 0 14px #00dfff60}
+.eleanor-studio .studio-tile:hover,.eleanor-studio section.rounded-xl:hover{border-color:#a4f7ff;box-shadow:0 0 22px #00cfff80,0 0 40px #2563eb35,inset 0 0 18px #00cfff20}
+.eleanor-studio button:not(:disabled):hover{border-color:#b5faff;box-shadow:0 0 16px #00dfff90,inset 0 0 10px #00dfff45}
+.eleanor-studio input:not([type=checkbox]):not([type=radio]),.eleanor-studio select,.eleanor-studio textarea{background:#061727;color:#e6faff;border:1px solid #3188ac;border-radius:8px;padding:9px 12px;max-width:100%;color-scheme:dark}
+.eleanor-studio :focus-visible{outline:2px solid #b5faff;outline-offset:3px}
+.eleanor-studio button:disabled{opacity:.45;cursor:not-allowed}
+.eleanor-studio section.rounded-xl form{display:flex;flex-wrap:wrap;align-items:end;gap:12px}
+.eleanor-studio section.rounded-xl form label{display:grid;gap:6px}
+@media(prefers-reduced-motion:reduce){.eleanor-studio *{transition:none!important;animation:none!important}}
