@@ -67,3 +67,25 @@ export async function listPrivateDocuments(owner: string, passphrase: string, si
   signal.throwIfAborted();
   return result;
 }
+
+/** Caller must obtain explicit member confirmation before invoking deletion. */
+export async function deletePrivateDocument(owner: string, id: string, passphrase: string, signal: AbortSignal): Promise<void> {
+  const bytes = await readPrivateDocument(owner, id, passphrase, signal);
+  new Uint8Array(bytes).fill(0);
+  await verifyOwner(owner);
+  signal.throwIfAborted();
+  const db = await database();
+  try {
+    signal.throwIfAborted();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("documents", "readwrite");
+      const abort = () => { try { tx.abort(); } catch { /* transaction already finished */ } };
+      const cleanup = () => signal.removeEventListener("abort", abort);
+      tx.oncomplete = () => { cleanup(); resolve(); };
+      tx.onabort = tx.onerror = () => { cleanup(); reject(new Error("Document deletion failed")); };
+      signal.addEventListener("abort", abort, { once: true });
+      if (signal.aborted) { abort(); return; }
+      tx.objectStore("documents").delete([owner, id]);
+    });
+  } finally { db.close(); }
+}
