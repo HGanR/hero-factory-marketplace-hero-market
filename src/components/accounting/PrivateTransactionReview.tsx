@@ -1,11 +1,15 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { normalizeFinancialCsv, type FinancialColumnMapping } from "@/lib/accounting/private-document-analysis";
 import { categories, prepareTransactionReview, summarizeReviewedTransactions, type ReviewedTransaction, type Category } from "@/lib/accounting/private-transaction-review";
 
 import { reconcileScopedStatement, type StatementScope } from "@/lib/accounting/private-entity-reporting";
 
-export function PrivateTransactionReview({read, signal, owner, documentId}: {read:()=>Promise<ArrayBuffer>; signal:AbortSignal; owner:string; documentId:string}) {
+import type { ReviewedSnapshot } from "@/lib/accounting/private-reviewed-ledger";
+export function PrivateTransactionReview({read, signal, owner, documentId, save, restore}: {read:()=>Promise<ArrayBuffer>; signal:AbortSignal; owner:string; documentId:string; save:(snapshot:ReviewedSnapshot)=>Promise<string>; restore:(id:string)=>Promise<ReviewedSnapshot>}) {
+  const operation=useRef(false);
+  const [currency,setCurrency]=useState("USD");
+  const [snapshotId,setSnapshotId]=useState("");
   const [entityId,setEntityId]=useState("");
   const [accountId,setAccountId]=useState("");
   const [scope,setScope]=useState<StatementScope|null>(null);
@@ -32,7 +36,7 @@ export function PrivateTransactionReview({read, signal, owner, documentId}: {rea
     finally {if(bytes)new Uint8Array(bytes).fill(0);if(!signal.aborted)setBusy(false);}
   }
   function edit(index:number, patch:Partial<Pick<ReviewedTransaction,"category"|"duplicateDisposition">>){
-    if(!signal.aborted)setRows(old=>old.map((row,i)=>i===index?{...row,...patch}:row));
+    if(!signal.aborted&&!operation.current)setRows(old=>old.map((row,i)=>i===index?{...row,...patch}:row));
   }
   let summary:ReturnType<typeof summarizeReviewedTransactions>|null=null;
   try{summary=summarizeReviewedTransactions(rows);}catch{}
@@ -45,17 +49,41 @@ export function PrivateTransactionReview({read, signal, owner, documentId}: {rea
   if(loaded&&scope&&opening.trim()&&closing.trim()){
     try{reconciliation=reconcileScopedStatement({scope,rows,rejectedCount:rejected.length},{owner,documentId,entityId:entityId.trim(),accountId:accountId.trim()},parseBalance(opening),parseBalance(closing));}catch{}
   }
+  async function persist(){
+    if(operation.current||busy||signal.aborted||!scope||!summary?.complete||!reconciliation?.balanced||!summary.included||!["USD","EUR","GBP","CAD","AUD"].includes(currency))return;
+    operation.current=true;setBusy(true);setMessage("");
+    try{
+      const id=await save({statement:{scope,rows,rejectedCount:rejected.length},openingCents:parseBalance(opening),closingCents:parseBalance(closing),currency});
+      signal.throwIfAborted();setSnapshotId(id);setMessage("Encrypted snapshot saved. Keep its reference for retrieval.");
+    }catch{if(!signal.aborted)setMessage("Unable to confirm snapshot save.");}
+    finally{operation.current=false;if(!signal.aborted)setBusy(false);}
+  }
+  async function resume(){
+    if(operation.current||busy||signal.aborted||!snapshotId.trim())return;
+    if(loaded&&!window.confirm("Replace current temporary review?"))return;
+    operation.current=true;setBusy(true);setMessage("");
+    try{
+      const snap=await restore(snapshotId.trim());signal.throwIfAborted();
+      const sc=snap.statement.scope;
+      if(sc.owner!==owner||sc.documentId!==documentId)throw new Error("Scope mismatch");
+      setEntityId(sc.entityId);setAccountId(sc.accountId);setScope(sc);setRows(snap.statement.rows);setRejected([]);
+      setOpening((snap.openingCents/100).toFixed(2));setClosing((snap.closingCents/100).toFixed(2));setCurrency(snap.currency);setPage(0);setLoaded(true);setMessage("Encrypted snapshot restored.");
+    }catch{if(!signal.aborted)setMessage("Unable to restore snapshot for this document.");}
+    finally{operation.current=false;if(!signal.aborted)setBusy(false);}
+  }
   return <section className="space-y-3 border rounded-lg p-4">
     <h4 className="font-semibold">Local CSV transaction review</h4>
-    <p>Temporary review only. No upload, AI submission or saved ledger. Use ISO dates and signed decimal amounts. Column numbers start at 1.</p>
+    <p>Review locally; completed statements can be saved as encrypted snapshots. No upload or AI submission. Use ISO dates and signed decimal amounts. Column numbers start at 1.</p>
     <p>Assign a local entity reference and account alias. Do not enter bank account numbers or tax identifiers. These references are not verified against the entity registry.</p>
     <label className="block">Entity reference <input maxLength={128} value={entityId} disabled={busy||loaded} onChange={e=>setEntityId(e.target.value)}/></label>
     <label className="block">Account alias <input maxLength={128} value={accountId} disabled={busy||loaded} onChange={e=>setAccountId(e.target.value)}/></label>
-    {loaded&&<button type="button" onClick={()=>{if(window.confirm("Discard review and change assignment?")){setLoaded(false);setScope(null);setRows([]);setRejected([]);}}}>Change assignment</button>}
-    {(["date","description","amount"] as const).map(key=><label key={key} className="block">{key} column <input type="number" min={1} max={256} disabled={busy} value={mapping[key]+1} onChange={e=>{setMapping(m=>({...m,[key]:Number(e.target.value)-1}));setLoaded(false);setRows([]);setRejected([]);}}/></label>)}
-    <label><input type="checkbox" checked={mapping.header} disabled={busy} onChange={e=>{setMapping(m=>({...m,header:e.target.checked}));setLoaded(false);setRows([]);setRejected([]);}}/> First row is header</label>
-    <label className="block">Positive amounts represent <select disabled={busy} value={mapping.positiveMeans} onChange={e=>{setMapping(m=>({...m,positiveMeans:e.target.value==="outflow"?"outflow":"inflow"}));setLoaded(false);setRows([]);setRejected([]);}}><option value="inflow">Inflow</option><option value="outflow">Outflow</option></select></label>
+    {loaded&&<button type="button" disabled={busy} onClick={()=>{if(window.confirm("Discard review and change assignment?")){setLoaded(false);setScope(null);setRows([]);setRejected([]);}}}>Change assignment</button>}
+    {(["date","description","amount"] as const).map(key=><label key={key} className="block">{key} column <input type="number" min={1} max={256} disabled={busy||loaded} value={mapping[key]+1} onChange={e=>{setMapping(m=>({...m,[key]:Number(e.target.value)-1}));setLoaded(false);setRows([]);setRejected([]);}}/></label>)}
+    <label><input type="checkbox" checked={mapping.header} disabled={busy||loaded} onChange={e=>{setMapping(m=>({...m,header:e.target.checked}));setLoaded(false);setRows([]);setRejected([]);}}/> First row is header</label>
+    <label className="block">Positive amounts represent <select disabled={busy||loaded} value={mapping.positiveMeans} onChange={e=>{setMapping(m=>({...m,positiveMeans:e.target.value==="outflow"?"outflow":"inflow"}));setLoaded(false);setRows([]);setRejected([]);}}><option value="inflow">Inflow</option><option value="outflow">Outflow</option></select></label>
     <button type="button" disabled={busy||signal.aborted||!entityId.trim()||!accountId.trim()} onClick={()=>{if(!loaded||window.confirm("Replace current unsaved review?"))void analyze();}}>Analyze locally</button>
+    <label className="block">Saved snapshot reference <input maxLength={36} disabled={busy} value={snapshotId} onChange={e=>setSnapshotId(e.target.value)}/></label>
+    <button type="button" disabled={busy||!snapshotId.trim()} onClick={()=>void resume()}>Restore snapshot</button>
     <p role="status">{message}</p>
     {loaded&&scope&&<><p>Assigned to {scope.entityId} / {scope.accountId}</p><p>{rows.length} transactions; {rejected.length} rejected; {summary?.pending??"Unknown"} pending review. {summary?.excluded??0} excluded duplicates.</p>
     {rejected.length>0&&<details><summary>Rejected rows (first 100)</summary>{rejected.slice(0,100).map(r=><p key={r.row}>Row {r.row}: {r.reason}</p>)}</details>}
@@ -64,8 +92,8 @@ export function PrivateTransactionReview({read, signal, owner, documentId}: {rea
     <section className="border rounded-lg p-3 space-y-2">
       <h5 className="font-semibold">Statement reconciliation</h5>
       <p>Enter balances from the same account statement, using signed decimal amounts in its currency.</p>
-      <label className="block">Opening balance <input inputMode="decimal" maxLength={16} value={opening} onChange={e=>setOpening(e.target.value)}/></label>
-      <label className="block">Closing balance <input inputMode="decimal" maxLength={16} value={closing} onChange={e=>setClosing(e.target.value)}/></label>
+      <label className="block">Opening balance <input inputMode="decimal" maxLength={16} disabled={busy} value={opening} onChange={e=>setOpening(e.target.value)}/></label>
+      <label className="block">Closing balance <input inputMode="decimal" maxLength={16} disabled={busy} value={closing} onChange={e=>setClosing(e.target.value)}/></label>
       {reconciliation?<div role="status">
         <p>Net movement: {(reconciliation.movementCents/100).toFixed(2)}</p>
         <p>Expected closing balance: {(reconciliation.expectedClosingCents/100).toFixed(2)}</p>
@@ -74,6 +102,8 @@ export function PrivateTransactionReview({read, signal, owner, documentId}: {rea
         <p>{reconciliation.balanced?"Statement balances mathematically.":"Statement not reconciled."}</p>
       </div>:<p>Enter valid opening and closing balances to reconcile.</p>}
       <p>{summary?.complete&&reconciliation?.balanced&&rows.length>0&&summary.included>0?"Classification and arithmetic reconciliation complete. Independent statement verification still required.":"Review not ready for reporting."}</p>
+      <label>Currency <select disabled={busy} value={currency} onChange={e=>setCurrency(e.target.value)}>{["USD","EUR","GBP","CAD","AUD"].map(c=><option key={c}>{c}</option>)}</select></label>
+      <button type="button" disabled={busy||!summary?.complete||!summary.included||!reconciliation?.balanced} onClick={()=>void persist()}>Save encrypted snapshot</button>
     </section></>}
   </section>;
 }
