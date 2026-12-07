@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { savePrivateDocument, listPrivateDocuments, type DocumentMetadata } from "@/lib/accounting/private-document-store";
+import { savePrivateDocument, listPrivateDocuments, readPrivateDocument, deletePrivateDocument, exportPrivateDocument, restorePrivateDocument, type DocumentMetadata } from "@/lib/accounting/private-document-store";
+import { encodeDocumentBackup, decodeDocumentBackup } from "@/lib/accounting/private-document-backup";
 type Session = { owner: string; passphrase: string; controller: AbortController };
 export function PrivateDocumentVault() {
   const session = useRef<Session | null>(null);
@@ -63,6 +64,43 @@ export function PrivateDocumentVault() {
     } catch { if (session.current === current) setMessage("Unable to confirm document import. Check the catalog before retrying."); }
     finally { if (bytes) new Uint8Array(bytes).fill(0); if (session.current === current) setBusy(false); }
   }
+  async function manage(action: "download" | "delete" | "backup" | "restore", id?: string, file?: File) {
+    const current = session.current;
+    if (!current || busy) return;
+    if (action === "delete" && !window.confirm("Delete this local encrypted document? Existing backups will not be deleted.")) return;
+    if (action === "download" && !window.confirm("Download an unencrypted copy? Keep it in a secure location.")) return;
+    setBusy(true); setMessage("");
+    const {owner, passphrase, controller} = current;
+    const signal = controller.signal;
+    let bytes: ArrayBuffer | undefined;
+    try {
+      if (action === "restore" && file) {
+        await restorePrivateDocument(owner, await decodeDocumentBackup(file), passphrase, signal);
+      } else if (action === "delete" && id) {
+        await deletePrivateDocument(owner, id, passphrase, signal);
+      } else if (id && (action === "download" || action === "backup")) {
+        let blob: Blob;
+        let name: string;
+        if (action === "backup") {
+          blob = encodeDocumentBackup(await exportPrivateDocument(owner, id, passphrase, signal));
+          name = id + ".troobak";
+        } else {
+          bytes = await readPrivateDocument(owner, id, passphrase, signal);
+          blob = new Blob([bytes], {type:"application/octet-stream"});
+          name = (docs.find(d=>d.id===id)?.metadata?.name || "document").replace(/[\\/:*?"<>|]/g, "_");
+        }
+        signal.throwIfAborted();
+        if (session.current !== current) return;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url; a.download = name;
+        try { document.body.appendChild(a); a.click(); } finally { a.remove(); setTimeout(()=>URL.revokeObjectURL(url), 1000); }
+      }
+      const rows = await listPrivateDocuments(owner, passphrase, signal);
+      if (session.current === current) { setDocs(rows); setMessage("Document operation completed."); }
+    } catch { if (session.current === current) setMessage("Unable to confirm operation. Check the catalog before retrying."); }
+    finally { if (bytes) new Uint8Array(bytes).fill(0); if (session.current === current) setBusy(false); }
+  }
   return <section className="rounded-xl border border-cyan-800 p-4 space-y-3">
     <h3 className="font-semibold">Private accounting vault</h3>
     <p className="text-sm">Documents stay encrypted in this browser. Keep original copies. Use one consistent vault passphrase; no password recovery is available.</p>
@@ -72,7 +110,12 @@ export function PrivateDocumentVault() {
     </form> : <>
       <button type="button" onClick={lock}>Lock vault</button>
       <label>Import private document <input type="file" disabled={busy} onChange={e=>{const file=e.target.files?.[0]; e.target.value=""; if(file) void importFile(file);}}/></label>
-      <ul>{docs.map(d=><li key={d.id}>{d.metadata?.name ?? "Encrypted document"}</li>)}</ul>
+      <label>Restore encrypted backup <input type="file" accept=".troobak" disabled={busy} onChange={e=>{const file=e.target.files?.[0]; e.target.value=""; if(file) void manage("restore", undefined, file);}}/></label>
+      <ul>{docs.map(d=><li key={d.id} className="flex flex-wrap gap-3 items-center"><span>{d.metadata?.name ?? "Encrypted document"}</span>
+        <button type="button" disabled={busy} onClick={()=>void manage("download",d.id)}>Download copy</button>
+        <button type="button" disabled={busy} onClick={()=>void manage("backup",d.id)}>Encrypted backup</button>
+        <button type="button" disabled={busy} onClick={()=>void manage("delete",d.id)}>Delete</button>
+      </li>)}</ul>
     </>}
     <p role="status">{message}</p>
   </section>;
