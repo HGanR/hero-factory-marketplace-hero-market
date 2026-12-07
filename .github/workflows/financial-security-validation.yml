@@ -34,7 +34,7 @@ jobs:
         run: node --require ./tests/security/register-typescript.cjs --test tests/security/private-financial-pipeline.test.ts
       - name: Ephemeral financial privacy tests
         if: ${{ !cancelled() }}
-        run: node --require ./tests/security/register-typescript.cjs --test tests/security/ephemeral-financial-analysis.test.ts tests/security/eleanor-private-command.test.ts
+        run: node --require ./tests/security/register-typescript.cjs --test tests/security/ephemeral-financial-analysis.test.ts tests/security/eleanor-private-command.test.ts tests/security/member-vault-isolation.test.ts
       - name: Application type check
         if: ${{ !cancelled() }}
         run: npx --no-install tsc --noEmit
