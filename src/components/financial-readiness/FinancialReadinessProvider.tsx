@@ -21,6 +21,8 @@ export function FinancialReadinessProvider({ children }: { children: React.React
   const lastActivity = useRef(Date.now());
   const hydratedState = useRef<FinancialReadinessState | null>(null);
   const [dirty, setDirty] = useState(false);
+  const latestState = useRef(state);
+  useEffect(() => { latestState.current = state; }, [state]);
   const lock = useCallback(() => {
     attempt.current++;
     session.current?.controller.abort();
@@ -104,7 +106,10 @@ export function FinancialReadinessProvider({ children }: { children: React.React
       queue.current = queue.current.then(async () => {
         if (current.controller.signal.aborted) return;
         await writeEncryptedState(current.owner, current.passphrase, state, current.controller.signal);
-        if (session.current === current) hydratedState.current = state;
+        if (session.current === current) {
+          hydratedState.current = state;
+          if (latestState.current === state) setDirty(false);
+        }
       }).catch(() => {
         if (session.current === current) {
           setError("Vault save failed. Previously saved records were retained.");
@@ -126,6 +131,7 @@ export function FinancialReadinessProvider({ children }: { children: React.React
   const value = useMemo(() => ({ state, dispatch }), [state, dispatch]);
   return unlocked ? (
     <FinancialReadinessContext.Provider value={value}>
+      <p role="status" aria-live="polite">{dirty ? "Financial changes pending save" : "No pending financial changes"}</p>
       <button type="button" onClick={() => { if (hydratedState.current === state || window.confirm("Unsaved financial changes may be lost. Lock anyway?")) lock(); }} className="rounded border px-3 py-2">Lock financial vault</button>
       {children}
     </FinancialReadinessContext.Provider>
