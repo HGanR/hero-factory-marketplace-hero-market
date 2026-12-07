@@ -25,6 +25,8 @@ jobs:
         run: |
           node --version
           node --require ./tests/security/register-typescript.cjs --test tests/security/encrypted-persistence.test.ts
+      - name: Binary document security tests
+        run: node --require ./tests/security/register-typescript.cjs --test tests/security/private-document-crypto.test.ts
       - name: Application type check
         if: ${{ !cancelled() }}
         run: npx --no-install tsc --noEmit
