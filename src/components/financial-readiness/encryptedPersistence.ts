@@ -25,6 +25,11 @@ function storageKey(owner: string) {
   return PREFIX + owner;
 }
 
+export async function hasEncryptedState(owner: string): Promise<boolean> {
+  await verifyOwner(owner);
+  return localStorage.getItem(storageKey(owner)) !== null;
+}
+
 export async function readEncryptedState(owner: string, passphrase: string): Promise<unknown | null> {
   await verifyOwner(owner);
   const raw = localStorage.getItem(storageKey(owner));
@@ -36,12 +41,13 @@ export async function readEncryptedState(owner: string, passphrase: string): Pro
 
 export async function writeEncryptedState(
   owner: string, passphrase: string, state: FinancialReadinessState,
-  signal: AbortSignal
+  signal: AbortSignal, createOnly = false
 ): Promise<void> {
   if (signal.aborted) throw new Error("Vault locked");
   await verifyOwner(owner);
   const key = storageKey(owner);
   const previous = localStorage.getItem(key);
+  if (createOnly && previous !== null) throw new Error("Vault already exists");
   const envelope = await sealFinancialRecord(state, passphrase, owner, RECORD);
   await verifyOwner(owner);
   if (signal.aborted) throw new Error("Vault locked");
