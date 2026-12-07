@@ -190,9 +190,15 @@ export function FinancialReadinessProvider({ children }: { children: React.React
   const value = useMemo(() => ({ state, dispatch }), [state, dispatch]);
   return unlocked ? (
     <FinancialReadinessContext.Provider value={value}>
-      <p role="status" aria-live="polite">{dirty ? "Financial changes pending save" : "No pending financial changes"}</p>
-      <button type="button" onClick={() => { if (hydratedState.current === state || window.confirm("Unsaved financial changes may be lost. Lock anyway?")) lock(); }} className="rounded border px-3 py-2">Lock financial vault</button>
-      {children}
+      <div className="min-h-screen bg-[#050d20]/90 px-3 py-6 sm:px-6">
+        <div className="mx-auto max-w-7xl rounded-3xl border border-cyan-400/50 bg-[#09172b] shadow-[0_0_24px_#22d3ee33]">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-cyan-400/30 px-5 py-4">
+            <p role="status" aria-live="polite" className="text-sm text-cyan-100">{dirty ? "Financial changes pending save" : "No pending financial changes"}</p>
+      <button type="button" onClick={() => { if (hydratedState.current === state || window.confirm("Unsaved financial changes may be lost. Lock anyway?")) lock(); }} className="rounded-xl border border-cyan-300 bg-[#102e49] px-4 py-2 text-cyan-100 hover:bg-[#17466a]">Lock financial vault</button>
+          </div>
+          {children}
+        </div>
+      </div>
     </FinancialReadinessContext.Provider>
   ) : (
     <div className="flex min-h-screen items-start justify-center px-4 pb-12 pt-[27vh]">
