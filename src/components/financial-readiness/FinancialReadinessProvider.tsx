@@ -19,10 +19,12 @@ export function FinancialReadinessProvider({ children }: { children: React.React
   const attempt = useRef(0);
   const queue = useRef<Promise<void>>(Promise.resolve());
   const lastActivity = useRef(Date.now());
+  const hydratedState = useRef<FinancialReadinessState | null>(null);
   const lock = useCallback(() => {
     attempt.current++;
     session.current?.controller.abort();
     session.current = null;
+    hydratedState.current = null;
     setPassword("");
     setBusy(false);
     setUnlocked(false);
@@ -50,6 +52,7 @@ export function FinancialReadinessProvider({ children }: { children: React.React
       const next = loaded === null ? initialFinancialReadinessState : mergeWithDefaults(loaded as Partial<FinancialReadinessState>);
       session.current = { owner, passphrase, controller: new AbortController() };
       lastActivity.current = Date.now();
+      hydratedState.current = next;
       baseDispatch({ type: "hydrate", payload: next });
       setUnlocked(true);
     } catch {
@@ -70,11 +73,20 @@ export function FinancialReadinessProvider({ children }: { children: React.React
         if (session.current === current && owner !== current.owner) lock();
       } catch { if (session.current === current) lock(); }
     };
+    const storageChanged = (event: StorageEvent) => {
+      const current = session.current;
+      if (current && (event.key === null || event.key === "financial-readiness:encrypted:v1:" + current.owner)) {
+        setError("Vault changed in another tab. Unlock again to load the latest saved record. Unsaved changes in this tab may have been discarded.");
+        lock();
+      }
+    };
+    window.addEventListener("storage", storageChanged);
     window.addEventListener("pointerdown", activity);
     window.addEventListener("keydown", activity);
     window.addEventListener("focus", check);
     const timer = window.setInterval(check, 15000);
     return () => {
+      window.removeEventListener("storage", storageChanged);
       window.removeEventListener("pointerdown", activity);
       window.removeEventListener("keydown", activity);
       window.removeEventListener("focus", check);
@@ -84,6 +96,7 @@ export function FinancialReadinessProvider({ children }: { children: React.React
   useEffect(() => {
     const current = session.current;
     if (!unlocked || !current) return;
+    if (hydratedState.current === state) return;
     const timer = window.setTimeout(() => {
       queue.current = queue.current.then(async () => {
         if (current.controller.signal.aborted) return;
