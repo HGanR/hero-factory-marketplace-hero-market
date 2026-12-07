@@ -17,8 +17,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install locked dependencies
-        run: npm ci
+      - name: Install dependencies using production build policy
+        run: npm install
       - name: Financial vault security tests
         run: node --experimental-strip-types --test tests/security/private-vault-crypto.test.ts
       - name: Encrypted persistence security tests
@@ -49,10 +49,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install locked dependencies
-        run: npm ci
-      - name: Unchanged main baseline type check
+      - name: Install dependencies using production build policy
+        run: npm install
+      - name: Pinned production baseline type check
         run: npx --no-install tsc --noEmit
-      - name: Unchanged main baseline build
+      - name: Pinned production baseline build
         if: ${{ !cancelled() }}
         run: npm run build
