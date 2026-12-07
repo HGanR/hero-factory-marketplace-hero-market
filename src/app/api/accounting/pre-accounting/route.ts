@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     const data = await loadWorkspaceState(userId, taxYear);
     return NextResponse.json({ ok: true, ...data });
   } catch (e) {
-    console.error("[pre-accounting GET]", e);
+    console.error("[pre-accounting GET] failed");
     return NextResponse.json({ error: "Failed to load workspace" }, { status: 500 });
   }
 }
@@ -90,7 +90,7 @@ export async function PUT(request: NextRequest) {
     const data = await loadWorkspaceState(userId, saved.taxYear);
     return NextResponse.json({ ok: true, ...data });
   } catch (e) {
-    console.error("[pre-accounting PUT]", e);
+    console.error("[pre-accounting PUT] failed");
     return NextResponse.json({ error: "Failed to save workspace" }, { status: 500 });
   }
 }
