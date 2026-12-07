@@ -21,6 +21,8 @@ jobs:
         run: npm ci
       - name: Financial vault security tests
         run: node --experimental-strip-types --test tests/security/private-vault-crypto.test.ts
+      - name: Encrypted persistence security tests
+        run: node --experimental-strip-types --experimental-specifier-resolution=node --test tests/security/encrypted-persistence.test.ts
       - name: Application type check
         if: ${{ !cancelled() }}
         run: npx --no-install tsc --noEmit
