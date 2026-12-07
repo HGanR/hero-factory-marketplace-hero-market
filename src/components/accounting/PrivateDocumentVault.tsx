@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { savePrivateDocument, listPrivateDocuments, readPrivateDocument, deletePrivateDocument, exportPrivateDocument, restorePrivateDocument, type DocumentMetadata } from "@/lib/accounting/private-document-store";
 import { encodeDocumentBackup, decodeDocumentBackup } from "@/lib/accounting/private-document-backup";
+import { PrivateTransactionReview } from "./PrivateTransactionReview";
 type Session = { owner: string; passphrase: string; controller: AbortController };
 export function PrivateDocumentVault() {
   const session = useRef<Session | null>(null);
@@ -11,7 +12,9 @@ export function PrivateDocumentVault() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [docs, setDocs] = useState<Array<{id: string; metadata: DocumentMetadata | null}>>([]);
+  const [reviewId, setReviewId] = useState<string | null>(null);
   function lock() {
+    setReviewId(null);
     pending.current?.abort(); pending.current = null;
     session.current?.controller.abort(); session.current = null;
     setPass(""); setDocs([]); setUnlocked(false); setBusy(false); setMessage("");
@@ -66,7 +69,7 @@ export function PrivateDocumentVault() {
   }
   async function manage(action: "download" | "delete" | "backup" | "restore", id?: string, file?: File) {
     const current = session.current;
-    if (!current || busy) return;
+    if (!current || busy || reviewId) return;
     if (action === "delete" && !window.confirm("Delete this local encrypted document? Existing backups will not be deleted.")) return;
     if (action === "download" && !window.confirm("Download an unencrypted copy? Keep it in a secure location.")) return;
     setBusy(true); setMessage("");
@@ -109,13 +112,22 @@ export function PrivateDocumentVault() {
       <button type="submit" disabled={busy || pass.length < 12}>Unlock</button>
     </form> : <>
       <button type="button" onClick={lock}>Lock vault</button>
-      <label>Import private document <input type="file" disabled={busy} onChange={e=>{const file=e.target.files?.[0]; e.target.value=""; if(file) void importFile(file);}}/></label>
-      <label>Restore encrypted backup <input type="file" accept=".troobak" disabled={busy} onChange={e=>{const file=e.target.files?.[0]; e.target.value=""; if(file) void manage("restore", undefined, file);}}/></label>
+      <label>Import private document <input type="file" disabled={busy || !!reviewId} onChange={e=>{const file=e.target.files?.[0]; e.target.value=""; if(file) void importFile(file);}}/></label>
+      <label>Restore encrypted backup <input type="file" accept=".troobak" disabled={busy || !!reviewId} onChange={e=>{const file=e.target.files?.[0]; e.target.value=""; if(file) void manage("restore", undefined, file);}}/></label>
       <ul>{docs.map(d=><li key={d.id} className="flex flex-wrap gap-3 items-center"><span>{d.metadata?.name ?? "Encrypted document"}</span>
-        <button type="button" disabled={busy} onClick={()=>void manage("download",d.id)}>Download copy</button>
-        <button type="button" disabled={busy} onClick={()=>void manage("backup",d.id)}>Encrypted backup</button>
-        <button type="button" disabled={busy} onClick={()=>void manage("delete",d.id)}>Delete</button>
+        <button type="button" disabled={busy || !!reviewId} onClick={()=>setReviewId(d.id)}>Review CSV locally</button>
+        <button type="button" disabled={busy || !!reviewId} onClick={()=>void manage("download",d.id)}>Download copy</button>
+        <button type="button" disabled={busy || !!reviewId} onClick={()=>void manage("backup",d.id)}>Encrypted backup</button>
+        <button type="button" disabled={busy || !!reviewId} onClick={()=>void manage("delete",d.id)}>Delete</button>
       </li>)}</ul>
+      {reviewId && session.current && <div key={reviewId}>
+        <button type="button" onClick={()=>{if(window.confirm("Close and discard temporary transaction review?"))setReviewId(null);}}>Close review</button>
+        <PrivateTransactionReview signal={session.current.controller.signal} read={async()=>{
+          const current=session.current;
+          if(!current || current.controller.signal.aborted)throw new Error("Vault locked");
+          return readPrivateDocument(current.owner,reviewId,current.passphrase,current.controller.signal);
+        }}/>
+      </div>}
     </>}
     <p role="status">{message}</p>
   </section>;
