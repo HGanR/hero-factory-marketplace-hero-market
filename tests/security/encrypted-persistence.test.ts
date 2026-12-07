@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
-const { readEncryptedState, writeEncryptedState } = createRequire(import.meta.url)("../../src/components/financial-readiness/encryptedPersistence.ts") as typeof import("../../src/components/financial-readiness/encryptedPersistence");
+import { readEncryptedState, writeEncryptedState } from "../../src/components/financial-readiness/encryptedPersistence";
 import type { FinancialReadinessState } from "../../src/components/financial-readiness/state";
 
 test("encrypted persistence isolates owners and rejects cancelled writes", async () => {
