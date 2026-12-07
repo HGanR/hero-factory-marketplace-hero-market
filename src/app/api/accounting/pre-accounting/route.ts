@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthedUserId } from "@/lib/api/auth";
+import { getFinancialMemberId } from "@/lib/accounting/private-member-session";
 import type { PreAccountingProfile, TransactionSnapshot } from "@/lib/accounting/pre-accounting/types";
 import {
   loadWorkspaceState,
@@ -14,7 +14,7 @@ export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
   try {
-    const userId = await getAuthedUserId();
+    const userId = await getFinancialMemberId();
     if (!userId) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
 
 export async function PUT(request: NextRequest) {
   try {
-    const userId = await getAuthedUserId();
+    const userId = await getFinancialMemberId();
     if (!userId) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
