@@ -1,6 +1,6 @@
 /**
  * GET /api/worlds/[worldId] — World metadata
- * Optional header X-Wallet-Address: when world has ownerWallet, canEdit is true if wallet matches
+ * Editing and private metadata require an authenticated owner session.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { requireSameOrigin } from "@/lib/security/engine-route-access";
@@ -9,12 +9,6 @@ import { getDb } from "@/lib/db";
 import { getAuthedUserId } from "@/lib/api/auth";
 import { getWorldById } from "@/lib/api/worlds-helpers";
 
-function normalizeAddress(addr: string | null | undefined): string | null {
-  if (!addr || typeof addr !== "string") return null;
-  const a = addr.trim().toLowerCase();
-  return a.startsWith("0x") && a.length === 42 ? a : null;
-}
-
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ worldId: string }> }
@@ -22,8 +16,6 @@ export async function GET(
   try {
     const { worldId } = await params;
     const userId = await getAuthedUserId();
-    const walletHeader = request.headers.get("x-wallet-address");
-    const connectedWallet = normalizeAddress(walletHeader);
     const db = await getDb();
 
     const world = await getWorldById(db, worldId);
@@ -54,11 +46,8 @@ export async function GET(
         // timestamps may not exist
       }
     }
-    const isOwnerByWallet =
-      ownerWallet &&
-      connectedWallet &&
-      normalizeAddress(ownerWallet) === connectedWallet;
-    const canEdit = isOwnerByUser || !!isOwnerByWallet;
+    // A caller-supplied wallet address is not authentication.
+    const canEdit = isOwnerByUser;
     const isPublic = world.visibility === "public" || world.visibility === "unlisted";
     const isPublished = world.status === "published";
 
