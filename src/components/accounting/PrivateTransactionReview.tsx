@@ -1,0 +1,44 @@
+"use client";
+import { useState } from "react";
+import { normalizeFinancialCsv, type FinancialColumnMapping } from "@/lib/accounting/private-document-analysis";
+import { categories, prepareTransactionReview, summarizeReviewedTransactions, type ReviewedTransaction, type Category } from "@/lib/accounting/private-transaction-review";
+
+export function PrivateTransactionReview({read, signal}: {read:()=>Promise<ArrayBuffer>; signal:AbortSignal}) {
+  const [mapping,setMapping]=useState<FinancialColumnMapping>({date:0,description:1,amount:2,header:true,positiveMeans:"inflow"});
+  const [rows,setRows]=useState<ReviewedTransaction[]>([]);
+  const [rejected,setRejected]=useState<{row:number;reason:string}[]>([]);
+  const [page,setPage]=useState(0);
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  const [loaded,setLoaded]=useState(false);
+  async function analyze(){
+    if(busy || signal.aborted)return;
+    setBusy(true);setRows([]);setRejected([]);setLoaded(false);setMessage("");setPage(0);
+    let bytes:ArrayBuffer|undefined;
+    try {
+      bytes=await read();signal.throwIfAborted();
+      const result=normalizeFinancialCsv(bytes,mapping);
+      setRows(prepareTransactionReview(result.transactions));setRejected(result.rejected);setLoaded(true);
+    } catch {if(!signal.aborted)setMessage("Unable to analyze CSV. Check format and column mapping.");}
+    finally {if(bytes)new Uint8Array(bytes).fill(0);if(!signal.aborted)setBusy(false);}
+  }
+  function edit(index:number, patch:Partial<Pick<ReviewedTransaction,"category"|"duplicateDisposition">>){
+    if(!signal.aborted)setRows(old=>old.map((row,i)=>i===index?{...row,...patch}:row));
+  }
+  let summary:ReturnType<typeof summarizeReviewedTransactions>|null=null;
+  try{summary=summarizeReviewedTransactions(rows);}catch{}
+  return <section className="space-y-3 border rounded-lg p-4">
+    <h4 className="font-semibold">Local CSV transaction review</h4>
+    <p>Temporary review only. No upload, AI submission or saved ledger. Use ISO dates and signed decimal amounts. Column numbers start at 1.</p>
+    {(["date","description","amount"] as const).map(key=><label key={key} className="block">{key} column <input type="number" min={1} max={256} disabled={busy} value={mapping[key]+1} onChange={e=>{setMapping(m=>({...m,[key]:Number(e.target.value)-1}));setLoaded(false);setRows([]);setRejected([]);}}/></label>)}
+    <label><input type="checkbox" checked={mapping.header} disabled={busy} onChange={e=>{setMapping(m=>({...m,header:e.target.checked}));setLoaded(false);setRows([]);setRejected([]);}}/> First row is header</label>
+    <label className="block">Positive amounts represent <select disabled={busy} value={mapping.positiveMeans} onChange={e=>{setMapping(m=>({...m,positiveMeans:e.target.value==="outflow"?"outflow":"inflow"}));setLoaded(false);setRows([]);setRejected([]);}}><option value="inflow">Inflow</option><option value="outflow">Outflow</option></select></label>
+    <button type="button" disabled={busy||signal.aborted} onClick={()=>{if(!loaded||window.confirm("Replace current unsaved review?"))void analyze();}}>Analyze locally</button>
+    <p role="status">{message}</p>
+    {loaded&&<><p>{rows.length} transactions; {rejected.length} rejected; {summary?.pending??"Unknown"} pending review. {summary?.excluded??0} excluded duplicates.</p>
+    {rejected.length>0&&<details><summary>Rejected rows (first 100)</summary>{rejected.slice(0,100).map(r=><p key={r.row}>Row {r.row}: {r.reason}</p>)}</details>}
+    <div className="overflow-x-auto"><table><thead><tr><th>Date</th><th>Description</th><th>Amount</th><th>Category</th><th>Duplicate</th></tr></thead><tbody>{rows.slice(page*50,page*50+50).map((r,i)=><tr key={r.row}><td>{r.date}</td><td className="break-all">{r.description}</td><td>{(r.cents/100).toFixed(2)}</td><td><select aria-label={"Category row "+r.row} value={r.category??""} onChange={e=>edit(page*50+i,{category:categories.includes(e.target.value as Category)?e.target.value as Category:null})}><option value="">Unreviewed</option>{categories.map(c=><option key={c} value={c}>{c.replace(/_/g," ")}</option>)}</select>{r.suggestion&&<small> Suggested: {r.suggestion}</small>}</td><td>{r.possibleDuplicate?<select aria-label={"Duplicate row "+r.row} value={r.duplicateDisposition??""} onChange={e=>edit(page*50+i,{duplicateDisposition:e.target.value==="include"?"include":e.target.value==="exclude"?"exclude":null})}><option value="">Resolve</option><option value="include">Include</option><option value="exclude">Exclude</option></select>:"—"}</td></tr>)}</tbody></table></div>
+    <button type="button" disabled={page===0} onClick={()=>setPage(p=>p-1)}>Previous</button> <button type="button" disabled={(page+1)*50>=rows.length} onClick={()=>setPage(p=>p+1)}>Next</button>
+    <p>{summary&&summary.complete&&rejected.length===0&&rows.length>0?"Classification complete; reconciliation still required.":"Review incomplete or totals unavailable."}</p></>}
+  </section>;
+}
