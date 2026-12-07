@@ -59,57 +59,7 @@ export async function buildAndStoreHandoffZip(input: {
   /** Document record ids to include as files in the ZIP (subset of uploaded files). */
   zipDocumentIds: number[];
 }): Promise<{ bundleUrl: string; storageKey: string }> {
-  const { userId, profileId, handoffId, payload, zipDocumentIds } = input;
-  const zipSet = new Set(zipDocumentIds);
-  const relDir = path.join("uploads", "accounting-handoffs", String(userId), String(handoffId));
-  const absDir = path.join(process.cwd(), "public", relDir);
-  await mkdir(absDir, { recursive: true });
-  const zipName = "handoff-bundle.zip";
-  const absZip = path.join(absDir, zipName);
-  const storageKey = `/${relDir.replace(/\\/g, "/")}/${zipName}`;
-
-  const db = await getDb();
-  const docs = await db
-    .select()
-    .from(accountingDocumentRecords)
-    .where(eq(accountingDocumentRecords.accountingProfileId, profileId));
-
-  const output = createWriteStream(absZip);
-  const archive = archiver("zip", { zlib: { level: 9 } });
-  archive.on("error", (err: Error) => {
-    throw err;
-  });
-  archive.pipe(output);
-  archive.append(JSON.stringify(payload, null, 2), { name: "packet-summary.json" });
-  archive.append(humanSummary(payload), { name: "packet-summary.txt" });
-  for (const d of docs) {
-    if (!d.storageKey || !zipSet.has(d.id)) continue;
-    const rel = d.storageKey.replace(/^\//, "");
-    const fp = path.join(process.cwd(), "public", rel);
-    if (!existsSync(fp)) continue;
-    const safe = d.documentName.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 120) || "document";
-    archive.file(fp, { name: `documents/${d.id}-${safe}` });
-  }
-  await archive.finalize();
-  await finished(output);
-
-  await db
-    .update(taxPreparerHandoffs)
-    .set({
-      bundleStorageKey: storageKey,
-      exportedFileUrl: storageKey,
-      packetStatus: "exported",
-    })
-    .where(eq(taxPreparerHandoffs.id, handoffId));
-
-  await insertAccountingAuditLog({
-    accountingProfileId: profileId,
-    actorId: userId,
-    actionType: "handoff_packet_exported",
-    entityType: "tax_preparer_handoffs",
-    entityId: String(handoffId),
-    metadata: { bundleUrl: storageKey },
-  });
-
-  return { bundleUrl: storageKey, storageKey };
+  // Fail closed until authenticated private export storage is implemented.
+  void input;
+  throw new Error("Private handoff export is temporarily unavailable");
 }
