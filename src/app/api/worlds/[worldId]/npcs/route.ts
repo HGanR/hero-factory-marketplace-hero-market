@@ -8,6 +8,7 @@ import { getDb } from "@/lib/db";
 import { getAuthedUserId } from "@/lib/api/auth";
 import { getWorldById } from "@/lib/api/worlds-helpers";
 import crypto from "crypto";
+import { requireSameOrigin } from "@/lib/security/engine-route-access";
 
 export async function GET(
   request: NextRequest,
@@ -65,6 +66,7 @@ export async function POST(
     const userId = await getAuthedUserId();
     if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+    try { requireSameOrigin(request); } catch { return NextResponse.json({ error: "Same-origin request required" }, { status: 403 }); }
     let body: { agentId?: string; placementJson?: unknown; role?: string; voiceProfile?: string };
     try {
       body = await request.json();
@@ -72,7 +74,8 @@ export async function POST(
       body = {};
     }
 
-    const agentId = String(body.agentId ?? "default").slice(0, 80);
+    const agentId = typeof body.agentId === "string" ? body.agentId.trim() : "";
+    if (!agentId || agentId.length > 80) return NextResponse.json({ error: "Valid agent ID required" }, { status: 400 });
     const placementJson = body.placementJson ?? { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] };
 
     const db = await getDb();
@@ -81,6 +84,12 @@ export async function POST(
     if (Number(world.ownerId) !== userId) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
+
+    // Private agents may only be assigned by their creator. Published agents
+    // owned by others require a separate verified entitlement before assignment.
+    const [agentRows] = (await db.execute(sql`SELECT id FROM platform_agents WHERE id = ${agentId} AND creatorId = ${userId} AND status <> 'archived' LIMIT 1`)) as any;
+    const authorizedAgents = Array.isArray(agentRows) ? agentRows : agentRows?.rows ?? [];
+    if (!authorizedAgents.length) return NextResponse.json({ error: "Agent assignment not authorized" }, { status: 403 });
 
     const id = crypto.randomUUID();
     const role = body.role ?? null;
