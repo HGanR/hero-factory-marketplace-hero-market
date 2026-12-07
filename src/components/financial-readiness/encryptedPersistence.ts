@@ -40,8 +40,23 @@ export async function writeEncryptedState(
 ): Promise<void> {
   if (signal.aborted) throw new Error("Vault locked");
   await verifyOwner(owner);
+  const key = storageKey(owner);
+  const previous = localStorage.getItem(key);
   const envelope = await sealFinancialRecord(state, passphrase, owner, RECORD);
   await verifyOwner(owner);
   if (signal.aborted) throw new Error("Vault locked");
-  localStorage.setItem(storageKey(owner), JSON.stringify(envelope));
+  const commit = () => {
+    if (signal.aborted) throw new Error("Vault locked");
+    if (localStorage.getItem(key) !== previous) throw new Error("Vault record changed during save");
+    localStorage.setItem(key, JSON.stringify(envelope));
+  };
+  // Web Locks serializes the compare-and-write across cooperating tabs.
+  if (typeof navigator !== "undefined" && navigator.locks) {
+    await navigator.locks.request(key, { signal }, async () => {
+      await verifyOwner(owner);
+      commit();
+    });
+  } else {
+    commit();
+  }
 }
