@@ -1,0 +1,27 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {normalizeFinancialCsv} from "../../src/lib/accounting/private-document-analysis";
+import {prepareTransactionReview, summarizeCalendarPeriods, reconcileStatement} from "../../src/lib/accounting/private-transaction-review";
+import {reportEntityAccounts,reconcileScopedStatement} from "../../src/lib/accounting/private-entity-reporting";
+test("financial pipeline requires explicit review and preserves entity boundaries",()=>{
+ const bytes=new TextEncoder().encode('Date,Description,Amount\n2026-01-01,Customer,100.10\n2026-04-01,Office,-20.05\n2026-04-01,Office,-20.05\n2026-02-30,Invalid,5').buffer;
+ const normalized=normalizeFinancialCsv(bytes,{date:0,description:1,amount:2,header:true,positiveMeans:"inflow"});
+ assert.equal(normalized.rejected.length,1);
+ assert.deepEqual(normalized.transactions.map(r=>r.cents),[10010,-2005,-2005]);
+ const rows=prepareTransactionReview(normalized.transactions);
+ assert.equal(rows[2].possibleDuplicate,true);
+ assert.equal(summarizeCalendarPeriods(rows,2026).annual.pending,3);
+ rows[0].category="operating_revenue";rows[1].category="operating_expense";rows[2].duplicateDisposition="exclude";
+ const report=summarizeCalendarPeriods(rows,2026);
+ assert.equal(report.quarterly[0].totals.operating_revenue.inflowCents,10010);
+ assert.equal(report.quarterly[1].totals.operating_expense.outflowCents,2005);
+ assert.equal(reconcileStatement(rows,0,8005,1).balanced,false);
+ assert.equal(reconcileStatement(rows,0,8005,0).balanced,true);
+ const scope={owner:"101",entityId:"A",accountId:"checking",documentId:"doc1"};
+ const statement={scope,rows,rejectedCount:1};
+ const other={...statement,scope:{...scope,entityId:"B",documentId:"doc2"}};
+ assert.equal(reportEntityAccounts([statement,other],"101","A",2026).accounts[0].annual.included,2);
+ assert.throws(()=>reportEntityAccounts([statement,statement],"101","A",2026));
+ assert.throws(()=>reportEntityAccounts([statement],"202","A",2026));
+ assert.throws(()=>reconcileScopedStatement(statement,{...scope,accountId:"other"},0,8005));
+});
