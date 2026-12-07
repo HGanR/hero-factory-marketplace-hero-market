@@ -1,7 +1,7 @@
 "use client";
 import { useState, useRef } from "react";
 type Recipient = { id: number; username: string; email?: string };
-export default function PrivateWorldAssetDelivery({recipients}:{recipients:Recipient[]}) {
+export default function PrivateWorldAssetDelivery({recipients,onDelivered}:{recipients:Recipient[];onDelivered?:()=>Promise<void>}) {
   const [recipient,setRecipient]=useState("");
   const [name,setName]=useState("");
   const [file,setFile]=useState<File|null>(null);
@@ -21,6 +21,7 @@ export default function PrivateWorldAssetDelivery({recipients}:{recipients:Recip
       if(!response.ok || !result.ok) throw new Error(result.error || "Delivery failed");
       setMessage("Building delivered to the member's asset library and Executive Inbox.");
       setFile(null);setName("");if(fileInput.current) fileInput.current.value="";
+      if(onDelivered) void onDelivered().catch(()=>{});
     } catch(e) {setMessage(e instanceof Error?e.message:"Delivery failed");}
     finally {setBusy(false);}
   }
