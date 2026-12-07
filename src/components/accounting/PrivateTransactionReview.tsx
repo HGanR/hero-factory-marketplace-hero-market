@@ -3,12 +3,14 @@ import { useState } from "react";
 import { normalizeFinancialCsv, type FinancialColumnMapping } from "@/lib/accounting/private-document-analysis";
 import { categories, prepareTransactionReview, summarizeReviewedTransactions, type ReviewedTransaction, type Category } from "@/lib/accounting/private-transaction-review";
 
-import { type StatementScope } from "@/lib/accounting/private-entity-reporting";
+import { reconcileScopedStatement, type StatementScope } from "@/lib/accounting/private-entity-reporting";
 
 export function PrivateTransactionReview({read, signal, owner, documentId}: {read:()=>Promise<ArrayBuffer>; signal:AbortSignal; owner:string; documentId:string}) {
   const [entityId,setEntityId]=useState("");
   const [accountId,setAccountId]=useState("");
   const [scope,setScope]=useState<StatementScope|null>(null);
+  const [opening,setOpening]=useState("");
+  const [closing,setClosing]=useState("");
   const [mapping,setMapping]=useState<FinancialColumnMapping>({date:0,description:1,amount:2,header:true,positiveMeans:"inflow"});
   const [rows,setRows]=useState<ReviewedTransaction[]>([]);
   const [rejected,setRejected]=useState<{row:number;reason:string}[]>([]);
@@ -19,7 +21,7 @@ export function PrivateTransactionReview({read, signal, owner, documentId}: {rea
   async function analyze(){
     if(busy || signal.aborted || !entityId.trim() || !accountId.trim())return;
     const selectedScope={owner,documentId,entityId:entityId.trim(),accountId:accountId.trim()};
-    setScope(null);
+    setScope(null);setOpening("");setClosing("");
     setBusy(true);setRows([]);setRejected([]);setLoaded(false);setMessage("");setPage(0);
     let bytes:ArrayBuffer|undefined;
     try {
@@ -34,6 +36,15 @@ export function PrivateTransactionReview({read, signal, owner, documentId}: {rea
   }
   let summary:ReturnType<typeof summarizeReviewedTransactions>|null=null;
   try{summary=summarizeReviewedTransactions(rows);}catch{}
+  function parseBalance(value:string):number {
+    if(!/^[+-]?\d{1,12}(?:\.\d{1,2})?$/.test(value.trim()))throw new Error("Invalid balance");
+    const [whole,fraction=""]=value.trim().replace(/^[+-]/,"").split(".");
+    return (Number(whole)*100+Number(fraction.padEnd(2,"0")))*(value.trim().startsWith("-")?-1:1);
+  }
+  let reconciliation:ReturnType<typeof reconcileScopedStatement>|null=null;
+  if(loaded&&scope&&opening.trim()&&closing.trim()){
+    try{reconciliation=reconcileScopedStatement({scope,rows,rejectedCount:rejected.length},{owner,documentId,entityId:entityId.trim(),accountId:accountId.trim()},parseBalance(opening),parseBalance(closing));}catch{}
+  }
   return <section className="space-y-3 border rounded-lg p-4">
     <h4 className="font-semibold">Local CSV transaction review</h4>
     <p>Temporary review only. No upload, AI submission or saved ledger. Use ISO dates and signed decimal amounts. Column numbers start at 1.</p>
@@ -50,6 +61,19 @@ export function PrivateTransactionReview({read, signal, owner, documentId}: {rea
     {rejected.length>0&&<details><summary>Rejected rows (first 100)</summary>{rejected.slice(0,100).map(r=><p key={r.row}>Row {r.row}: {r.reason}</p>)}</details>}
     <div className="overflow-x-auto"><table><thead><tr><th>Date</th><th>Description</th><th>Amount</th><th>Category</th><th>Duplicate</th></tr></thead><tbody>{rows.slice(page*50,page*50+50).map((r,i)=><tr key={r.row}><td>{r.date}</td><td className="break-all">{r.description}</td><td>{(r.cents/100).toFixed(2)}</td><td><select aria-label={"Category row "+r.row} value={r.category??""} onChange={e=>edit(page*50+i,{category:categories.includes(e.target.value as Category)?e.target.value as Category:null})}><option value="">Unreviewed</option>{categories.map(c=><option key={c} value={c}>{c.replace(/_/g," ")}</option>)}</select>{r.suggestion&&<small> Suggested: {r.suggestion}</small>}</td><td>{r.possibleDuplicate?<select aria-label={"Duplicate row "+r.row} value={r.duplicateDisposition??""} onChange={e=>edit(page*50+i,{duplicateDisposition:e.target.value==="include"?"include":e.target.value==="exclude"?"exclude":null})}><option value="">Resolve</option><option value="include">Include</option><option value="exclude">Exclude</option></select>:"—"}</td></tr>)}</tbody></table></div>
     <button type="button" disabled={page===0} onClick={()=>setPage(p=>p-1)}>Previous</button> <button type="button" disabled={(page+1)*50>=rows.length} onClick={()=>setPage(p=>p+1)}>Next</button>
-    <p>{summary&&summary.complete&&rejected.length===0&&rows.length>0?"Classification complete; reconciliation still required.":"Review incomplete or totals unavailable."}</p></>}
+    <section className="border rounded-lg p-3 space-y-2">
+      <h5 className="font-semibold">Statement reconciliation</h5>
+      <p>Enter balances from the same account statement, using signed decimal amounts in its currency.</p>
+      <label className="block">Opening balance <input inputMode="decimal" maxLength={16} value={opening} onChange={e=>setOpening(e.target.value)}/></label>
+      <label className="block">Closing balance <input inputMode="decimal" maxLength={16} value={closing} onChange={e=>setClosing(e.target.value)}/></label>
+      {reconciliation?<div role="status">
+        <p>Net movement: {(reconciliation.movementCents/100).toFixed(2)}</p>
+        <p>Expected closing balance: {(reconciliation.expectedClosingCents/100).toFixed(2)}</p>
+        <p>Difference (actual minus expected): {(reconciliation.differenceCents/100).toFixed(2)}</p>
+        <p>Unresolved duplicates: {reconciliation.unresolved}; rejected rows: {reconciliation.rejectedCount}</p>
+        <p>{reconciliation.balanced?"Statement balances mathematically.":"Statement not reconciled."}</p>
+      </div>:<p>Enter valid opening and closing balances to reconcile.</p>}
+      <p>{summary?.complete&&reconciliation?.balanced&&rows.length>0&&summary.included>0?"Classification and arithmetic reconciliation complete. Independent statement verification still required.":"Review not ready for reporting."}</p>
+    </section></>}
   </section>;
 }
