@@ -3,11 +3,13 @@ import { useRef, useState } from "react";
 import { normalizeFinancialCsv, type FinancialColumnMapping } from "@/lib/accounting/private-document-analysis";
 import { categories, prepareTransactionReview, summarizeReviewedTransactions, type ReviewedTransaction, type Category } from "@/lib/accounting/private-transaction-review";
 
-import { reconcileScopedStatement, type StatementScope } from "@/lib/accounting/private-entity-reporting";
+import { reportEntityAccounts, reconcileScopedStatement, type StatementScope } from "@/lib/accounting/private-entity-reporting";
 
 import type { ReviewedSnapshot } from "@/lib/accounting/private-reviewed-ledger";
 export function PrivateTransactionReview({read, signal, owner, documentId, save, restore}: {read:()=>Promise<ArrayBuffer>; signal:AbortSignal; owner:string; documentId:string; save:(snapshot:ReviewedSnapshot)=>Promise<string>; restore:(id:string)=>Promise<ReviewedSnapshot>}) {
   const operation=useRef(false);
+  const [reportYear,setReportYear]=useState("2026");
+  const [period,setPeriod]=useState("annual");
   const [currency,setCurrency]=useState("USD");
   const [snapshotId,setSnapshotId]=useState("");
   const [entityId,setEntityId]=useState("");
@@ -49,6 +51,11 @@ export function PrivateTransactionReview({read, signal, owner, documentId, save,
   if(loaded&&scope&&opening.trim()&&closing.trim()){
     try{reconciliation=reconcileScopedStatement({scope,rows,rejectedCount:rejected.length},{owner,documentId,entityId:entityId.trim(),accountId:accountId.trim()},parseBalance(opening),parseBalance(closing));}catch{}
   }
+  let report:ReturnType<typeof reportEntityAccounts>["accounts"][number]|undefined;
+  if(scope&&loaded&&summary?.complete&&summary.included&&reconciliation?.balanced&&/^[0-9]{4}$/.test(reportYear)){
+    try{report=reportEntityAccounts([{scope,rows,rejectedCount:rejected.length}],owner,scope.entityId,Number(reportYear)).accounts[0];}catch{}
+  }
+  const reportPeriods=report?(period==="monthly"?report.monthly.map(p=>({label:"Month "+p.month,...p})):period==="quarterly"?report.quarterly.map(p=>({label:"Quarter "+p.quarter,...p})):[{label:reportYear,...report.annual}]):[];
   async function persist(){
     if(operation.current||busy||signal.aborted||!scope||!summary?.complete||!reconciliation?.balanced||!summary.included||!["USD","EUR","GBP","CAD","AUD"].includes(currency))return;
     operation.current=true;setBusy(true);setMessage("");
@@ -104,6 +111,19 @@ export function PrivateTransactionReview({read, signal, owner, documentId, save,
       <p>{summary?.complete&&reconciliation?.balanced&&rows.length>0&&summary.included>0?"Classification and arithmetic reconciliation complete. Independent statement verification still required.":"Review not ready for reporting."}</p>
       <label>Currency <select disabled={busy} value={currency} onChange={e=>setCurrency(e.target.value)}>{["USD","EUR","GBP","CAD","AUD"].map(c=><option key={c}>{c}</option>)}</select></label>
       <button type="button" disabled={busy||!summary?.complete||!summary.included||!reconciliation?.balanced} onClick={()=>void persist()}>Save encrypted snapshot</button>
+    </section>
+    <section className="border rounded-lg p-3 space-y-2">
+      <h5 className="font-semibold">Statement financial reports</h5>
+      <p>Single reviewed statement only. Calendar periods, {currency}. Cash movements by approved classification; not a profit and loss statement or tax return. No aggregation across saved snapshots.</p>
+      <label>Calendar year <input inputMode="numeric" maxLength={4} value={reportYear} onChange={e=>setReportYear(e.target.value)}/></label>
+      <label>Period <select value={period} onChange={e=>setPeriod(e.target.value)}><option value="annual">Annual</option><option value="quarterly">Quarterly</option><option value="monthly">Monthly</option></select></label>
+      {!report?<p>Complete classification and reconciliation before reporting.</p>:<>
+        <p>Transactions outside selected year: {report.outsideYear}</p>
+        {reportPeriods.map(p=><details key={p.label} open={period==="annual"}><summary>{p.label} — {p.included} included transactions</summary>
+          <table className="w-full"><thead><tr><th>Classification</th><th>Inflows</th><th>Outflows</th></tr></thead><tbody>{categories.map(c=><tr key={c}><td>{c.replace(/_/g," ")}</td><td>{(p.totals[c].inflowCents/100).toFixed(2)}</td><td>{(p.totals[c].outflowCents/100).toFixed(2)}</td></tr>)}</tbody></table>
+          <p>Excluded duplicates: {p.excluded}</p>
+        </details>)}
+      </>}
     </section></>}
   </section>;
 }
