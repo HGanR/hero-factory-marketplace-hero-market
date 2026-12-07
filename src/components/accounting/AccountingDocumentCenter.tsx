@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
+import { PrivateDocumentVault } from "./PrivateDocumentVault";
 import { useAccountingPreAccounting } from "./AccountingPreAccountingContext";
 import type { DocumentIntakeTag } from "@/lib/accounting/pre-accounting/types";
 import {
@@ -206,8 +207,9 @@ export function AccountingDocumentCenter() {
 
   return (
     <div className="space-y-6">
+      <PrivateDocumentVault />
       <p className="text-sm text-slate-400">
-        Financial file uploads are temporarily unavailable while private storage is being secured. Keep original documents on your device; do not enter sensitive identifiers in placeholders.
+        Server uploads remain paused. Use the private vault above for local encrypted storage. Private documents are not yet linked to accounting reports or handoff packages. Do not enter sensitive identifiers in placeholders.
       </p>
 
       {uploadError && (
