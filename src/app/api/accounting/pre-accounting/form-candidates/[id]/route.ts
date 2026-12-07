@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { getFinancialMemberId } from "@/lib/accounting/private-member-session";
 import { getDb } from "@/lib/db";
-import { accountingProfiles, taxFormCandidates } from "@/lib/db/schema.pre-accounting";
+import { accountingProfiles, accountingDocumentRecords, taxFormCandidates } from "@/lib/db/schema.pre-accounting";
 import { insertAccountingAuditLog } from "@/lib/accounting/pre-accounting/server/audit";
 import {
   resolveReviewItemsForFormSupportGap,
@@ -25,11 +25,6 @@ function parseMissingJson(raw: string | null | undefined): string[] {
   }
 }
 
-function normalizeAttachedIds(raw: unknown): string {
-  if (!Array.isArray(raw)) return JSON.stringify([]);
-  const nums = raw.filter((x): x is number => typeof x === "number" && Number.isFinite(x)).map((n) => Math.floor(n));
-  return JSON.stringify(nums);
-}
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -40,7 +35,7 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     const formId = Number((await ctx.params).id);
-    if (!Number.isFinite(formId)) {
+    if (!Number.isSafeInteger(formId) || formId <= 0) {
       return NextResponse.json({ error: "Invalid id" }, { status: 400 });
     }
     const body = (await request.json()) as {
@@ -70,8 +65,11 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
       patch.supportGapNote = body.supportGapNote ? String(body.supportGapNote).slice(0, 8000) : null;
     }
     if (body.attachedDocumentIdsJson !== undefined) {
-      patch.attachedDocumentIdsJson =
-        body.attachedDocumentIdsJson === null ? null : normalizeAttachedIds(body.attachedDocumentIdsJson);
+      const ids = body.attachedDocumentIdsJson;
+      if (ids !== null && (!Array.isArray(ids) || ids.length > 500 || ids.some(id => !Number.isSafeInteger(id) || id <= 0))) {
+        return NextResponse.json({ error: "Invalid document references" }, { status: 400 });
+      }
+      patch.attachedDocumentIdsJson = ids === null ? null : JSON.stringify([...new Set(ids)]);
     }
     if (Object.keys(patch).length === 0) {
       return NextResponse.json({ error: "No valid fields" }, { status: 400 });
@@ -96,7 +94,18 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    await db.update(taxFormCandidates).set(patch).where(eq(taxFormCandidates.id, formId));
+    if (typeof patch.attachedDocumentIdsJson === "string") {
+      const ids = JSON.parse(patch.attachedDocumentIdsJson) as number[];
+      if (ids.length) {
+        const documents = await db.select({ id: accountingDocumentRecords.id })
+          .from(accountingDocumentRecords)
+          .where(and(eq(accountingDocumentRecords.accountingProfileId, profileId), inArray(accountingDocumentRecords.id, ids)));
+        if (new Set(documents.map(document => document.id)).size !== ids.length) {
+          return NextResponse.json({ error: "Invalid document references" }, { status: 400 });
+        }
+      }
+    }
+    await db.update(taxFormCandidates).set(patch).where(and(eq(taxFormCandidates.id, formId), eq(taxFormCandidates.accountingProfileId, profileId)));
 
     await insertAccountingAuditLog({
       accountingProfileId: profileId,
@@ -110,7 +119,7 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
     try {
       await enrichFormCandidatesForProfile(profileId);
     } catch (e) {
-      console.error("[enrich after form PATCH]", e);
+      console.error("[enrich after form PATCH] failed");
     }
 
     const updated = await db.select().from(taxFormCandidates).where(eq(taxFormCandidates.id, formId)).limit(1);
@@ -135,7 +144,7 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
 
     return NextResponse.json({ ok: true, formCandidate: updated[0] ?? null });
   } catch (e) {
-    console.error("[form-candidate PATCH]", e);
+    console.error("[form-candidate PATCH] failed");
     return NextResponse.json({ error: "Update failed" }, { status: 500 });
   }
 }
