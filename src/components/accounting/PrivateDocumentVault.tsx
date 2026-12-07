@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { savePrivateDocument, listPrivateDocuments, readPrivateDocument, deletePrivateDocument, exportPrivateDocument, restorePrivateDocument, type DocumentMetadata } from "@/lib/accounting/private-document-store";
 import { encodeDocumentBackup, decodeDocumentBackup } from "@/lib/accounting/private-document-backup";
+import { saveReviewedSnapshot, readReviewedSnapshot } from "@/lib/accounting/private-reviewed-ledger";
 import { PrivateTransactionReview } from "./PrivateTransactionReview";
 type Session = { owner: string; passphrase: string; controller: AbortController };
 export function PrivateDocumentVault() {
@@ -122,7 +123,17 @@ export function PrivateDocumentVault() {
       </li>)}</ul>
       {reviewId && session.current && <div key={reviewId}>
         <button type="button" onClick={()=>{if(window.confirm("Close and discard temporary transaction review?"))setReviewId(null);}}>Close review</button>
-        <PrivateTransactionReview owner={session.current.owner} documentId={reviewId} signal={session.current.controller.signal} read={async()=>{
+        <PrivateTransactionReview owner={session.current.owner} documentId={reviewId} save={async snapshot=>{
+          const current=session.current;
+          if(!current||current.controller.signal.aborted||snapshot.statement.scope.owner!==current.owner||snapshot.statement.scope.documentId!==reviewId)throw new Error("Scope mismatch");
+          return saveReviewedSnapshot(current.owner,current.passphrase,snapshot,current.controller.signal);
+        }} restore={async id=>{
+          const current=session.current;
+          if(!current||current.controller.signal.aborted)throw new Error("Vault locked");
+          const snapshot=await readReviewedSnapshot(current.owner,current.passphrase,id,current.controller.signal);
+          if(snapshot.statement.scope.documentId!==reviewId)throw new Error("Scope mismatch");
+          return snapshot;
+        }} signal={session.current.controller.signal} read={async()=>{
           const current=session.current;
           if(!current || current.controller.signal.aborted)throw new Error("Vault locked");
           return readPrivateDocument(current.owner,reviewId,current.passphrase,current.controller.signal);
