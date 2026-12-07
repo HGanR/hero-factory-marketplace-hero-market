@@ -122,7 +122,7 @@ export function PrivateDocumentVault() {
       </li>)}</ul>
       {reviewId && session.current && <div key={reviewId}>
         <button type="button" onClick={()=>{if(window.confirm("Close and discard temporary transaction review?"))setReviewId(null);}}>Close review</button>
-        <PrivateTransactionReview signal={session.current.controller.signal} read={async()=>{
+        <PrivateTransactionReview owner={session.current.owner} documentId={reviewId} signal={session.current.controller.signal} read={async()=>{
           const current=session.current;
           if(!current || current.controller.signal.aborted)throw new Error("Vault locked");
           return readPrivateDocument(current.owner,reviewId,current.passphrase,current.controller.signal);
