@@ -104,25 +104,23 @@ export async function POST(request: NextRequest) {
 
     const terrainSeed = Math.floor(Math.random() * 1_000_000);
     const descVal = description?.trim() || null;
-    await db.execute(
-      sql`INSERT INTO worlds (id, ownerId, name, description, visibility, terrainSeed, biomeType, status)
-          VALUES (${worldId}, ${userId}, ${name.trim()}, ${descVal}, ${"private"}, ${terrainSeed}, ${"green-terrain"}, ${"draft"})`
-    );
-
-    await db.insert(worldVersions).values({
-      id: draftVersionId,
-      worldId,
-      versionType: "draft",
-      versionNumber: 1,
+    await db.transaction(async (tx) => {
+      await tx.execute(
+        sql`INSERT INTO worlds (id, ownerId, name, description, visibility, terrainSeed, biomeType, status)
+            VALUES (${worldId}, ${userId}, ${name.trim()}, ${descVal}, ${"private"}, ${terrainSeed}, ${"green-terrain"}, ${"draft"})`
+      );
+      await tx.insert(worldVersions).values({
+        id: draftVersionId,
+        worldId,
+        versionType: "draft",
+        versionNumber: 1,
+      });
     });
-
-    const [rows] = (await db.execute(
-      sql`SELECT id, name, description, visibility, terrainSeed, biomeType, status, createdAt, updatedAt FROM worlds WHERE id = ${worldId} LIMIT 1`
-    )) as any;
-    const created = Array.isArray(rows) ? rows[0] : rows?.rows?.[0] ?? rows;
-    if (!created) {
-      throw new Error("World created but could not be retrieved");
-    }
+    const created = {
+      id: worldId, name: name.trim(), description: descVal,
+      visibility: "private", terrainSeed, biomeType: "green-terrain", status: "draft",
+      createdAt: new Date(), updatedAt: new Date(),
+    };
 
     return NextResponse.json(
       {
@@ -141,24 +139,9 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (e) {
-    const err = e as Error & { code?: string; errno?: number };
     console.error("[api/worlds POST]", e);
-    const message = String(err?.message ?? "Unknown error");
-    let hint = "Failed to create world";
-    if (
-      message.includes("doesn't exist") ||
-      message.includes("DATABASE_URL") ||
-      message.includes("ECONNREFUSED") ||
-      message.includes("Access denied") ||
-      message.includes("Unknown database")
-    ) {
-      hint =
-        "Database issue: ensure DATABASE_URL is set. Run: node scripts/run-migration.mjs drizzle/0014_worlds_tables_only.sql";
-    } else if (process.env.NODE_ENV === "development") {
-      hint = message;
-    }
     return NextResponse.json(
-      { error: hint, detail: message },
+      { error: "Unable to create your world. Please try again or contact support." },
       { status: 500 }
     );
   }
