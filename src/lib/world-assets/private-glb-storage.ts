@@ -5,7 +5,7 @@ import { validatePrivateGlb, PRIVATE_GLB_MAX_BYTES } from "./validate-private-gl
 
 const PREFIX = "member-world-glb/";
 function options() {
-  const token = process.env.MEMBER_WORLD_PRIVATE_BLOB_TOKEN?.trim();
+  const token = process.env.MEMBER_WORLD_PRIVATE_BLOB_READ_WRITE_TOKEN?.trim();
   if (!token) throw new Error("PRIVATE_WORLD_STORAGE_NOT_CONFIGURED");
   return { token };
 }
