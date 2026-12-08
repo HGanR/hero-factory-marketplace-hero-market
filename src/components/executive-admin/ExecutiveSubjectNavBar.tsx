@@ -44,7 +44,7 @@ type Props = {
 export function ExecutiveSubjectNavBar({ activeSubjectId, onSelectSubject }: Props) {
   return (
     <nav
-      className="fixed bottom-0 left-0 right-0 z-30 border-t border-cyan-400/25 bg-slate-950/95 shadow-[0_-8px_32px_rgba(0,0,0,0.45)] backdrop-blur-xl pb-[env(safe-area-inset-bottom,0px)]"
+      className="fixed bottom-0 left-0 right-0 z-30 border-t border-cyan-300/80 bg-gradient-to-r from-[#17112e] via-[#071a2b] to-[#102d40] shadow-[0_-3px_24px_#22d3ee44,inset_0_1px_0_#a855f7] backdrop-blur-xl pb-[env(safe-area-inset-bottom,0px)]"
       aria-label="Executive desk subjects"
     >
       <div className="mx-auto max-w-[1920px] px-2 py-2 sm:px-4">
@@ -64,8 +64,8 @@ export function ExecutiveSubjectNavBar({ activeSubjectId, onSelectSubject }: Pro
                 aria-label={subject.shortLabel}
                 className={`group flex min-w-[5rem] min-h-12 shrink-0 flex-col items-center rounded-xl border px-2 py-2 transition sm:min-w-[5.5rem] sm:px-3 ${
                   active
-                    ? "border-cyan-300/60 bg-gradient-to-b from-cyan-400/20 to-violet-500/10 shadow-[0_0_20px_rgba(0,163,255,0.15)]"
-                    : "border-transparent bg-transparent hover:border-[#00A3FF]/20 hover:bg-[#000814]/80"
+                    ? "border-cyan-200 bg-gradient-to-b from-cyan-400/25 to-violet-500/15 shadow-[0_0_14px_#22d3ee88,inset_0_0_12px_#22d3ee55]"
+                    : "border-cyan-900/60 bg-[#061321] hover:border-cyan-300/70 hover:bg-[#102e42]"
                 }`}
               >
                 <span className="relative flex h-8 w-8 items-center justify-center rounded-lg border border-[#00A3FF]/25 bg-[#00050A]/90">
