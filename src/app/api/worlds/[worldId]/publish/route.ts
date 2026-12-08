@@ -3,9 +3,9 @@
  * Owner or admin only. Copies draft placements into published version.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { eq, and } from "drizzle-orm";
+import { eq, and, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { worlds, worldVersions, worldChunkPlacements } from "@/lib/db/schema.worlds";
+import { worlds, worldVersions, worldChunkPlacements, userWorldAssets } from "@/lib/db/schema.worlds";
 import { getAuthedUserId } from "@/lib/api/auth";
 import { verifyToken } from "@/lib/auth";
 import { emitPlatformEvent } from "@/lib/workflow-engine/emit-platform-event";
@@ -76,7 +76,9 @@ export async function POST(
       );
     }
 
-    const [draftVersion] = await db
+    const result = await db.transaction(async tx => {
+    await tx.execute(sql`SELECT id FROM marketplace_users WHERE id = ${world.ownerId} FOR UPDATE`);
+    const [draftVersion] = await tx
       .select()
       .from(worldVersions)
       .where(
@@ -91,12 +93,31 @@ export async function POST(
       );
     }
 
-    const draftChunks = await db
+    const draftChunks = await tx
       .select()
       .from(worldChunkPlacements)
       .where(eq(worldChunkPlacements.worldVersionId, draftVersion.id));
 
-    let [publishedVersion] = await db
+    const counts = new Map<string,number>();
+    for (const chunk of draftChunks) {
+      const items = typeof chunk.placementsJson === "string" ? JSON.parse(chunk.placementsJson) : chunk.placementsJson;
+      if (!Array.isArray(items)) throw new Error("Invalid stored placements");
+      for (const p of items) if (typeof p?.assetId === "string") counts.set(p.assetId,(counts.get(p.assetId) ?? 0)+1);
+    }
+    if (counts.size) {
+      const grants = await tx.select().from(userWorldAssets).where(and(eq(userWorldAssets.userId,world.ownerId),inArray(userWorldAssets.assetId,[...counts.keys()])));
+      for (const grant of grants) {
+        if (grant.licenseScope !== "quantity_based") continue;
+        if (auth.userId !== world.ownerId || (counts.get(grant.assetId) ?? 0) > (grant.remainingPlacements ?? 0)) return NextResponse.json({error:"Restricted placement allowance exceeded"},{status:403});
+        const other = await tx.select({placements:worldChunkPlacements.placementsJson,worldId:worldVersions.worldId}).from(worldChunkPlacements).innerJoin(worldVersions,eq(worldVersions.id,worldChunkPlacements.worldVersionId)).innerJoin(worlds,eq(worlds.id,worldVersions.worldId)).where(eq(worlds.ownerId,world.ownerId));
+        for (const row of other) {
+          if (row.worldId === worldId) continue;
+          const items = typeof row.placements === "string" ? JSON.parse(row.placements) : row.placements;
+          if (!Array.isArray(items) || items.some(p=>p?.assetId===grant.assetId)) return NextResponse.json({error:"Restricted asset already placed in another world"},{status:403});
+        }
+      }
+    }
+    let [publishedVersion] = await tx
       .select()
       .from(worldVersions)
       .where(
@@ -106,13 +127,13 @@ export async function POST(
 
     if (!publishedVersion) {
       const versionId = generateId();
-      await db.insert(worldVersions).values({
+      await tx.insert(worldVersions).values({
         id: versionId,
         worldId,
         versionType: "published",
         versionNumber: 1,
       });
-      [publishedVersion] = await db
+      [publishedVersion] = await tx
         .select()
         .from(worldVersions)
         .where(eq(worldVersions.id, versionId))
@@ -123,12 +144,12 @@ export async function POST(
       return NextResponse.json({ error: "Failed to create published version" }, { status: 500 });
     }
 
-    await db
+    await tx
       .delete(worldChunkPlacements)
       .where(eq(worldChunkPlacements.worldVersionId, publishedVersion.id));
 
     for (const chunk of draftChunks) {
-      await db.insert(worldChunkPlacements).values({
+      await tx.insert(worldChunkPlacements).values({
         id: generateId(),
         worldVersionId: publishedVersion.id,
         chunkKey: chunk.chunkKey,
@@ -136,11 +157,15 @@ export async function POST(
       });
     }
 
-    await db
+    await tx
       .update(worlds)
       .set({ status: "published", updatedAt: new Date() })
       .where(and(eq(worlds.id, worldId), eq(worlds.status, world.status)));
 
+    return {publishedVersion,draftChunks};
+    });
+    if (result instanceof NextResponse) return result;
+    const {publishedVersion,draftChunks} = result;
     try {
       await emitPlatformEvent(
         "world_published",
