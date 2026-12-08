@@ -36,6 +36,7 @@ export function AdminNavBar({
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
 
+  const holo = pathname === "/admin/executive-agent";
   const primary = NAV_ITEMS.slice(0, 6);
   const secondary = NAV_ITEMS.slice(6);
 
@@ -62,7 +63,7 @@ export function AdminNavBar({
         )}
       </>
     );
-    const className = `flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm transition-colors ${
+    const className = `${holo ? "border border-cyan-400/25 bg-gradient-to-b from-[#10334b] to-[#061322] shadow-[inset_0_1px_0_#67e8f955] whitespace-nowrap" : ""} flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm transition-colors ${
       isActive ? "bg-cyan-500/20 text-cyan-300" : "text-slate-400 hover:text-white hover:bg-slate-700/50"
     }`;
     if (item.external) {
@@ -80,9 +81,9 @@ export function AdminNavBar({
   };
 
   return (
-    <nav className="sticky top-0 z-[200] flex items-center justify-between gap-4 border-b border-slate-700/50 bg-slate-900/95 px-6 py-3 backdrop-blur-md">
-      <div className="flex items-center gap-1">
-        <Link href="/admin" className="text-lg font-bold text-white hover:text-cyan-400 transition-colors">
+    <nav className={`sticky top-0 z-[200] flex items-center justify-between gap-4 px-3 py-2 backdrop-blur-md ${holo ? "border-b border-cyan-300/70 bg-[#050f20] shadow-[0_2px_14px_#22d3ee55,0_3px_22px_#a855f744]" : "border-b border-slate-700/50 bg-slate-900/95 sm:px-6 sm:py-3"}`}>
+      <div className="flex min-w-0 flex-wrap items-center gap-1">
+        <Link href="/admin" className={`shrink-0 text-lg font-bold text-white hover:text-cyan-400 transition-colors ${holo ? "rounded-lg border border-violet-400/70 px-3 py-2 shadow-[inset_0_0_14px_#8b5cf644]" : ""}`}>
           Admin Panel
         </Link>
         <span className="text-slate-500 mx-2">|</span>
@@ -114,6 +115,7 @@ export function AdminNavBar({
           </div>
         </div>
       </div>
+      {holo ? <span className="hidden shrink-0 border-y border-cyan-300/60 bg-gradient-to-r from-[#092137] to-[#075269] px-4 py-2 text-xs tracking-widest text-cyan-100 shadow-[0_0_14px_#22d3ee44] xl:block">2060 CREATIVE WORKSPACE</span> : null}
       <button
         type="button"
         onClick={async () => {
