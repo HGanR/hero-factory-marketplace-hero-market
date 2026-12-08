@@ -58,3 +58,11 @@ export const getDb = async () => {
 export { withDbTimeout } from "@/lib/db/db-timeout";
 
 
+
+// Dedicated connection for atomic operations; never share a transaction with another request.
+export async function withIsolatedDb<T>(run: (db: ReturnType<typeof drizzle>) => Promise<T>): Promise<T> {
+  if (!process.env.DATABASE_URL) throw new Error("Database unavailable");
+  const options = mysql2ConnectionOptionsFromUrl(process.env.DATABASE_URL);
+  const conn = typeof options === "string" ? await mysql.createConnection(options) : await mysql.createConnection(options);
+  try { return await run(drizzle(conn)); } finally { await conn.end(); }
+}
