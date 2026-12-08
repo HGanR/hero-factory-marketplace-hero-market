@@ -149,7 +149,7 @@ function generateInitialTrees(): TreeData[] {
 function Terrain({ stadiumPos }: { stadiumPos?: [number,number,number] }) {
   const geo = useMemo(() => {
     const depress = stadiumPos ? { pos: stadiumPos, radius: 45, depth: 3 } : undefined;
-    const g = new THREE.PlaneGeometry(200,200,128,128);
+    const g = new THREE.PlaneGeometry(400,400,256,256);
     g.rotateX(-Math.PI/2);
     const pos=g.attributes.position as THREE.BufferAttribute;
     const cols:number[]=[];
@@ -860,10 +860,10 @@ function Scene(props: SceneProps) {
       {props.cameraState === "world" && (<PlainLabel position={[95, 0, 0]} name="TROO EAST" />)}
       {props.cameraState === "world" && (<PlainLabel position={[-95, 0, 0]} name="TROO WEST" />)}
       {/* Bridges connecting TROO CENTER to N/S/E/W plains */}
-      <Bridge start={[0, 0, 0]} end={[0, 0, -95]} />
-      <Bridge start={[0, 0, 0]} end={[0, 0, 95]} />
-      <Bridge start={[0, 0, 0]} end={[95, 0, 0]} />
-      <Bridge start={[0, 0, 0]} end={[-95, 0, 0]} />
+      <Bridge start={[0, 0, 0]} end={[0, 0, -200]} />
+      <Bridge start={[0, 0, 0]} end={[0, 0, 200]} />
+      <Bridge start={[0, 0, 0]} end={[200, 0, 0]} />
+      <Bridge start={[0, 0, 0]} end={[-200, 0, 0]} />
       {/* Bridge HUDs — direction name + Enter (fly to plain center) */}
       {props.cameraState === "world" && (<BridgePlainHUD position={[0, 0, -65]} name="TROO NORTH" onEnter={() => props.onEnterPlain("TROO NORTH", [0, 0, -95])} />)}
       {props.cameraState === "world" && (<BridgePlainHUD position={[0, 0, 65]} name="TROO SOUTH" onEnter={() => props.onEnterPlain("TROO SOUTH", [0, 0, 95])} />)}
@@ -1161,7 +1161,7 @@ function Scene(props: SceneProps) {
         active={props.worldFirstPerson && props.cameraState === "world" && !props.isEditorMode}
         freeLook={props.worldFreeLook}
         onFreeLookChange={props.onWorldFreeLookChange}
-        terrainBounds={{ minX: -120, maxX: 120, minZ: -120, maxZ: 120 }}
+        terrainBounds={{ minX: -199, maxX: 199, minZ: -199, maxZ: 199 }}
       />
 
       <OrbitControls
