@@ -1,4 +1,6 @@
 "use client";
+import { memberInfrastructure } from "@/lib/world-assets/member-infrastructure";
+import { WorldObjectRenderer } from "@/components/green-terrain/WorldObjects";
 
 import BuildingInteriorLayer from './BuildingInteriorLayer';
 import type {InteriorItem} from '@/lib/world-assets/interior';
@@ -171,6 +173,13 @@ export function WorldPlacementLayer({ chunks, selectedId, onSelect, assetMap = {
   return (
     <group>
       {placements.map((p) => {
+        const included = memberInfrastructure(p.assetId);
+        if (included) return (
+          <group key={p.id} position={p.position} rotation={p.rotation} scale={p.scale}
+            onClick={e=>{e.stopPropagation();onSelect?.(p.id);}}>
+            <WorldObjectRenderer type={included.type} position={[0,0,0]} isSelected={selectedId===p.id}/>
+          </group>
+        );
         const asset = assetMap[p.assetId];
         const modelUrl = asset?.modelUrl;
         const glbUrl = resolveModelUrl(modelUrl);
