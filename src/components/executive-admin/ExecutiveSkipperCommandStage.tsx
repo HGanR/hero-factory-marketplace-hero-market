@@ -63,12 +63,12 @@ export function ExecutiveSkipperCommandStage({
 
   return (
     <ExecutiveAtmosphereCanvas
-      className="space-y-3"
+      className="space-y-4 rounded-2xl border border-white/10 bg-slate-950/50 p-3 sm:p-5"
       config={
         atmosphere ?? {
-          gridOpacity: 0.35,
+          gridOpacity: 0,
           sweepDurationSec: 12,
-          scanLineOpacity: 0.12,
+          scanLineOpacity: 0,
           parallaxOffset: 0.14,
           motionEnabled: true,
         }
@@ -110,8 +110,8 @@ export function ExecutiveSkipperCommandStage({
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 lg:h-[min(52vh,460px)] lg:min-h-[240px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-4">
-          <div className="relative mx-auto flex h-[min(38vh,300px)] min-h-[220px] w-full min-w-0 max-w-xl lg:mx-0 lg:h-full lg:max-h-none lg:max-w-none">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:items-stretch">
+          <div className="relative mx-auto flex h-[clamp(240px,34dvh,340px)] min-h-[240px] w-full min-w-0 max-w-xl lg:mx-0 lg:h-[420px] lg:max-h-none lg:max-w-none">
             <div
               className="pointer-events-none absolute -inset-2 rounded-[1.75rem] border opacity-70 transition-[border-color,box-shadow] duration-500 lg:-inset-3"
               style={{
@@ -138,9 +138,6 @@ export function ExecutiveSkipperCommandStage({
                     paused={cinematic.performance.animationsPaused}
                   />
                 ) : null}
-                <div className="pointer-events-none absolute left-2 top-2 rounded border border-[#00A3FF]/25 bg-[#000814]/80 px-1.5 py-0.5 text-[7px] uppercase tracking-[0.18em] text-[#00A3FF]/70 md:left-3 md:top-3 md:text-[8px]">
-                  Flux {Math.round(180 + displayIntensity * 120)} KB/s
-                </div>
                 <div className="pointer-events-none absolute right-2 top-2 max-w-[55%] truncate rounded-full border border-[#00A3FF]/35 bg-[#00050A]/85 px-2 py-0.5 text-[8px] font-semibold uppercase tracking-[0.16em] text-[#00A3FF] md:right-3 md:top-3 md:max-w-none md:px-3 md:py-1 md:text-[10px] md:tracking-[0.2em]">
                   {ambientPulse ? "Signal pulse" : orbStandbyLabel}
                 </div>
@@ -159,7 +156,7 @@ export function ExecutiveSkipperCommandStage({
           </div>
 
           <div
-            className="flex h-[min(34vh,280px)] min-h-[200px] min-w-0 transition-[transform,opacity] duration-500 lg:h-full lg:min-h-0"
+            className="flex h-[clamp(320px,48dvh,480px)] min-h-[320px] min-w-0 transition-[transform,opacity] duration-500 lg:h-[420px] lg:min-h-0"
             style={{
               transform: cinematic?.commandFocus.active ? `scale(var(--cmd-focus-hud-scale, 1.008))` : undefined,
               opacity: cinematic?.commandFocus.active ? 1 : 0.98,
