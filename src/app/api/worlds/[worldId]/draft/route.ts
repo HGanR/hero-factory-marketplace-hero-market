@@ -102,7 +102,10 @@ export async function PUT(
     const supported=await db.select({id:worldLibraryAssets.id,modelUrl:worldLibraryAssets.modelUrl}).from(worldLibraryAssets).where(inArray(worldLibraryAssets.modelUrl,INTERIOR_MODELS));
     try{validatePlacementInteriors(chunks,new Map(supported.map(a=>[a.id,a.modelUrl])));}
     catch(error){return NextResponse.json({error:error instanceof Error?error.message:'Invalid interior'},{status:400});}
-    let [draftVersion] = await db
+    // Serialize saves for each owner's worlds, including simultaneous requests.
+    const rejected = await withIsolatedDb(isolated => isolated.transaction(async tx => {
+      await tx.execute(sql`SELECT id FROM marketplace_users WHERE id = ${world.ownerId} FOR UPDATE`);
+    let [draftVersion] = await tx
       .select()
       .from(worldVersions)
       .where(
@@ -112,7 +115,7 @@ export async function PUT(
 
     if (!draftVersion) {
       const versionId = generateId();
-      const [latestPublished] = await db
+      const [latestPublished] = await tx
         .select()
         .from(worldVersions)
         .where(
@@ -121,13 +124,13 @@ export async function PUT(
         .limit(1);
       const nextVersion = (latestPublished?.versionNumber ?? 0) + 1;
 
-      await db.insert(worldVersions).values({
+      await tx.insert(worldVersions).values({
         id: versionId,
         worldId,
         versionType: "draft",
         versionNumber: nextVersion,
       });
-      [draftVersion] = await db
+      [draftVersion] = await tx
         .select()
         .from(worldVersions)
         .where(eq(worldVersions.id, versionId))
@@ -135,12 +138,9 @@ export async function PUT(
     }
 
     if (!draftVersion) {
-      return NextResponse.json({ error: "Failed to resolve draft version" }, { status: 500 });
+      throw new Error("Failed to resolve draft version");
     }
 
-    // Serialize saves for each owner's worlds, including simultaneous requests.
-    const rejected = await withIsolatedDb(isolated => isolated.transaction(async tx => {
-      await tx.execute(sql`SELECT id FROM marketplace_users WHERE id = ${world.ownerId} FOR UPDATE`);
       const counts = new Map<string, number>();
       for (const chunk of chunks) {
         if (!Array.isArray(chunk.placementsJson)) return "Invalid placement array";
@@ -173,14 +173,14 @@ export async function PUT(
         if (!chunkKey) continue;
         await tx.insert(worldChunkPlacements).values({id:generateId(),worldVersionId:draftVersion.id,chunkKey,placementsJson:chunk.placementsJson as unknown[]});
       }
-      return null;
+      return {versionId:draftVersion.id};
     }));
-    if (rejected) return NextResponse.json({error:rejected},{status:403});
+    if (typeof rejected === "string") return NextResponse.json({error:rejected},{status:403});
 
     try {
       await emitPlatformEvent(
         "world_draft_saved",
-        { worldId, versionId: draftVersion.id, chunkCount: chunks.length },
+        { worldId, versionId: rejected.versionId, chunkCount: chunks.length },
         auth.userId
       );
     } catch {
@@ -189,7 +189,7 @@ export async function PUT(
 
     return NextResponse.json({
       success: true,
-      versionId: draftVersion.id,
+      versionId: rejected.versionId,
       chunkCount: chunks.length,
     });
   } catch (e) {
