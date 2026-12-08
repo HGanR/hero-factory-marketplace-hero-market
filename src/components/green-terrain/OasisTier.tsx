@@ -5,7 +5,7 @@ import * as THREE from "three";
 
 /** Matches the existing walkable world's 240 x 240 terrain footprint. */
 export const OASIS_WIDTH = 240;
-export const OASIS_HEIGHT = 85;
+export const OASIS_HEIGHT = 160;
 export type WorldTier = "metropolis" | "oasis";
 
 export function OasisPlatform() {
