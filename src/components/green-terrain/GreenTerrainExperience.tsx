@@ -22,7 +22,7 @@ import {STOREFRONT,STOREFRONTS} from '@/lib/world-assets/storefront';
 
 import { useState, useCallback, useEffect, useRef, useMemo, Suspense } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { OrbitControls, Html } from "@react-three/drei";
+import { OrbitControls, Html, Text } from "@react-three/drei";
 import * as THREE from "three";
 import dynamic from "next/dynamic";
 import { GREEN_WORLD_ID, DEFAULT_BUILDINGS, validateLayout, modelUrl, type GreenLayout, type BuildingId, type BuildingState } from "@/lib/troo-world/green-terrain-layout";
@@ -454,64 +454,13 @@ function VeritasLabel({ position, isSelected, onSelect }: {
 }
 
 // ─── Plain labels and bridge HUDs (direction name + Enter) ────────────────────
-function PlainLabel({ position, name }: { position: [number, number, number]; name: string }) {
-  return (
-    <Html position={[position[0], position[1] + 25, position[2]]} center distanceFactor={90} zIndexRange={[40, 50]}>
-      <div style={{
-        background: "rgba(5,25,45,0.9)", border: "2px solid rgba(16,185,129,0.6)",
-        borderRadius: 12, padding: "8px 20px", color: "#10b981",
-        fontFamily: "system-ui", fontSize: 14, fontWeight: 800, letterSpacing: 1.5,
-        whiteSpace: "nowrap", boxShadow: "0 4px 20px rgba(0,0,0,0.5)",
-        backdropFilter: "blur(8px)",
-      }}>
-        {name}
-      </div>
-    </Html>
-  );
-}
-
-function BridgePlainHUD({ position, name, onEnter }: { position: [number, number, number]; name: string; onEnter: () => void }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <Html position={[position[0], position[1] + 12, position[2]]} center distanceFactor={70} zIndexRange={[50, 60]}>
-      <div style={{ fontFamily: "system-ui", userSelect: "none", textAlign: "center" }}>
-        <div
-          onClick={() => setOpen((o) => !o)}
-          style={{
-            background: "rgba(5,25,45,0.95)",
-            border: "2px solid rgba(16,185,129,0.6)",
-            borderRadius: 10,
-            padding: "8px 18px",
-            color: "#10b981",
-            fontSize: 13,
-            fontWeight: 700,
-            cursor: "pointer",
-            whiteSpace: "nowrap",
-            boxShadow: "0 4px 20px rgba(0,0,0,0.5)",
-            backdropFilter: "blur(8px)",
-          }}
-        >
-          🛤️ {name}
-          <span style={{ marginLeft: 8, fontSize: 10, opacity: 0.7 }}>{open ? "▲" : "▼"}</span>
-        </div>
-        {open && (
-          <div style={{ marginTop: 6, background: "rgba(5,12,28,0.97)", border: "1px solid rgba(16,185,129,0.4)", borderRadius: 10, overflow: "hidden", boxShadow: "0 8px 32px rgba(0,0,0,0.7)", minWidth: 180 }}>
-            <button
-              onClick={() => { setOpen(false); onEnter(); }}
-              style={{
-                width: "100%", padding: "10px 16px",
-                background: "linear-gradient(90deg,#0d4a3a,#10b981)",
-                border: "none", color: "#fff", fontSize: 13, fontWeight: 700,
-                cursor: "pointer", textAlign: "left", display: "flex", alignItems: "center", gap: 8,
-              }}
-            >
-              🚪 Enter {name}
-            </button>
-          </div>
-        )}
-      </div>
-    </Html>
-  );
+function TownStreetSign({position,name,onEnter,rotation=0}:{position:[number,number,number];name:string;onEnter:()=>void;rotation?:number}) {
+  return <group position={position} rotation={[0,rotation,0]} onClick={e=>{e.stopPropagation();onEnter();}}>
+    <mesh position={[0,1.6,0]}><cylinderGeometry args={[.09,.12,3.2,12]}/><meshStandardMaterial color="#82939c" metalness={.6} roughness={.4}/></mesh>
+    <mesh position={[0,3.05,0]}><boxGeometry args={[4.4,1.05,.18]}/><meshStandardMaterial color="#e2eee7"/></mesh>
+    <mesh position={[0,3.05,0]}><boxGeometry args={[4.24,.89,.21]}/><meshStandardMaterial color="#075b42" roughness={.6}/></mesh>
+    {[0,Math.PI].map(angle=><group key={angle} position={[0,3.05,0]} rotation={[0,angle,0]}><Text position={[0,0,.12]} fontSize={.43} color="white" anchorX="center" anchorY="middle" maxWidth={4}>{name}</Text></group>)}
+  </group>;
 }
 
 // Bridge/road connecting plains — street-style asphalt with center line (matches Street object)
@@ -853,22 +802,19 @@ function Scene(props: SceneProps) {
       <TownIntersection/><AmbientTown layout={props.layout}/>
       <ImportedTownModels roads={props.layout.objects} onEnterBuilding={props.cameraState==="world"?props.onEnterOffice:undefined} selectedAirportKey={props.selectedAirportKey} selectedAirportPart={props.selectedAirportPart} onSelectAirport={props.onSelectAirport} editorMode={props.isEditorMode} placements={props.layout.imports.filter(p=>props.oasisPreview||p.position[1]<OASIS_HEIGHT)} onFocusAirport={props.onFocusAirport} canFocusAirport={props.cameraState==="world"}/>
       {Object.entries(props.layout.buildings).filter(([,frame])=>frame.visible).map(([id,frame])=><group key={'interior-'+id} position={frame.position} rotation={[0,frame.rotationY,0]} scale={frame.scale}><BuildingInteriorLayer value={frame.interior} allowPosition/>{props.isEditorMode&&(({'nexus-tower':props.nexusSelected,'meridian-tower':props.meridianSelected,'troothhertz-tower':props.troothhertzSelected,'stadium-elyseum':props.stadiumSelected,'veritas-school':props.veritasSelected} as Record<string,boolean>)[id])&&<mesh name={'Building selection ring '+id} position={[0,.12,0]} rotation={[-Math.PI/2,0,0]} raycast={()=>{}}><ringGeometry args={[id==='stadium-elyseum'?74:id==='veritas-school'?38:14,id==='stadium-elyseum'?74.5:id==='veritas-school'?38.5:14.3,96]}/><meshBasicMaterial color="#ffdd44" transparent opacity={.85} side={THREE.DoubleSide} depthWrite={false}/></mesh>}</group>)}
-      {/* Plain labels — TROO CENTER and cardinal plains */}
-      {props.cameraState === "world" && (<PlainLabel position={[0, 0, 20]} name="TROO CENTER" />)}
-      {props.cameraState === "world" && (<PlainLabel position={[0, 0, -95]} name="TROO NORTH" />)}
-      {props.cameraState === "world" && (<PlainLabel position={[0, 0, 95]} name="TROO SOUTH" />)}
-      {props.cameraState === "world" && (<PlainLabel position={[95, 0, 0]} name="TROO EAST" />)}
-      {props.cameraState === "world" && (<PlainLabel position={[-95, 0, 0]} name="TROO WEST" />)}
       {/* Bridges connecting TROO CENTER to N/S/E/W plains */}
       <Bridge start={[0, 0, 0]} end={[0, 0, -200]} />
       <Bridge start={[0, 0, 0]} end={[0, 0, 200]} />
       <Bridge start={[0, 0, 0]} end={[200, 0, 0]} />
       <Bridge start={[0, 0, 0]} end={[-200, 0, 0]} />
-      {/* Bridge HUDs — direction name + Enter (fly to plain center) */}
-      {props.cameraState === "world" && (<BridgePlainHUD position={[0, 0, -65]} name="TROO NORTH" onEnter={() => props.onEnterPlain("TROO NORTH", [0, 0, -95])} />)}
-      {props.cameraState === "world" && (<BridgePlainHUD position={[0, 0, 65]} name="TROO SOUTH" onEnter={() => props.onEnterPlain("TROO SOUTH", [0, 0, 95])} />)}
-      {props.cameraState === "world" && (<BridgePlainHUD position={[65, 0, 0]} name="TROO EAST" onEnter={() => props.onEnterPlain("TROO EAST", [95, 0, 0])} />)}
-      {props.cameraState === "world" && (<BridgePlainHUD position={[-65, 0, 0]} name="TROO WEST" onEnter={() => props.onEnterPlain("TROO WEST", [-95, 0, 0])} />)}
+      {/* Roadside signs replace floating district HUDs. */}
+      {props.cameraState==="world" && !props.isEditorMode && <>
+        <TownStreetSign position={[7,0,20]} name="TROO CENTER" onEnter={()=>props.onEnterPlain("TROO CENTER",[0,0,0])}/>
+        <TownStreetSign position={[7,0,-65]} name="TROO NORTH" onEnter={()=>props.onEnterPlain("TROO NORTH",[0,0,-95])}/>
+        <TownStreetSign position={[-7,0,65]} name="TROO SOUTH" onEnter={()=>props.onEnterPlain("TROO SOUTH",[0,0,95])}/>
+        <TownStreetSign position={[65,0,7]} rotation={Math.PI/2} name="TROO EAST" onEnter={()=>props.onEnterPlain("TROO EAST",[95,0,0])}/>
+        <TownStreetSign position={[-65,0,-7]} rotation={Math.PI/2} name="TROO WEST" onEnter={()=>props.onEnterPlain("TROO WEST",[-95,0,0])}/>
+      </>}
       {/* Procedural grass spikes and rocks retired: they crossed the stadium and its approach. */}
 
       {props.trees.map(t => <Tree key={t.id} data={t} isSelected={t.id === props.selectedTreeId}/>)}
