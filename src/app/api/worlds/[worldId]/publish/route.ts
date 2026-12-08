@@ -4,7 +4,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { eq, and, inArray, sql } from "drizzle-orm";
-import { getDb } from "@/lib/db";
+import { getDb, withIsolatedDb } from "@/lib/db";
 import { worlds, worldVersions, worldChunkPlacements, userWorldAssets } from "@/lib/db/schema.worlds";
 import { getAuthedUserId } from "@/lib/api/auth";
 import { verifyToken } from "@/lib/auth";
@@ -76,7 +76,7 @@ export async function POST(
       );
     }
 
-    const result = await db.transaction(async tx => {
+    const result = await withIsolatedDb(isolated => isolated.transaction(async tx => {
     await tx.execute(sql`SELECT id FROM marketplace_users WHERE id = ${world.ownerId} FOR UPDATE`);
     const [draftVersion] = await tx
       .select()
@@ -163,7 +163,7 @@ export async function POST(
       .where(and(eq(worlds.id, worldId), eq(worlds.status, world.status)));
 
     return {publishedVersion,draftChunks};
-    });
+    }));
     if (result instanceof NextResponse) return result;
     const {publishedVersion,draftChunks} = result;
     try {
