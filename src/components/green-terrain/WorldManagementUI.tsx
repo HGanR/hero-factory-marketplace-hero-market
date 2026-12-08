@@ -180,6 +180,11 @@ export default function WorldManagementUI({
   const [newWorldName, setNewWorldName] = useState("");
   const [isCreating, setIsCreating] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
+  const [assetSearch,setAssetSearch]=useState("");
+  const [pricingOpen,setPricingOpen]=useState(false);
+  const [requestsOpen,setRequestsOpen]=useState(false);
+  const [expandedAssets,setExpandedAssets]=useState<Record<string,boolean>>({});
+  const [layoutDetailsOpen,setLayoutDetailsOpen]=useState(false);
   const [plains, setPlains] = useState<Array<{ id: number; label: string; posX: number; posY: number; posZ: number }>>([]);
   const [showConnectPlainModal, setShowConnectPlainModal] = useState(false);
   const [newPlainName, setNewPlainName] = useState("");
@@ -259,9 +264,7 @@ export default function WorldManagementUI({
   }, [newPlainName, newPlainPos, onPlainAdded, currentWorldId]);
 
   const categories = ["All", ...Array.from(new Set(OBJECT_LIBRARY.map(o => o.category)))];
-  const filteredLibrary = selectedCategory === "All"
-    ? OBJECT_LIBRARY
-    : OBJECT_LIBRARY.filter(o => o.category === selectedCategory);
+  const filteredLibrary = OBJECT_LIBRARY.filter(o => (selectedCategory === "All" || o.category === selectedCategory) && `${o.label} ${o.description} ${o.category}`.toLowerCase().includes(assetSearch.trim().toLowerCase()));
 
   const handleSaveWorld = useCallback(async () => {
     setIsSaving(true);
@@ -693,7 +696,7 @@ export default function WorldManagementUI({
 
         {previewMode&&<p role="status" style={{padding:'8px 14px',margin:0,fontSize:12,color:'#89d9ff'}}>Preview saves stay separate from the live town.</p>}
         {/* Tab content */}
-        <div style={{ flex: 1, overflowY: "auto", padding: "12px 14px", display: "flex", flexDirection: "column", gap: 8 }}>
+        <div style={{ flex: 1, overflowY: "auto", overscrollBehavior: "contain", minHeight: 0, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 8 }}>
 
           {/* ── Worlds tab ── */}
           {activeTab === "worlds" && (
@@ -742,13 +745,14 @@ export default function WorldManagementUI({
           )}
 
           {/* ── Library tab ── */}
-          {activeTab === "library" && <MemberPropertyRequests onStage={saveReady?onStageMemberProperty:undefined}/>}
+          {activeTab === "library" && <><button type="button" aria-expanded={requestsOpen} onClick={()=>setRequestsOpen(v=>!v)}>{requestsOpen?"▾":"▸"} Member property requests</button>{requestsOpen&&<MemberPropertyRequests onStage={saveReady?onStageMemberProperty:undefined}/>}</>}
           {activeTab === "library" && (
             <>
               <div style={{ color: "rgba(255,255,255,0.45)", fontSize: 11, marginBottom: 2 }}>
                 Click <strong style={{ color: "#5a9fd4" }}>+ Place</strong> to drop an object into the world. Enable Editor Mode to move it.
               </div>
 
+              <input aria-label="Search assets" placeholder="Search assets…" value={assetSearch} onChange={e=>setAssetSearch(e.target.value)} style={{width:"100%",boxSizing:"border-box",padding:8,borderRadius:6,background:"#14253a",color:"white",border:"1px solid #36516b"}}/>
               {/* Category filters */}
               <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 4 }}>
                 {categories.map(cat => (
@@ -768,8 +772,8 @@ export default function WorldManagementUI({
                 ))}
               </div>
 
-              <div style={{color:'#b9e1ff',fontSize:12,display:'grid',gap:8}}>
-                <strong>Marketplace pricing (TROO)</strong>
+              <button type="button" aria-expanded={pricingOpen} onClick={()=>setPricingOpen(v=>!v)}>{pricingOpen?"▾":"▸"} Marketplace pricing (TROO)</button>
+              {pricingOpen&&<div style={{color:'#b9e1ff',fontSize:12,display:'grid',gap:8}}>
                 {!visibilityReady&&<p>Carousel visibility settings unavailable.</p>}
                 <button type="button" disabled={listingBusy} onClick={()=>void loadCatalogPrices()}>Refresh catalog prices</button>
                 {STOREFRONTS.map(asset=>{
@@ -781,8 +785,9 @@ export default function WorldManagementUI({
                   </div>;
                 })}
                 {catalogPrices.filter(row=>!STOREFRONTS.some(a=>a.id===row.id)).map(row=><div key={row.id} style={{display:'grid',gap:4}}><span>{row.name} · {row.status} · {row.tokenPrice.toLocaleString('en-US')} TROO</span><button type="button" disabled={listingBusy} onClick={()=>void changeCatalogPrice(row)}>Change price</button><button type="button" disabled={listingBusy||!visibilityReady} onClick={()=>void toggleVisibility(row.id)}>{hiddenKeys.includes(row.id)?"Show in World Explorer":"Hide from World Explorer"}</button></div>)}
-                <p role="status">{listingNotice}</p>
-              </div>
+                </div>}
+              {listingNotice&&<p role="status">{listingNotice}</p>}
+              {filteredLibrary.length===0&&<p>No matching assets.</p>}
               {filteredLibrary.map(item => (
                 <div
                   key={item.key}
@@ -790,17 +795,17 @@ export default function WorldManagementUI({
                     background: "rgba(255,255,255,0.04)",
                     border: "1px solid rgba(255,255,255,0.08)",
                     borderRadius: 8,
-                    padding: "10px 12px",
+                    padding: "6px 8px",
                     display: "flex",
                     alignItems: "center",
-                    gap: 10,
+                    flexWrap: "wrap",
+                    gap: 6,
                   }}
                 >
-                  <div style={{ fontSize: 22 }}>{item.icon}</div><button type="button" disabled={listingBusy||!visibilityReady} onClick={()=>void toggleVisibility("library:"+item.key)}>{hiddenKeys.includes("library:"+item.key)?"Show in World Explorer":"Hide from World Explorer"}</button>
+                  <div style={{ fontSize: 16 }}>{item.icon}</div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ color: "#fff", fontSize: 12, fontWeight: 600 }}>{item.label}</div>
-                    <div style={{ color: "rgba(255,255,255,0.38)", fontSize: 10, marginTop: 1 }}>{item.description}</div>
-                    <div style={{ color: "rgba(42,111,189,0.7)", fontSize: 9, marginTop: 2, textTransform: "uppercase", letterSpacing: 0.5 }}>{item.category}</div>
+                    
                   </div>
                   {item.kind === 'glb' ? (
                     <button type="button" disabled={!onPlaceGlbAsset||(item.key===AIRPORT.key&&airportPlaced)||!saveReady} onClick={()=>onPlaceGlbAsset?.(item.key)} style={{borderRadius:6,padding:'6px 9px',background:'#143c59',color:'white',border:'1px solid #65bfff'}}>{item.key===AIRPORT.key&&airportPlaced?'Placed':'+ Place'}</button>
@@ -829,6 +834,8 @@ export default function WorldManagementUI({
                       whiteSpace: "nowrap",
                     }}>In World</span>
                   )}
+                  <button type="button" aria-label={`Details for ${item.label}`} aria-expanded={!!expandedAssets[item.key]} onClick={()=>setExpandedAssets(v=>({...v,[item.key]:!v[item.key]}))}>{expandedAssets[item.key]?"▾":"▸"}</button>
+                  {expandedAssets[item.key]&&<div style={{flexBasis:"100%",display:"grid",gap:6,fontSize:11,color:"#b9e1ff"}}><span>{item.description}</span><span>{item.category}</span><button type="button" disabled={listingBusy||!visibilityReady} onClick={()=>void toggleVisibility("library:"+item.key)}>{hiddenKeys.includes("library:"+item.key)?"Show in World Explorer":"Hide from World Explorer"}</button></div>}
                 </div>
               ))}
             </>
@@ -851,8 +858,8 @@ export default function WorldManagementUI({
                 </div>
               </div>
 
-              <div style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, padding: "10px 12px" }}>
-                <div style={{ color: "rgba(255,255,255,0.5)", fontSize: 11, marginBottom: 6 }}>Editable base buildings and environment</div>
+              <button type="button" aria-expanded={layoutDetailsOpen} onClick={()=>setLayoutDetailsOpen(v=>!v)}>{layoutDetailsOpen?"▾":"▸"} Editable base buildings and environment</button>
+              {layoutDetailsOpen&&<div style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, padding: "10px 12px" }}>
                 <div style={{ color: "#fff", fontSize: 12 }}>🏢 Nexus Corporate Tower</div>
                 <div style={{ color: "#fff", fontSize: 12 }}>🏙️ Meridian Tower</div>
                 <div style={{ color: "#fff", fontSize: 12 }}>🏛️ TROOTHHERTZ LLC.</div>
@@ -894,7 +901,7 @@ export default function WorldManagementUI({
                 <div style={{ color: "#fff", fontSize: 12 }}>🌲 {trees.length} trees</div>
                 <div style={{ color: "#fff", fontSize: 12 }}>📦 {placedObjects.length} environment objects</div>
                 <div style={{ color: "rgba(255,255,255,0.4)", fontSize: 11, marginTop: 4 }}>Publish target: {currentWorldId}</div>
-              </div>
+              </div>}
 
               <button
                 onClick={handleSaveWorld}
