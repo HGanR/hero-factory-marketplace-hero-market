@@ -1209,17 +1209,17 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
   const [ambient,setAmbient]=useState<GreenLayout['ambient']>({enabled:false,sidewalks:false});
   const [revision,setRevision]=useState(0);
   const [previewMode,setPreviewMode]=useState(false);
-  const [oasisPreview,setOasisPreview]=useState(true);
+  const [oasisPreview,setOasisPreview]=useState(false);
   const [activeTier,setActiveTier]=useState<WorldTier>("metropolis");
   const [sideViewRequest,setSideViewRequest]=useState(0);
   // The transporter operates only in the isolated editor preview. Public Troo Town
   // continues to render the saved single-level layout until publication is implemented.
   const transportTo = useCallback((tier: WorldTier) => {
-    if (readOnly || !oasisPreview) return;
+    if (!oasisPreview) return;
     setActiveTier(tier);
     setCameraState("world");
     setWorldFirstPerson(false);
-  }, [readOnly,oasisPreview]);
+  }, [oasisPreview]);
 
 
   const [trees, setTrees] = useState<TreeData[]>(() => generateInitialTrees());
@@ -1336,16 +1336,16 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
     setTimeout(() => { isUndoingRef.current = false; }, 0);
   }, [presentation, imports, ambient, stadium, stadiumScale, redoHistory, trees, placedObjects, nexusPos, meridianPos, troothhertzPos, stadiumPos, veritasPos]);
 
-  const layout=useMemo<GreenLayout>(()=>({version:1,buildings:{
+  const layout=useMemo<GreenLayout>(()=>({version:1,terrainStyle:oasisPreview?"oasis":"square",buildings:{
     ...presentation,
     'nexus-tower':{...presentation['nexus-tower'],position:nexusPos},
     'meridian-tower':{...presentation['meridian-tower'],position:meridianPos},
     'troothhertz-tower':{...presentation['troothhertz-tower'],position:troothhertzPos},
     'stadium-elyseum':{...presentation['stadium-elyseum'],position:stadiumPos,scale:stadiumScale},
     'veritas-school':{...presentation['veritas-school'],position:veritasPos},
-  },trees,objects:placedObjects.map(o=>({...o,scale:o.scale??1})),imports,ambient,...(stadium?{stadium}:{})}),[stadium,presentation,nexusPos,meridianPos,troothhertzPos,stadiumPos,stadiumScale,veritasPos,trees,placedObjects,imports,ambient]);
+  },trees,objects:placedObjects.map(o=>({...o,scale:o.scale??1})),imports,ambient,...(stadium?{stadium}:{})}),[stadium,presentation,nexusPos,meridianPos,troothhertzPos,stadiumPos,stadiumScale,veritasPos,trees,placedObjects,imports,ambient,oasisPreview]);
   const applySavedLayout=useCallback(({layout:next,revision:savedRevision,preview}:{layout:GreenLayout;revision:number;preview?:boolean})=>{
-      setPresentation(next.buildings);setNexusPos(next.buildings['nexus-tower'].position);setMeridianPos(next.buildings['meridian-tower'].position);
+      setOasisPreview(next.terrainStyle==="oasis");setActiveTier("metropolis");setPresentation(next.buildings);setNexusPos(next.buildings['nexus-tower'].position);setMeridianPos(next.buildings['meridian-tower'].position);
       setTroothhertzPos(next.buildings['troothhertz-tower'].position);setStadiumPos(next.buildings['stadium-elyseum'].position);setStadiumScale(next.buildings['stadium-elyseum'].scale);setVeritasPos(next.buildings['veritas-school'].position);
       setTrees(next.trees);setPlacedObjects(next.objects);setImports(next.imports);setAmbient(next.ambient);setStadium(next.stadium);setRevision(savedRevision);setPreviewMode(Boolean(preview));
   },[]);
@@ -1893,7 +1893,7 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
         style={{ position: "absolute", inset: 0, touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}
       >
         <Scene
-          oasisPreview={oasisPreview && !readOnly}
+          oasisPreview={oasisPreview}
           activeTier={activeTier}
           sideViewRequest={sideViewRequest}
           layout={layout}
@@ -2118,8 +2118,9 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
 
       <TownVoicePanel value={presenceView} active={!isEditorMode&&((worldFirstPerson&&cameraState==="world")||cameraState==="inside")}/>
       <TouchWalkControls input={touchInput} active={(!eventConnection||!presenceLocked(presenceView.identity))&&!isEditorMode&&((worldFirstPerson&&cameraState==="world")||cameraState==="inside")}/>
-      {!readOnly && <div style={{position:"absolute",left:14,top:128,zIndex:90,background:"#081a2de8",border:"1px solid #13d9f5",borderRadius:12,padding:8,color:"#fff",maxWidth:225}}>
-        <details>
+      {(!readOnly||oasisPreview) && <div style={{position:"absolute",left:14,top:128,zIndex:90,background:"#081a2de8",border:"1px solid #13d9f5",borderRadius:12,padding:8,color:"#fff",maxWidth:225}}>
+        {!readOnly&&<label style={{display:"grid",gap:5,fontSize:12}}>Terrain style<select value={oasisPreview?"oasis":"square"} onChange={e=>{setOasisPreview(e.target.value==="oasis");setActiveTier("metropolis");setCameraState("world");setWorldFirstPerson(false);}}><option value="square">Square Terrain</option><option value="oasis">Circular Oasis</option></select></label>}
+        {oasisPreview&&<><details>
           <summary style={{cursor:"pointer",fontWeight:700,padding:"8px 12px",borderRadius:999,background:"#075e75"}}>⇅ Transport</summary>
           <div style={{display:"grid",gap:6,marginTop:8}}>
             <button type="button" onClick={()=>transportTo("oasis")} style={{background:"#10465a",color:"white",padding:8,borderRadius:8}}>↑ Go to Oasis</button>
@@ -2134,7 +2135,7 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
           </div>
         </details>
         <button type="button" onClick={()=>{setCameraState("world");setWorldFirstPerson(false);setSideViewRequest(n=>n+1)}} style={{display:"block",marginTop:8,color:"#d8faff",background:"#11475b",borderRadius:7,padding:"7px 10px",fontSize:12}}>View both levels · Side</button>
-        <button type="button" onClick={()=>setOasisPreview(v=>!v)} style={{display:"block",marginTop:6,color:"#9dddea",fontSize:11}}>{oasisPreview?"Hide Oasis preview":"Show Oasis preview"}</button>
+        </>}
       </div>}
       {isEditorMode && <PropertyAgentAssignmentEditor worldId={currentWorldId} />}
       {!isEditorMode && <PropertyListings worldId={currentWorldId} />}
