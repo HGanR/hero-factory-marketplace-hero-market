@@ -9,8 +9,8 @@ export function onRoad(p:Vec3,roads:Road[],margin=.6){return roads.some(r=>{cons
 export function atBuilding(p:Vec3,obstacles:Obstacle[]){return obstacles.some(b=>{const[x,z]=local(p,[b.x,0,b.z],b.yaw);return Math.abs(x)<=b.halfX+(b.padding??.8)&&Math.abs(z)<=b.halfZ+(b.padding??.8)})}
 export function pointOn(w:Walkway,along:number,lateral=0):Vec3{return[w.center[0]+Math.cos(w.yaw)*lateral+Math.sin(w.yaw)*along,w.center[1],w.center[2]-Math.sin(w.yaw)*lateral+Math.cos(w.yaw)*along]}
 export function roadsFor(layout:Pick<GreenLayout,'objects'>):Road[]{return[
- {center:[0,.35,-47.5],yaw:0,length:95,width:10},{center:[0,.35,47.5],yaw:0,length:95,width:10},
- {center:[47.5,.35,0],yaw:Math.PI/2,length:95,width:10},{center:[-47.5,.35,0],yaw:Math.PI/2,length:95,width:10},
+ {center:[0,.35,-100],yaw:0,length:200,width:10},{center:[0,.35,100],yaw:0,length:200,width:10},
+ {center:[100,.35,0],yaw:Math.PI/2,length:200,width:10},{center:[-100,.35,0],yaw:Math.PI/2,length:200,width:10},
  ...layout.objects.filter(o=>o.type==='street').map(o=>({center:o.position,yaw:o.rotation[1],length:20*o.scale,width:8*o.scale})),
 ]}
 export function obstaclesFor(layout:GreenLayout,measured:ImportedFootprints={}):Obstacle[]{
