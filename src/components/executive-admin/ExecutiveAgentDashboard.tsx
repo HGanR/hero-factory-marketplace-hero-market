@@ -3154,7 +3154,7 @@ export function ExecutiveAgentDashboard() {
         ) : null}
 
         <div
-          className="mx-auto max-w-7xl space-y-3"
+          className="mx-auto w-full max-w-none space-y-3"
           style={cinematic.commandFocusCssVars as CSSProperties}
         >
           <div
