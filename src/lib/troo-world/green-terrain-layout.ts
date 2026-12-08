@@ -12,7 +12,7 @@ export type ObjectKind = 'street'|'sidewalk'|'lake'|'pond'|'bench'|'lightpost'|'
 export type BuildingState = {position:Vec3;scale:number;rotationY:number;visible:boolean;interior?:InteriorItem[]};
 export type AirportDestination = {id:string;name:string;url:string};
 export type GreenLayout = {
- version:1; buildings:Record<BuildingId,BuildingState>;
+ version:1; terrainStyle?:'square'|'oasis'; buildings:Record<BuildingId,BuildingState>;
  trees:Array<{id:number;pos:Vec3;scale:number;phase:number;rotationY?:number}>;
  objects:Array<{id:string;type:ObjectKind;position:Vec3;rotation:Vec3;scale:number}>;
  imports:Array<{elementKey:string;glbUrl:string;position:Vec3;scale:number;rotationY:number;destinations?:AirportDestination[];airportParts?:AirportParts;interior?:InteriorItem[];transit?:TransitSettings;propertyBuildingId?:string;businessSign?:string;exterior?:{wall:string;trim:string}}>;
@@ -48,7 +48,8 @@ export function validateAirportParts(value:unknown):AirportParts{
 }
 export function validateLayout(input:unknown):GreenLayout{
  const v=object(input);if(v.version!==1)throw new LayoutError('Unsupported layout version');
- if(Object.keys(v).some(k=>!['version','buildings','trees','objects','imports','ambient','stadium'].includes(k)))throw new LayoutError('Unknown layout field');
+ if(Object.keys(v).some(k=>!['version','buildings','trees','objects','imports','ambient','stadium','terrainStyle'].includes(k)))throw new LayoutError('Unknown layout field');
+ if(v.terrainStyle!==undefined&&v.terrainStyle!=='square'&&v.terrainStyle!=='oasis')throw new LayoutError('Invalid terrain style');
  const b=object(v.buildings),buildings={} as GreenLayout['buildings'];
  for(const id of BUILDING_IDS){const row=object(b[id]);buildings[id]={position:vec(row.position),scale:num(row.scale,.05,20),rotationY:num(row.rotationY,-Math.PI*20,Math.PI*20),visible:bool(row.visible),...(row.interior===undefined?{}:{interior:furnishings(row.interior)})}}
  const trees=list(v.trees,1000).map(x=>{const r=object(x);const id=num(r.id,0,1000000000);if(!Number.isInteger(id))throw new LayoutError('Invalid tree ID');return{id,pos:vec(r.pos),scale:num(r.scale,.05,20),phase:num(r.phase,0,1000),...(r.rotationY===undefined?{}:{rotationY:num(r.rotationY,-Math.PI*20,Math.PI*20)})}});
@@ -61,7 +62,7 @@ export function validateLayout(input:unknown):GreenLayout{
  if(imports.some(r=>(BUILDING_IDS as readonly string[]).includes(r.elementKey)))throw new LayoutError('Imported model duplicates a built-in building');
  let stadium:StadiumSettings|undefined;
  if(v.stadium!==undefined){try{stadium=validateStadiumSettings(v.stadium)}catch(error){throw new LayoutError(error instanceof Error?error.message:'Invalid stadium settings')}}
- const a=object(v.ambient);return{version:1,buildings,trees,objects,imports,ambient:{enabled:bool(a.enabled),sidewalks:bool(a.sidewalks)},...(stadium?{stadium}:{})};
+ const a=object(v.ambient);return{version:1,...(v.terrainStyle==='square'||v.terrainStyle==='oasis'?{terrainStyle:v.terrainStyle}:{}),buildings,trees,objects,imports,ambient:{enabled:bool(a.enabled),sidewalks:bool(a.sidewalks)},...(stadium?{stadium}:{})};
 }
 export const DEFAULT_BUILDINGS:GreenLayout['buildings']={
  'nexus-tower':{position:[-25,0,0],scale:1,rotationY:0,visible:true},
