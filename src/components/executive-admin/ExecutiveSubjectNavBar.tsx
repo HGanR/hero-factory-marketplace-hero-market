@@ -44,11 +44,11 @@ type Props = {
 export function ExecutiveSubjectNavBar({ activeSubjectId, onSelectSubject }: Props) {
   return (
     <nav
-      className="fixed bottom-0 left-0 right-0 z-30 border-t border-[#00A3FF]/22 bg-[#030a12]/96 shadow-[0_-8px_32px_rgba(0,0,0,0.45)] backdrop-blur-xl"
+      className="fixed bottom-0 left-0 right-0 z-30 border-t border-cyan-400/25 bg-slate-950/95 shadow-[0_-8px_32px_rgba(0,0,0,0.45)] backdrop-blur-xl pb-[env(safe-area-inset-bottom,0px)]"
       aria-label="Executive desk subjects"
     >
       <div className="mx-auto max-w-[1920px] px-2 py-2 sm:px-4">
-        <div className="flex items-end gap-1 overflow-x-auto pb-0.5 scrollbar-thin sm:gap-2">
+        <div className="flex items-stretch gap-2 overflow-x-auto overscroll-x-contain pb-1 scrollbar-thin">
           {EXECUTIVE_SUBJECTS.map((subject) => {
             const Icon = ICONS[subject.id];
             const active = activeSubjectId === subject.id;
@@ -60,9 +60,11 @@ export function ExecutiveSubjectNavBar({ activeSubjectId, onSelectSubject }: Pro
                 key={subject.id}
                 type="button"
                 onClick={() => onSelectSubject(subject)}
-                className={`group flex min-w-[4.5rem] shrink-0 flex-col items-center rounded-xl border px-2 py-2 transition sm:min-w-[5.5rem] sm:px-3 ${
+                aria-current={active ? "page" : undefined}
+                aria-label={subject.shortLabel}
+                className={`group flex min-w-[5rem] min-h-12 shrink-0 flex-col items-center rounded-xl border px-2 py-2 transition sm:min-w-[5.5rem] sm:px-3 ${
                   active
-                    ? "border-[#00A3FF]/50 bg-[#00A3FF]/12 shadow-[0_0_20px_rgba(0,163,255,0.15)]"
+                    ? "border-cyan-300/60 bg-gradient-to-b from-cyan-400/20 to-violet-500/10 shadow-[0_0_20px_rgba(0,163,255,0.15)]"
                     : "border-transparent bg-transparent hover:border-[#00A3FF]/20 hover:bg-[#000814]/80"
                 }`}
               >
@@ -78,20 +80,20 @@ export function ExecutiveSubjectNavBar({ activeSubjectId, onSelectSubject }: Pro
                   ) : null}
                 </span>
                 <span
-                  className={`mt-1.5 max-w-[5.5rem] truncate text-center text-[8px] font-bold uppercase tracking-[0.12em] sm:text-[9px] ${
-                    active ? "text-[#00A3FF]" : "text-slate-500 group-hover:text-slate-300"
+                  className={`mt-1.5 max-w-[5.5rem] truncate text-center text-[11px] font-semibold tracking-wide ${
+                    active ? "text-[#00A3FF]" : "text-slate-300 group-hover:text-white"
                   }`}
                 >
                   {subject.shortLabel}
                 </span>
                 {primarySlot ? (
-                  <span className="mt-0.5 max-w-[5.5rem] truncate text-center text-[7px] font-semibold uppercase tracking-[0.14em] text-violet-300/90 sm:text-[8px]">
+                  <span className="mt-0.5 max-w-[5.5rem] truncate text-center text-[9px] font-semibold uppercase tracking-[0.14em] text-violet-300/90 sm:text-[8px]">
                     {primarySlot.displayName}
                   </span>
                 ) : null}
                 {primarySlot ? (
                   <span
-                    className={`max-w-[5.5rem] truncate text-center text-[7px] uppercase tracking-[0.16em] ${
+                    className={`max-w-[5.5rem] truncate text-center text-[9px] uppercase tracking-[0.16em] ${
                       active ? "text-[#00A3FF]/80" : "text-slate-600"
                     }`}
                   >
@@ -99,7 +101,7 @@ export function ExecutiveSubjectNavBar({ activeSubjectId, onSelectSubject }: Pro
                   </span>
                 ) : null}
                 {secondarySlot && subject.id === "ai_agents" ? (
-                  <span className="mt-0.5 hidden text-[7px] text-slate-600 sm:block">
+                  <span className="mt-0.5 hidden text-[9px] text-slate-600 sm:block">
                     +{subject.agentSlots.length - 1} agents
                   </span>
                 ) : null}
