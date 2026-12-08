@@ -1,4 +1,5 @@
 "use client";
+import { memberInfrastructure } from "@/lib/world-assets/member-infrastructure";
 
 import { useState, useEffect } from "react";
 import { useAccount } from "wagmi";
@@ -126,7 +127,7 @@ export function OwnedAssetLibrary({
     <div style={wrapperStyle}>
       {!embedded && (
         <div style={{ fontWeight: 700, color: "#e0f4ff", marginBottom: 8, fontSize: 13 }}>
-          📦 Owned Assets
+          📦 World Construction Library
         </div>
       )}
       {loading ? (
@@ -249,7 +250,10 @@ export function OwnedAssetLibrary({
           >
             None (deselect)
           </button>
-          {!checkoutAssetId && assets.map((a) => (
+          {!checkoutAssetId && assets.some(a=>memberInfrastructure(a.id)) && <div style={{color:"#6ee7b7",fontSize:12,fontWeight:700}}>Included infrastructure · reusable</div>}
+          {!checkoutAssetId && [...assets.filter(a=>memberInfrastructure(a.id)), ...assets.filter(a=>!memberInfrastructure(a.id))].map((a,index) => (
+            <div key={a.id}>
+            {!memberInfrastructure(a.id) && (index===0 || memberInfrastructure(assets.filter(x=>memberInfrastructure(x.id))[index-1]?.id ?? "")) && <div style={{color:"#a0d4ff",fontSize:12,margin:"8px 0"}}>Owned commercial assets</div>}
             <button
               key={a.id}
               onClick={() => onSelectAsset(a.id)}
@@ -263,6 +267,7 @@ export function OwnedAssetLibrary({
                 cursor: "pointer",
                 textAlign: "left",
                 display: "flex",
+                width: "100%",
                 alignItems: "center",
                 gap: 8,
               }}
@@ -278,6 +283,7 @@ export function OwnedAssetLibrary({
               />
               <span style={{ fontWeight: 600 }}>{a.name}</span>
             </button>
+            </div>
           ))}
         </div>
       )}
