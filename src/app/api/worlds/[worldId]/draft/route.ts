@@ -5,7 +5,7 @@ import {validatePlacementInteriors,INTERIOR_MODELS} from '@/lib/world-assets/int
  */
 import { NextRequest, NextResponse } from "next/server";
 import { eq, and, inArray, sql } from "drizzle-orm";
-import { getDb } from "@/lib/db";
+import { getDb, withIsolatedDb } from "@/lib/db";
 import {
   worlds,
   worldVersions,
@@ -139,7 +139,7 @@ export async function PUT(
     }
 
     // Serialize saves for each owner's worlds, including simultaneous requests.
-    const rejected = await db.transaction(async tx => {
+    const rejected = await withIsolatedDb(isolated => isolated.transaction(async tx => {
       await tx.execute(sql`SELECT id FROM marketplace_users WHERE id = ${world.ownerId} FOR UPDATE`);
       const counts = new Map<string, number>();
       for (const chunk of chunks) {
@@ -174,7 +174,7 @@ export async function PUT(
         await tx.insert(worldChunkPlacements).values({id:generateId(),worldVersionId:draftVersion.id,chunkKey,placementsJson:chunk.placementsJson as unknown[]});
       }
       return null;
-    });
+    }));
     if (rejected) return NextResponse.json({error:rejected},{status:403});
 
     try {
