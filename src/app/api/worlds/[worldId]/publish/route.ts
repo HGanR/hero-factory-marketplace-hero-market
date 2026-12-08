@@ -1,3 +1,4 @@
+import { memberInfrastructure } from "@/lib/world-assets/member-infrastructure";
 /**
  * POST /api/worlds/[worldId]/publish — Publish draft to public version
  * Owner or admin only. Copies draft placements into published version.
@@ -106,6 +107,9 @@ export async function POST(
     }
     if (counts.size) {
       const grants = await tx.select().from(userWorldAssets).where(and(eq(userWorldAssets.userId,world.ownerId),inArray(userWorldAssets.assetId,[...counts.keys()])));
+      for (const id of counts.keys()) {
+        if (!memberInfrastructure(id) && !grants.some(grant => grant.assetId === id)) return NextResponse.json({error:"Asset not owned"},{status:403});
+      }
       for (const grant of grants) {
         if (grant.licenseScope !== "quantity_based") continue;
         if (auth.userId !== world.ownerId || (counts.get(grant.assetId) ?? 0) > (grant.remainingPlacements ?? 0)) return NextResponse.json({error:"Restricted placement allowance exceeded"},{status:403});
