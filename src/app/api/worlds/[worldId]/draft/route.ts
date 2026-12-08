@@ -4,7 +4,7 @@ import {validatePlacementInteriors,INTERIOR_MODELS} from '@/lib/world-assets/int
  * Owner or admin only. Does not affect published version.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { eq, and, inArray } from "drizzle-orm";
+import { eq, and, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import {
   worlds,
@@ -138,56 +138,44 @@ export async function PUT(
       return NextResponse.json({ error: "Failed to resolve draft version" }, { status: 500 });
     }
 
-    // Validate ownership: user can only place assets they own
-    const assetIds = new Set<string>();
-    for (const chunk of chunks) {
-      const placementsJson = chunk.placementsJson ?? [];
-      if (!Array.isArray(placementsJson)) continue;
-      for (const p of placementsJson) {
-        if (p && typeof p === "object" && (p as { assetId?: string }).assetId) {
-          const aid = String((p as { assetId: string }).assetId).trim();
-          if (aid && aid !== "unknown") assetIds.add(aid);
+    // Serialize saves for each owner's worlds, including simultaneous requests.
+    const rejected = await db.transaction(async tx => {
+      await tx.execute(sql`SELECT id FROM marketplace_users WHERE id = ${world.ownerId} FOR UPDATE`);
+      const counts = new Map<string, number>();
+      for (const chunk of chunks) {
+        if (!Array.isArray(chunk.placementsJson)) return "Invalid placement array";
+        for (const p of chunk.placementsJson) {
+          if (!p || typeof p !== "object" || typeof p.assetId !== "string" || !p.assetId.trim()) return "Invalid asset placement";
+          counts.set(p.assetId, (counts.get(p.assetId) ?? 0) + 1);
         }
       }
-    }
-    if (assetIds.size > 0) {
-      const owned = await db
-        .select({ assetId: userWorldAssets.assetId })
-        .from(userWorldAssets)
-        .where(
-          and(
-            eq(userWorldAssets.userId, auth.userId),
-            inArray(userWorldAssets.assetId, Array.from(assetIds))
-          )
-        );
-      const ownedSet = new Set(owned.map((r) => r.assetId));
-      const unowned = Array.from(assetIds).filter((id) => !ownedSet.has(id));
-      if (unowned.length > 0) {
-        return NextResponse.json(
-          { error: `You do not own these assets. Purchase them first: ${unowned.join(", ")}` },
-          { status: 403 }
-        );
+      if (counts.size) {
+        const owned = await tx.select().from(userWorldAssets).where(and(eq(userWorldAssets.userId, world.ownerId), inArray(userWorldAssets.assetId, [...counts.keys()])));
+        for (const [id, count] of counts) {
+          const grants = owned.filter(a => a.assetId === id);
+          if (!grants.length) return "Asset not owned: " + id;
+          if (!grants.some(a => a.licenseScope === "quantity_based")) continue;
+          if (auth.userId !== world.ownerId) return "Restricted asset requires owner session";
+          const limit = Math.min(...grants.filter(a => a.licenseScope === "quantity_based").map(a => a.remainingPlacements ?? 0));
+          if (count > limit) return "Placement allowance exceeded";
+          const other = await tx.select({placements:worldChunkPlacements.placementsJson,worldId:worldVersions.worldId}).from(worldChunkPlacements).innerJoin(worldVersions,eq(worldVersions.id,worldChunkPlacements.worldVersionId)).innerJoin(worlds,eq(worlds.id,worldVersions.worldId)).where(eq(worlds.ownerId,world.ownerId));
+          for (const row of other) {
+            if (row.worldId === worldId) continue;
+            const items = typeof row.placements === "string" ? JSON.parse(row.placements) : row.placements;
+            if (!Array.isArray(items)) return "Invalid stored placements";
+            if (items.some(p => p?.assetId === id)) return "Restricted asset already placed in another world";
+          }
+        }
       }
-    }
-
-    await db
-      .delete(worldChunkPlacements)
-      .where(eq(worldChunkPlacements.worldVersionId, draftVersion.id));
-
-    for (const chunk of chunks) {
-      const chunkKey = String(chunk.chunkKey ?? "").slice(0, 20);
-      if (!chunkKey) continue;
-
-      const placementsJson = chunk.placementsJson ?? [];
-      if (!Array.isArray(placementsJson) && typeof placementsJson !== "object") continue;
-
-      await db.insert(worldChunkPlacements).values({
-        id: generateId(),
-        worldVersionId: draftVersion.id,
-        chunkKey,
-        placementsJson: placementsJson as unknown[],
-      });
-    }
+      await tx.delete(worldChunkPlacements).where(eq(worldChunkPlacements.worldVersionId, draftVersion.id));
+      for (const chunk of chunks) {
+        const chunkKey = String(chunk.chunkKey ?? "").slice(0,20);
+        if (!chunkKey) continue;
+        await tx.insert(worldChunkPlacements).values({id:generateId(),worldVersionId:draftVersion.id,chunkKey,placementsJson:chunk.placementsJson as unknown[]});
+      }
+      return null;
+    });
+    if (rejected) return NextResponse.json({error:rejected},{status:403});
 
     try {
       await emitPlatformEvent(
