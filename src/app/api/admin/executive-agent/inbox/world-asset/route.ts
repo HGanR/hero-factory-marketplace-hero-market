@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
-import { getDb } from "@/lib/db";
+import { getDb, withIsolatedDb } from "@/lib/db";
 import { marketplaceUsers, executiveDepartmentMessages } from "@/lib/db/schema";
 import { worldLibraryAssets, userWorldAssets } from "@/lib/db/schema.worlds";
 import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id";
@@ -32,11 +32,11 @@ export async function POST(req: NextRequest) {
     const assetId = randomUUID(), ownershipId = randomUUID(), messageId = randomUUID();
     const stored = await storePrivateWorldGlb(file);
     pathname = stored.pathname;
-    await db.transaction(async tx => {
+    await withIsolatedDb(isolated => isolated.transaction(async tx => {
       await tx.insert(worldLibraryAssets).values({id:assetId,slug:"member-"+assetId,name,category:"building",status:"draft",modelUrl:"/api/world-assets/private/"+assetId+".glb",tokenPrice:0,isPlatformOnly:false,isActive:true,metadataJson:{distribution:"private_grant",pathname:stored.pathname,sizeBytes:stored.sizeBytes,grantedBy:adminId}});
       await tx.insert(userWorldAssets).values({id:ownershipId,userId:recipient,assetId,licenseScope:"quantity_based",remainingPlacements:1});
       await tx.insert(executiveDepartmentMessages).values({id:messageId,kind:"executive_to_user",fromAdminUserId:adminId,fromMarketplaceUserId:null,toMarketplaceUserId:recipient,bodyText:"A building has been delivered to your World Explorer asset library: "+name,metadataJson:JSON.stringify({kind:"world_asset_grant",assetId,ownershipId}),attachmentsJson:null});
-    });
+    }));
     committed = true;
     return NextResponse.json({ok:true,assetId,ownershipId,messageId},{headers:{"Cache-Control":"private, no-store"}});
   } catch (e) {
