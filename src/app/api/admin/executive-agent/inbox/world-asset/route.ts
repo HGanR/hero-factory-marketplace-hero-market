@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
     pathname = stored.pathname;
     await db.transaction(async tx => {
       await tx.insert(worldLibraryAssets).values({id:assetId,slug:"member-"+assetId,name,category:"building",status:"draft",modelUrl:"/api/world-assets/private/"+assetId+".glb",tokenPrice:0,isPlatformOnly:false,isActive:true,metadataJson:{distribution:"private_grant",pathname:stored.pathname,sizeBytes:stored.sizeBytes,grantedBy:adminId}});
-      await tx.insert(userWorldAssets).values({id:ownershipId,userId:recipient,assetId,licenseScope:"all_worlds_owned"});
+      await tx.insert(userWorldAssets).values({id:ownershipId,userId:recipient,assetId,licenseScope:"quantity_based",remainingPlacements:1});
       await tx.insert(executiveDepartmentMessages).values({id:messageId,kind:"executive_to_user",fromAdminUserId:adminId,fromMarketplaceUserId:null,toMarketplaceUserId:recipient,bodyText:"A building has been delivered to your World Explorer asset library: "+name,metadataJson:JSON.stringify({kind:"world_asset_grant",assetId,ownershipId}),attachmentsJson:null});
     });
     committed = true;
