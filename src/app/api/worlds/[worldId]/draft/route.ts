@@ -1,3 +1,4 @@
+import { memberInfrastructure } from "@/lib/world-assets/member-infrastructure";
 import {validatePlacementInteriors,INTERIOR_MODELS} from '@/lib/world-assets/interior';
 /**
  * PUT /api/worlds/[worldId]/draft — Save draft chunk placements
@@ -152,6 +153,7 @@ export async function PUT(
       if (counts.size) {
         const owned = await tx.select().from(userWorldAssets).where(and(eq(userWorldAssets.userId, world.ownerId), inArray(userWorldAssets.assetId, [...counts.keys()])));
         for (const [id, count] of counts) {
+          if (memberInfrastructure(id)) continue;
           const grants = owned.filter(a => a.assetId === id);
           if (!grants.length) return "Asset not owned: " + id;
           if (!grants.some(a => a.licenseScope === "quantity_based")) continue;
