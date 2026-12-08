@@ -48,7 +48,7 @@ export function ExecutiveSubjectNavBar({ activeSubjectId, onSelectSubject }: Pro
       aria-label="Executive desk subjects"
     >
       <div className="mx-auto max-w-[1920px] px-2 py-2 sm:px-4">
-        <div className="flex items-stretch gap-2 overflow-x-auto overscroll-x-contain pb-1 scrollbar-thin">
+        <div className="flex items-stretch gap-2 overflow-x-auto overscroll-x-contain pb-1 scrollbar-thin 2xl:[&>button]:flex-1">
           {EXECUTIVE_SUBJECTS.map((subject) => {
             const Icon = ICONS[subject.id];
             const active = activeSubjectId === subject.id;
