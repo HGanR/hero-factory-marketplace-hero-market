@@ -68,6 +68,8 @@ for (const kind of ['banner','avatar']) {
 
 function clearAccount() {
   $('account').hidden = true;
+  const executive = $('executiveCommand');
+  if (executive) { executive.hidden = true; executive.style.display = 'none'; }
   paintAppearance('banner',null); paintAppearance('avatar',null); $('appearanceStatus').textContent=''; $('bannerFile').value=''; $('avatarFile').value='';
   for (const id of ['username', 'email', 'memberId', 'wallet', 'welcome']) $(id).textContent = '';
 }
@@ -95,6 +97,8 @@ async function refreshSession() {
     $('email').textContent = user.role === 'administrator' ? 'Website administrator account' : 'Email: ' + user.email;
     $('memberId').textContent = user.role === 'administrator' ? 'Account type: Administrator' : 'Account ID: ' + user.id;
     $('wallet').textContent = user.role === 'administrator' ? 'Administrator account (member wallet separate).' : user.walletAddress ? 'Saved wallet: ' + user.walletAddress : 'No wallet address saved.';
+    const executive = $('executiveCommand');
+    if (executive && user.role === 'administrator') { executive.hidden = false; executive.style.removeProperty('display'); }
     $('account').hidden = false; status('Website session confirmed.');
     await loadAppearance(current);
   } catch (error) {
