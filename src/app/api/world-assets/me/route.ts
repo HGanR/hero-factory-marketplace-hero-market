@@ -1,3 +1,4 @@
+import { MEMBER_INFRASTRUCTURE } from "@/lib/world-assets/member-infrastructure";
 import {storefrontForModel} from '@/lib/world-assets/storefront';
 /**
  * GET /api/world-assets/me — Assets owned by current user/workspace
@@ -37,7 +38,7 @@ export async function GET(request: NextRequest) {
       .where(eq(userWorldAssets.userId, userId));
 
     return NextResponse.json({
-      assets: owned.map((a) => ({
+      assets: [...MEMBER_INFRASTRUCTURE, ...owned.map((a) => ({
         id: a.assetId,
         ownershipId: a.id,
         slug: a.slug,
@@ -52,7 +53,7 @@ export async function GET(request: NextRequest) {
         licenseScope: a.licenseScope,
         remainingPlacements: a.remainingPlacements,
         purchasedAt: a.purchasedAt?.toISOString(),
-      })),
+      }))],
     },{headers:{"Cache-Control":"private, no-store"}});
   } catch (e) {
     console.error("[api/world-assets/me GET]", e);
