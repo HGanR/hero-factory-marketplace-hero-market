@@ -2,7 +2,7 @@
 
 import type { CSSProperties, ReactNode } from "react";
 import { Mic } from "lucide-react";
-import { ExecutiveOrb } from "./ExecutiveOrb";
+import { EXECUTIVE_COMMAND_PROMPTS } from "@/lib/executive-agent/executive-command-prompts";
 import type { ExecutiveOrbCanvasProps } from "./ExecutiveOrbCanvas";
 import { ExecutiveDynamicHudDisplay } from "./ExecutiveDynamicHudDisplay";
 import { ExecutiveAtmosphereCanvas } from "./ExecutiveAtmosphereCanvas";
@@ -14,6 +14,7 @@ type OrbMode = ExecutiveOrbCanvasProps["mode"];
 
 type Props = {
   activePromptId: ExecutiveCommandPromptId | null;
+  onSelectPrompt?: (id: ExecutiveCommandPromptId) => void;
   hudSummary: string | null;
   hudContent: ReactNode;
   orbIntensity: number;
@@ -35,13 +36,10 @@ type Props = {
 
 export function ExecutiveSkipperCommandStage({
   activePromptId,
+  onSelectPrompt,
   hudSummary,
   hudContent,
   orbIntensity,
-  orbMode,
-  activeAgentCount,
-  dashboardModeLabel,
-  operationalState,
   orbStandbyLabel,
   ambientPulse,
   voicePendingAnalytics,
@@ -63,7 +61,7 @@ export function ExecutiveSkipperCommandStage({
 
   return (
     <ExecutiveAtmosphereCanvas
-      className="space-y-4 rounded-2xl border border-white/10 bg-slate-950/50 p-3 sm:p-5"
+      className="space-y-4 bg-[#030b18] p-3 sm:p-5"
       config={
         atmosphere ?? {
           gridOpacity: 0,
@@ -110,7 +108,8 @@ export function ExecutiveSkipperCommandStage({
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:items-stretch">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(180px,0.65fr)_minmax(0,1.55fr)_minmax(240px,0.85fr)] lg:items-stretch">
+          <aside className="order-2 max-h-[420px] overflow-auto rounded-xl border border-cyan-300/70 bg-gradient-to-br from-[#102b40] via-[#061322] to-[#17112e] p-3 shadow-[0_0_18px_#22d3ee55,inset_0_0_20px_#a855f733] lg:order-none"><h3 className="mb-3 text-lg font-semibold text-white">Command Modules</h3><div className="space-y-2">{EXECUTIVE_COMMAND_PROMPTS.map(p => <button key={p.id} type="button" onClick={() => onSelectPrompt?.(p.id)} aria-pressed={activePromptId === p.id} className={`block w-full rounded-md border px-3 py-2 text-left text-sm text-cyan-50 ${activePromptId === p.id ? "border-cyan-200 bg-cyan-500/20 shadow-[0_0_12px_#22d3ee88]" : "border-cyan-800 bg-[#071b2c] hover:border-cyan-300"}`}>{p.label}</button>)}</div></aside>
           <div className="relative mx-auto flex h-[clamp(240px,34dvh,340px)] min-h-[240px] w-full min-w-0 max-w-xl lg:mx-0 lg:h-[420px] lg:max-h-none lg:max-w-none">
             <div
               className="pointer-events-none absolute -inset-2 rounded-[1.75rem] border opacity-70 transition-[border-color,box-shadow] duration-500 lg:-inset-3"
@@ -122,14 +121,15 @@ export function ExecutiveSkipperCommandStage({
             <div className="relative flex h-full min-h-0 w-full overflow-hidden rounded-[1.5rem] border border-[#00A3FF]/40 bg-[#00050A]/90 shadow-[0_0_48px_rgba(0,163,255,0.2),inset_0_0_36px_rgba(0,183,255,0.07)]">
               {selfHostedFallbackBanner}
               <div className="relative h-full min-h-[240px] w-full">
-                <ExecutiveOrb
-                  intensity={displayIntensity}
-                  mode={orbMode}
-                  activeAgentCount={activeAgentCount}
-                  focusMode={dashboardModeLabel}
-                  operationalState={operationalState}
-                  className="h-full min-h-[240px] rounded-none border-0 shadow-none"
-                />
+                <div aria-hidden className="absolute inset-0 flex items-center justify-center overflow-hidden bg-[radial-gradient(ellipse_at_center,#10285b_0%,#050d20_55%,#020611_85%)]">
+                  <div className="absolute bottom-[9%] h-[13%] w-[78%] rounded-[50%] border-2 border-cyan-300 shadow-[0_0_24px_#00e5ff,inset_0_0_22px_#8b5cf6]"/>
+                  <div className="relative aspect-square w-[min(65%,300px)] rounded-full border-2 border-cyan-100 bg-[radial-gradient(circle_at_30%_22%,#a5f3fc_0%,#0876b8_8%,#122357_35%,#100b35_70%,#7c3aed_100%)] shadow-[0_0_16px_#fff,0_0_38px_#22d3ee,0_0_70px_#7c3aed,inset_0_0_35px_#67e8f9]">
+                    {[0,1,2,3,4].map(i => <div key={i} className="absolute inset-[8%] rounded-full border border-cyan-300/60 shadow-[0_0_8px_#22d3ee]" style={{transform: `rotate(${i*36}deg) scaleX(.45)`}} />)}
+                  </div>
+                  <div className="absolute inset-x-[5%] flex h-[35%] items-center justify-center gap-[3px]">
+                    {Array.from({length:49},(_,i) => { const wave=cinematic?.voiceWaveform ?? []; const v=wave.length ? Math.max(0,Math.min(1,wave[i%wave.length] ?? 0)) : 0; return <span key={i} className="w-[3px] rounded-full bg-cyan-100 shadow-[0_0_8px_#22d3ee,0_0_14px_#a855f7] transition-[height] duration-75" style={{height:`${Math.max(3,v*100)}%`}}/>; })}
+                  </div>
+                </div>
                 {cinematic ? (
                   <ExecutiveOperationalPulse
                     pulseKind={cinematic.orbPulseKind}
