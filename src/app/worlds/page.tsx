@@ -21,15 +21,17 @@ export default function WorldsPage() {
   const [myWorlds, setMyWorlds] = useState<WorldSummary[]>([]);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [worldsError, setWorldsError] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [publishingId, setPublishingId] = useState<string | null>(null);
   const [publishResult, setPublishResult] = useState<{ worldId: string; shareUrl: string } | null>(null);
 
   const load = useCallback(async () => {
+    setWorldsError(null);
     try {
       const [publicRes, meRes] = await Promise.all([
         fetch("/api/worlds", {cache:"no-store"}),
-        fetch("/api/worlds/me", {cache:"no-store"}),
+        fetch("/api/worlds/me", {cache:"no-store", credentials:"include"}),
       ]);
       if (publicRes.ok) {
         const data = await publicRes.json();
@@ -42,8 +44,10 @@ export default function WorldsPage() {
       } else {
         setIsAuthenticated(false);
         setMyWorlds([]);
+        if (meRes.status !== 401) setWorldsError("Unable to load your worlds. Please retry.");
       }
     } catch {
+      setWorldsError("Unable to load World Explorer. Please retry.");
       setWorlds([]);
       setMyWorlds([]);
       setIsAuthenticated(false);
@@ -126,6 +130,7 @@ export default function WorldsPage() {
           Explore the building catalog before creating your world.
         </p>
 
+        {worldsError && <div role="alert" style={{color:"#ffb8b8",marginBottom:16}}>{worldsError} <button onClick={load}>Retry</button></div>}
         <BuildingPicker authenticated={!loading && isAuthenticated}/>
         {loading ? (
           <div style={{ color: "rgba(224,244,255,0.6)", fontSize: 14 }}>Loading...</div>
