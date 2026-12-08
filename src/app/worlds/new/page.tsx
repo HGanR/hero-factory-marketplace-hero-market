@@ -16,20 +16,9 @@ export default function WorldsNewPage() {
     let cancelled = false;
     async function create() {
       try {
-        // 1. Pre-check auth — avoid POST if not signed in
-        const authRes = await fetch("/api/auth/me", { credentials: "include" });
-        if (cancelled) return;
-        if (!authRes.ok) {
-          setStatus("error");
-          setError(
-            "Please sign in to create a world. Use the Dashboard or Admin panel to sign in."
-          );
-          return;
-        }
-
+        // The creation endpoint is the authoritative session check.
         setStatus("creating");
 
-        // 2. Create world
         const res = await fetch("/api/worlds", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -48,12 +37,10 @@ export default function WorldsNewPage() {
           res.status === 401
             ? "Please sign in to create a world. Use the Dashboard or Admin panel to sign in."
             : data?.error ?? "Failed to create world";
-        const detail = data?.detail;
-        setError(detail ? `${apiError} — ${detail}` : apiError);
+        setError(apiError);
         console.warn("[worlds/new] Create failed", {
           status: res.status,
           statusText: res.statusText,
-          data,
         });
       } catch (e) {
         if (cancelled) return;
@@ -123,7 +110,7 @@ export default function WorldsNewPage() {
         {error}
       </p>
       <p style={{ color: "rgba(224,244,255,0.6)", fontSize: 12, maxWidth: 400, textAlign: "center" }}>
-        The 3D editor opens after a world is created. Check the browser console (F12 → Console) for details.
+        The 3D editor opens after a world is created. If this continues, contact support.
       </p>
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", justifyContent: "center" }}>
         <Link
