@@ -2672,20 +2672,19 @@ export function ExecutiveAgentDashboard() {
       campaignModeActive={bentleyCampaignModeActive}
       setCampaignModeActive={setBentleyCampaignModeActive}
     >
-    <div className="relative min-h-screen overflow-x-hidden bg-[#00050A] text-slate-100">
-      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_top,rgba(0,163,255,0.07),transparent_55%),radial-gradient(ellipse_at_bottom,rgba(0,183,255,0.05),transparent_48%)]" />
-      <div className="pointer-events-none fixed inset-0 bg-[linear-gradient(rgba(0,163,255,0.035)_1px,transparent_1px),linear-gradient(90deg,rgba(0,163,255,0.035)_1px,transparent_1px)] bg-[size:28px_28px] opacity-50" />
+    <div className="relative min-h-dvh overflow-x-hidden bg-gradient-to-b from-[#0b1730] via-[#060d1d] to-black text-slate-100">
+      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_top_left,rgba(34,211,238,0.13),transparent_55%),radial-gradient(ellipse_at_top_right,rgba(139,92,246,0.12),transparent_50%)]" />
 
-      <div className="relative z-10 mx-auto max-w-[1920px] px-3 pb-36 pt-3 sm:px-5">
-        <header className="mb-3 space-y-3 border-b border-[#00A3FF]/18 pb-3">
+      <div className="relative z-10 mx-auto max-w-[1920px] px-3 pb-[calc(9rem+env(safe-area-inset-bottom,0px))] pt-4 sm:px-6">
+        <header className="mb-4 space-y-4 rounded-2xl border border-cyan-400/20 bg-slate-950/50 p-4 shadow-lg backdrop-blur-md">
           <div className="flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between">
             <div>
-              <h1 className="text-lg font-bold uppercase tracking-[0.26em] text-white sm:text-xl">
+              <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
                 {activeSubjectId === "site_builder"
                   ? "Stephon"
                   : activeSubjectId === "troo_town"
                     ? "Evaana Desk"
-                    : "Executive Administration"}
+                    : "Executive Command"}
               </h1>
               <p className="mt-1 max-w-3xl text-[11px] leading-relaxed text-[#00b7ff]/65">
                 {activeSubjectId === "site_builder"
@@ -2706,7 +2705,7 @@ export function ExecutiveAgentDashboard() {
                   setDataPreset(v);
                   if (v !== "CUSTOM") setCustomAgents(new Set(EXECUTIVE_AGENT_KEYS));
                 }}
-                className="max-w-[11rem] rounded border border-[#00A3FF]/25 bg-[#00050A] px-1.5 py-1 text-[9px] font-medium normal-case tracking-normal text-[#00A3FF] outline-none focus:border-[#00A3FF]/55"
+                className="max-w-[11rem] rounded border border-[#00A3FF]/25 bg-[#00050A] px-1.5 py-1 min-h-11 text-sm font-medium normal-case tracking-normal text-[#00A3FF] outline-none focus:border-[#00A3FF]/55"
               >
                 {DATA_PRESETS.map((p) => (
                   <option key={p} value={p}>
@@ -2725,7 +2724,7 @@ export function ExecutiveAgentDashboard() {
               <select
                 value={dashboardMode}
                 onChange={(e) => setDashboardMode(e.target.value as ExecutiveDashboardMode)}
-                className="max-w-[10rem] rounded border border-[#00A3FF]/25 bg-[#00050A] px-1.5 py-1 text-[9px] font-medium normal-case tracking-normal text-[#00A3FF] outline-none focus:border-[#00A3FF]/55"
+                className="max-w-[10rem] rounded border border-[#00A3FF]/25 bg-[#00050A] px-1.5 py-1 min-h-11 text-sm font-medium normal-case tracking-normal text-[#00A3FF] outline-none focus:border-[#00A3FF]/55"
               >
                 {MODE_OPTIONS.map((m) => (
                   <option key={m} value={m}>
@@ -2740,7 +2739,7 @@ export function ExecutiveAgentDashboard() {
               <select
                 value={timeRange}
                 onChange={(e) => setTimeRange(e.target.value as (typeof TIME_OPTIONS)[number])}
-                className="rounded border border-[#00A3FF]/25 bg-[#00050A] px-1.5 py-1 text-[9px] font-medium normal-case tracking-normal text-[#00A3FF] outline-none focus:border-[#00A3FF]/55"
+                className="rounded border border-[#00A3FF]/25 bg-[#00050A] px-1.5 py-1 min-h-11 text-sm font-medium normal-case tracking-normal text-[#00A3FF] outline-none focus:border-[#00A3FF]/55"
               >
                 {TIME_OPTIONS.map((t) => (
                   <option key={t} value={t}>
