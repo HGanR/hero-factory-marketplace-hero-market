@@ -3205,6 +3205,7 @@ export function ExecutiveAgentDashboard() {
 
           <ExecutiveSkipperCommandStage
             activePromptId={activeCommandPromptId}
+            onSelectPrompt={(id) => { setActiveCommandPromptId(id); setHudSummary(null); }}
             hudSummary={hudSummary ?? chatResult?.answer ?? null}
             orbIntensity={orbIntensity}
             orbMode={orbMode}
