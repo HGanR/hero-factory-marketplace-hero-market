@@ -34,8 +34,8 @@ const glassHighMat = new THREE.MeshPhysicalMaterial({
   color: 0x6aafdd, emissive: 0xa4e3ff, emissiveIntensity: 0.65, transparent: true, opacity: 0.5,
   roughness: 0.1, metalness: 0.2,
 });
-const frameMat = new THREE.MeshLambertMaterial({ color: 0xe0e4e8 });
-const darkFrameMat = new THREE.MeshLambertMaterial({ color: 0x5a6570 });
+const frameMat = new THREE.MeshPhysicalMaterial({ color: 0x526f99, metalness: .65, roughness: .25, clearcoat: .8 });
+const darkFrameMat = new THREE.MeshStandardMaterial({ color: 0x263b65, metalness: .65, roughness: .3 });
 const goldMat = new THREE.MeshStandardMaterial({ color: 0xd0b080, metalness: 0.5, roughness: 0.35 });
 const steelMat = new THREE.MeshStandardMaterial({ color: 0xc0c8d0, metalness: 0.6, roughness: 0.3 });
 const lobbyFloorMat = new THREE.MeshStandardMaterial({ color: 0x1a2a40, roughness: 0.5, metalness: 0.05 });
@@ -82,7 +82,7 @@ function FloorBand({ y }: { y: number }) {
   return (
     <group position={[0, y, 0]}>
       <Box pos={[0, 0, 0]} size={[W + 0.3, 0.25, D + 0.3]} mat={frameMat} />
-      {[-1,1].map(s=><group key={s}><mesh position={[0,0,s*(D/2+.16)]} raycast={()=>{}}><boxGeometry args={[W+.3,.055,.045]}/><meshBasicMaterial color="#7de5ff"/></mesh><mesh position={[s*(W/2+.16),0,0]} raycast={()=>{}}><boxGeometry args={[.045,.055,D+.3]}/><meshBasicMaterial color="#7de5ff"/></mesh></group>)}
+      {[-1,1].map(s=><group key={s}><mesh position={[0,0,s*(D/2+.16)]} raycast={()=>{}}><boxGeometry args={[W+.3,.055,.045]}/><meshBasicMaterial color="#7de5ff" toneMapped={false}/></mesh><mesh position={[s*(W/2+.16),0,0]} raycast={()=>{}}><boxGeometry args={[.045,.055,D+.3]}/><meshBasicMaterial color="#7de5ff" toneMapped={false}/></mesh></group>)}
     </group>
   );
 }
@@ -315,7 +315,7 @@ export default function CorporateBuilding({
         );
       })}
 
-      {[-1,1].flatMap(x=>[-1,1].map(z=><mesh key={`neon-${x}-${z}`} position={[x*(W/2+.08),totalH/2,z*(D/2+.08)]} raycast={()=>{}}><boxGeometry args={[.09,totalH,.09]}/><meshBasicMaterial color="#a3efff"/></mesh>))}
+      {[-1,1].flatMap(x=>[-1,1].map(z=><mesh key={`neon-${x}-${z}`} position={[x*(W/2+.08),totalH/2,z*(D/2+.08)]} raycast={()=>{}}><boxGeometry args={[.09,totalH,.09]}/><meshBasicMaterial color="#36eaff" toneMapped={false}/></mesh>))}
       {/* ── Elevator ── */}
       <Elevator currentFloor={currentElevatorFloor} />
 
@@ -345,6 +345,24 @@ export default function CorporateBuilding({
       <Box pos={[-2.2, 0.9, D / 2 + 2.2]} size={[0.12, 1.8, 0.12]} mat={steelMat} />
       <Box pos={[2.2, 0.9, D / 2 + 2.2]} size={[0.12, 1.8, 0.12]} mat={steelMat} />
 
+      {/* Nexus exterior neon architectural trim; non-interactive. */}
+      {[{y:.10,w:W+2.94,d:D+2.94},{y:totalH+.81,w:W+.48,d:D+.48}].map(({y,w,d})=><group key={y}>
+        {[-1,1].map(s=><group key={s}>
+          <mesh position={[0,y,s*d/2]} raycast={()=>{}}><boxGeometry args={[w,.09,.09]}/><meshBasicMaterial color="#36eaff" toneMapped={false}/></mesh>
+          <mesh position={[s*w/2,y,0]} raycast={()=>{}}><boxGeometry args={[.09,.09,d]}/><meshBasicMaterial color="#ad66ff" toneMapped={false}/></mesh>
+        </group>)}
+      </group>)}
+      {[-1,1].map(s=><group key={s}>
+        <mesh position={[s*2.48,1.8,D/2+1.2]} raycast={()=>{}}><boxGeometry args={[.08,.08,2.4]}/><meshBasicMaterial color="#ad66ff" toneMapped={false}/></mesh>
+        <mesh position={[s*1.15,.85,D/2+.12]} raycast={()=>{}}><boxGeometry args={[.08,1.7,.08]}/><meshBasicMaterial color="#36eaff" toneMapped={false}/></mesh>
+        <group position={[s*(W/2-1.65),2.1,D/2+.14]}>
+          <mesh raycast={()=>{}}><cylinderGeometry args={[.65,.65,.12,6]}/><meshStandardMaterial color="#263b65" metalness={.7} roughness={.25}/></mesh>
+          <mesh rotation={[0,0,Math.PI/6]} raycast={()=>{}}><torusGeometry args={[.65,.065,8,6]}/><meshBasicMaterial color="#ad66ff" toneMapped={false}/></mesh>
+          {[-1,1].map(k=><mesh key={k} position={[0,0,.12]} rotation={[0,0,k*Math.PI/4]} raycast={()=>{}}><boxGeometry args={[.10,.85,.06]}/><meshBasicMaterial color="#36eaff" toneMapped={false}/></mesh>)}
+        </group>
+      </group>)}
+      <mesh position={[0,1.8,D/2+2.4]} raycast={()=>{}}><boxGeometry args={[5,.09,.09]}/><meshBasicMaterial color="#36eaff" toneMapped={false}/></mesh>
+      <mesh position={[0,1.7,D/2+.12]} raycast={()=>{}}><boxGeometry args={[2.38,.08,.08]}/><meshBasicMaterial color="#36eaff" toneMapped={false}/></mesh>
       {/* ── Selection highlight ring ── */}
       {isSelected && (
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.28, 0]}>
