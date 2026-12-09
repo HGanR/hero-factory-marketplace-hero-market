@@ -19,6 +19,12 @@ import { useRef, type ReactElement } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 
+/** Decorative fixtures only; no additional dynamic lights or collision geometry. */
+function NightAccent({position,size}:{position:[number,number,number];size:[number,number,number]}){
+ const ref=useRef<THREE.Mesh>(null);
+ useFrame(({scene})=>{if(ref.current){const clock=scene.getObjectByName("Town day and night");ref.current.visible=!!clock&&Number(clock.userData.daylight)<.65;}});
+ return <mesh ref={ref} position={position} raycast={()=>{}} visible={false}><boxGeometry args={size}/><meshBasicMaterial color="#7de5ff" toneMapped={false}/></mesh>;
+}
 function SelectionRing({ radius }: { radius: number }) {
   return (
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.05, 0]}>
@@ -60,6 +66,7 @@ export function Street({ position, rotation = [0, 0, 0], isSelected, onSelect }:
           <meshLambertMaterial color={0xbbbbcc} />
         </mesh>
       ))}
+      {[-1,1].map(side=><NightAccent key={side} position={[side*4.15,.205,0]} size={[.045,.025,19.8]}/>)}
       {isSelected && <SelectionRing radius={11} />}
     </group>
   );
@@ -84,6 +91,7 @@ export function Sidewalk({ position, rotation = [0, 0, 0], isSelected, onSelect 
         <meshLambertMaterial color={0xccc8c0} />
       </mesh>
       {tiles}
+      {[-1,1].map(side=><NightAccent key={side} position={[side*2.94,.035,0]} size={[.045,.025,10.8]}/>)}
       <mesh position={[0, 0.06, -5.65]} castShadow>
         <boxGeometry args={[6, 0.12, 0.3]} />
         <meshLambertMaterial color={0xaaaaaa} />
@@ -210,6 +218,7 @@ export function Bench({ position, rotation = [0, 0, 0], isSelected, onSelect }: 
           <meshStandardMaterial color={0x555566} metalness={0.8} roughness={0.3} />
         </mesh>
       ))}
+      <NightAccent position={[0,.47,0]} size={[.045,.035,1.25]}/>
       {isSelected && <SelectionRing radius={1.8} />}
     </group>
   );
@@ -288,6 +297,7 @@ export function ParkingLot({ position, rotation = [0, 0, 0], isSelected, onSelec
         <meshBasicMaterial color={0xffffff} />
       </mesh>
       {stalls}
+      {[-1,1].map(side=><NightAccent key={side} position={[side*9.15,.205,0]} size={[.05,.025,15.8]}/>)}
       {[-1, 1].map((side, i) => (
         <mesh key={i} position={[0, 0.1, side * 8.15]} castShadow>
           <boxGeometry args={[18, 0.2, 0.3]} />
