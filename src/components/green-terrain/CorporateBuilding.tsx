@@ -26,12 +26,12 @@ const D = footprint.d;
 // ─── Materials ────────────────────────────────────────────────────────────────
 // Softer materials for reduced harsh shadows and reflections
 const glassMat = new THREE.MeshPhysicalMaterial({
-  color: 0x4a8fcd, transparent: true, opacity: 0.65,
+  color: 0x4a8fcd, emissive: 0x347dbd, emissiveIntensity: 0.45, transparent: true, opacity: 0.65,
   roughness: 0.15, metalness: 0.15, reflectivity: 0.4,
   side: THREE.DoubleSide,
 });
 const glassHighMat = new THREE.MeshPhysicalMaterial({
-  color: 0x6aafdd, transparent: true, opacity: 0.5,
+  color: 0x6aafdd, emissive: 0xa4e3ff, emissiveIntensity: 0.65, transparent: true, opacity: 0.5,
   roughness: 0.1, metalness: 0.2,
 });
 const frameMat = new THREE.MeshLambertMaterial({ color: 0xe0e4e8 });
@@ -82,6 +82,7 @@ function FloorBand({ y }: { y: number }) {
   return (
     <group position={[0, y, 0]}>
       <Box pos={[0, 0, 0]} size={[W + 0.3, 0.25, D + 0.3]} mat={frameMat} />
+      {[-1,1].map(s=><group key={s}><mesh position={[0,0,s*(D/2+.16)]} raycast={()=>{}}><boxGeometry args={[W+.3,.055,.045]}/><meshBasicMaterial color="#7de5ff"/></mesh><mesh position={[s*(W/2+.16),0,0]} raycast={()=>{}}><boxGeometry args={[.045,.055,D+.3]}/><meshBasicMaterial color="#7de5ff"/></mesh></group>)}
     </group>
   );
 }
@@ -125,7 +126,7 @@ function LobbyInterior() {
         <meshBasicMaterial color={0xfff8f0} />
       </mesh>
       {/* Soft ambient fill light for lobby */}
-      <pointLight position={[0, floorHeight - 0.5, 0]} intensity={0.4} color={0xfff8f0} distance={8} decay={2} />
+      <pointLight position={[0, floorHeight - 0.5, 0]} intensity={4} color={0xfff8f0} distance={8} decay={2} />
     </group>
   );
 }
@@ -165,7 +166,7 @@ function OfficeFloorInterior({ floor }: { floor: number }) {
         <meshBasicMaterial color={0xf4f8ff} />
       </mesh>
       {/* Soft ambient fill light for office floor */}
-      <pointLight position={[0, floorHeight - 0.5, 0]} intensity={0.35} color={0xf4f8ff} distance={10} decay={2} />
+      <pointLight position={[0, floorHeight - 0.5, 0]} intensity={2.5} color={0xf4f8ff} distance={10} decay={2} />
     </group>
   );
 }
@@ -314,6 +315,7 @@ export default function CorporateBuilding({
         );
       })}
 
+      {[-1,1].flatMap(x=>[-1,1].map(z=><mesh key={`neon-${x}-${z}`} position={[x*(W/2+.08),totalH/2,z*(D/2+.08)]} raycast={()=>{}}><boxGeometry args={[.09,totalH,.09]}/><meshBasicMaterial color="#a3efff"/></mesh>))}
       {/* ── Elevator ── */}
       <Elevator currentFloor={currentElevatorFloor} />
 
