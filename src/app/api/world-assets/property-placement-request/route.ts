@@ -6,6 +6,17 @@ import {sql} from "drizzle-orm";
 import {z} from "zod";
 const env=()=>process.env.VERCEL_ENV==="production"?"production":"preview";
 const headers={"Cache-Control":"private, no-store"};
+export async function GET(req:NextRequest){
+ const user=await getAuthedUserId();
+ if(!user)return NextResponse.json({error:"Unauthorized"},{status:401,headers});
+ const asset=z.string().uuid().safeParse(req.nextUrl.searchParams.get("assetId"));
+ if(!asset.success)return NextResponse.json({error:"Invalid asset"},{status:400,headers});
+ try{
+ const db=await getDb();
+ const [rows]=await db.execute(sql`SELECT r.status FROM world_property_drafts d JOIN user_world_assets a ON a.assetId=d.asset_id AND a.userId=d.owner_id JOIN world_property_placement_requests r ON r.property_id=d.id WHERE d.environment=${env()} AND d.owner_id=${user} AND d.asset_id=${asset.data} LIMIT 1`);
+ return NextResponse.json({status:Array.isArray(rows)?(rows[0] as {status:string}|undefined)?.status??null:null},{headers});
+ }catch{return NextResponse.json({error:"Placement status unavailable"},{status:503,headers});}
+}
 export async function POST(req:NextRequest){
  try{requireSameOrigin(req);}catch{return NextResponse.json({error:"Forbidden"},{status:403,headers});}
  const user=await getAuthedUserId();
