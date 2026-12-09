@@ -26,6 +26,12 @@ function PedestrianSignal({rotation=0}:{rotation?:number}){
 }
 /** Physical signals and zebra markings at the shared central street junction. */
 export default function TownIntersection(){return <group name="Town controlled intersection">
+ {[-1,1].flatMap(x=>[-1,1].map(z=><group key={'neon'+x+':'+z} position={[x*7.9,.39,z*7.9]}>
+  <mesh position={[x*1.05,0,0]} raycast={()=>null}><boxGeometry args={[2.1,.035,.075]}/><meshBasicMaterial color="#36eaff" toneMapped={false}/></mesh>
+  <mesh position={[0,0,z*1.05]} raycast={()=>null}><boxGeometry args={[.075,.035,2.1]}/><meshBasicMaterial color="#ad66ff" toneMapped={false}/></mesh>
+  <mesh position={[0,.012,0]} raycast={()=>null}><cylinderGeometry args={[.14,.14,.045,16]}/><meshBasicMaterial color="#d8faff" toneMapped={false}/></mesh>
+ </group>))}
+
  {[-1,1].flatMap(x=>[-1,1].map(z=><group key={x+':'+z} position={[x*8.4,.35,z*8.4]}>
   <mesh position={[0,1.9,0]}><cylinderGeometry args={[.065,.1,3.8,8]}/><meshStandardMaterial color="#24313a"/></mesh>
   <SignalHead axis="north-south" rotation={z<0?Math.PI:0}/><SignalHead axis="east-west" rotation={x<0?-Math.PI/2:Math.PI/2}/><PedestrianSignal rotation={z<0?Math.PI:0}/>
