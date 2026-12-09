@@ -135,7 +135,11 @@ export default function StadiumElyseum({ position, scale = 1, isSelected, onSele
   useEffect(()=>{const generation=(venueGenerations.current.get(venue)??0)+1;venueGenerations.current.set(venue,generation);return()=>{queueMicrotask(()=>{if(venueGenerations.current.get(venue)===generation){venue.skyLights.dispose();venue.renovation.dispose();disposeStadiumExterior(scene);}})}},[venue,scene]);
   useEffect(()=>{venue.renovation.root.traverse(o=>{const light=o as THREE.Light & {distance?:number};if(light.userData.venueBaseIntensity){light.intensity=light.userData.venueBaseIntensity*scale*scale;if(light.distance!==undefined)light.distance=light.userData.venueBaseDistance*scale;}})},[venue,scale]);
 
-  const exterior=eventSettings?.exteriorDisplay?.media;
+  const schedule=eventSettings?.exteriorDisplay;
+  // Eastern Time has whole-hour UTC offsets; minute/second slots are identical in UTC.
+  const minute=new Date(now).getUTCMinutes(),second=new Date(now).getUTCSeconds();
+  const broadcast=[...(schedule?.media&&schedule.enabled!==false?[{media:schedule.media,minute:schedule.minute??0,enabled:true}]:[]),...(schedule?.clips??[])].find(c=>c.enabled&&c.minute===minute&&second<c.media.duration);
+  const exterior=broadcast?.media;
   const ribbon=useMemo(()=>{
     const upper=scene.getObjectByName('Venue_Blue_Band_Upper'),lower=scene.getObjectByName('Venue_Blue_Band_Lower');
     if(!upper||!lower)return null;
@@ -147,16 +151,16 @@ export default function StadiumElyseum({ position, scale = 1, isSelected, onSele
   const ribbonRef=useRef<THREE.Mesh>(null);
   useEffect(()=>{
     const mesh=ribbonRef.current;if(!mesh||!exterior||!ribbon)return;
-    const video=document.createElement('video');video.crossOrigin='anonymous';video.muted=true;video.loop=true;video.playsInline=true;video.preload='metadata';
+    const video=document.createElement('video');video.crossOrigin='anonymous';video.muted=true;video.loop=false;video.playsInline=true;video.preload='auto';
     const texture=new THREE.VideoTexture(video);texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=THREE.RepeatWrapping;
     const repeats=Math.max(1,Math.round(2*Math.PI*ribbon.radius/ribbon.height/(exterior.width/exterior.height)));
     texture.repeat.x=repeats;
     const mat=mesh.material as THREE.MeshBasicMaterial;
-    video.onloadeddata=()=>{mat.map=texture;mat.needsUpdate=true;mesh.visible=true;};
+    video.onloadeddata=()=>{const elapsed=(Date.now()%60000)/1000;if(elapsed>=exterior.duration)return;video.currentTime=elapsed;mat.map=texture;mat.needsUpdate=true;mesh.visible=true;};video.onended=()=>{mesh.visible=false;};
     video.onerror=()=>{mesh.visible=false;};
     const update=()=>{if(document.hidden)video.pause();else void video.play().catch(()=>{});};
     video.src=exterior.url;video.load();update();document.addEventListener('visibilitychange',update);
-    return()=>{document.removeEventListener('visibilitychange',update);video.onloadeddata=null;video.onerror=null;video.pause();video.removeAttribute('src');video.load();mesh.visible=false;mat.map=null;mat.needsUpdate=true;texture.dispose();};
+    return()=>{document.removeEventListener('visibilitychange',update);video.onloadeddata=null;video.onended=null;video.onerror=null;video.pause();video.removeAttribute('src');video.load();mesh.visible=false;mat.map=null;mat.needsUpdate=true;texture.dispose();};
   },[exterior?.url,exterior?.width,exterior?.height,ribbon]);
   const signageRef = useRef<THREE.Mesh>(null);
   const signage = useMemo(()=>stadiumSignagePlacement(scene),[scene]);
