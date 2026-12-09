@@ -38,7 +38,8 @@ function GlbModel({placement,selected,onEnter,onSelect}:{placement:ImportedPlace
  const colored=useMemo(()=>{const materials:THREE.Material[]=[];if(!placement.exterior)return {object,materials};const copy=object.clone(true);copy.traverse(node=>{if(!(node instanceof THREE.Mesh))return;const tint=(m:THREE.Material)=>{const name=node.name+' '+m.name;const color=/frame|trim|canopy/i.test(name)?placement.exterior!.trim:/cladding|wall/i.test(name)?placement.exterior!.wall:null;if(!color||!(m instanceof THREE.MeshStandardMaterial))return m;const c=m.clone();c.color.set(color);materials.push(c);return c;};node.material=Array.isArray(node.material)?node.material.map(tint):tint(node.material);});return {object:copy,materials};},[object,placement.exterior?.wall,placement.exterior?.trim]);
  useEffect(()=>()=>colored.materials.forEach(m=>m.dispose()),[colored]);
  useEffect(()=>{
- if(!storefrontForModel(placement.glbUrl))return;
+ const building=storefrontForModel(placement.glbUrl)||isOffice(placement)||placement.elementKey.startsWith('member-')||/building|store|studio|center|tower|office|hotel|shop|market|satoshi/i.test(placement.glbUrl+' '+placement.elementKey);
+ if(!building)return;
  const restore:Array<()=>void>=[],owned:THREE.Material[]=[];
  colored.object.traverse(node=>{
  if(!(node instanceof THREE.Mesh))return;
@@ -46,11 +47,12 @@ function GlbModel({placement,selected,onEnter,onSelect}:{placement:ImportedPlace
  const upgrade=(m:THREE.Material)=>{
  if(!(m instanceof THREE.MeshStandardMaterial))return m;
  const name=node.name+' '+m.name;
- if(/collision|placeholder|slot_|sign|logo|screen/i.test(name))return m;
+ if(!node.visible||/collision|placeholder|slot_|sign|logo|screen|interior|furniture|desk|chair|floor|carpet/i.test(name))return m;
  const glass=/glass|glaz|window/i.test(name)&&!/frame|trim|mullion/i.test(name);
  const trim=/neon|led|trim|mullion|window.frame|roof.edge|fascia|banding/i.test(name);
  if(!glass&&!trim)return m;
- const next=m.clone();next.emissive.set(glass?'#72b8ec':'#52d9ff');next.emissiveIntensity=glass ? .55 : 1.25;owned.push(next);return next;
+ if(m.emissiveIntensity>0&&m.emissive.getHex()!==0)return m;
+ const next=m.clone();next.emissive.set(glass?'#72b8ec':/roof|fascia|banding/i.test(name)?'#8866ff':'#52d9ff');next.emissiveIntensity=glass ? .55 : 1.25;owned.push(next);return next;
  };
  node.material=Array.isArray(original)?original.map(upgrade):upgrade(original);
  restore.push(()=>{node.material=original});
