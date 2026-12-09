@@ -807,6 +807,8 @@ function Scene(props: SceneProps) {
       <Bridge start={[0, 0, 0]} end={[0, 0, 200]} />
       <Bridge start={[0, 0, 0]} end={[200, 0, 0]} />
       <Bridge start={[0, 0, 0]} end={[-200, 0, 0]} />
+      {/* Single-sided lighting along the central north/south avenue, outside the carriageway. */}
+      {[-48,-32,-16,16,32,48].map(z=><group key={'avenue-lamp-'+z} position={[6.3,.35,z]}><WorldObjectRenderer type="lightpost" position={[0,0,0]} rotation={[0,Math.PI,0]}/></group>)}
       {/* Roadside signs replace floating district HUDs. */}
       {props.cameraState==="world" && !props.isEditorMode && <>
         <TownStreetSign position={[7,0,20]} name="TROO CENTER" onEnter={()=>props.onEnterPlain("TROO CENTER",[0,0,0])}/>
