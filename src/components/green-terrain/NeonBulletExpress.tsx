@@ -5,10 +5,10 @@ import {Text} from "@react-three/drei";
 import * as THREE from "three";
 
 const cyan="#36eaff", violet="#ad66ff", cobalt="#263b65";
-export default function NeonBulletExpress({running=true,speed=18,width=110,depth=110,x=0,z=0}:{running?:boolean;speed?:number;width?:number;depth?:number;x?:number;z?:number}) {
- const route=useMemo(()=>new THREE.CatmullRomCurve3([[-85,12,-85],[0,12,-110],[85,12,-85],[110,12,0],[85,12,85],[0,12,110],[-85,12,85],[-110,12,0]].map(p=>new THREE.Vector3(p[0]*width/110, p[1], p[2]*depth/110)),true,"centripetal"),[width,depth]);
+export default function NeonBulletExpress({running=true,speed=18,width=190,depth=190,x=0,z=0}:{running?:boolean;speed?:number;width?:number;depth?:number;x?:number;z?:number}) {
+ const route=useMemo(()=>new THREE.CatmullRomCurve3(Array.from({length:64},(_,i)=>{const a=2*Math.PI*i/64;const cs=Math.cos(a),sn=Math.sin(a);return new THREE.Vector3(width*Math.sign(cs)*Math.pow(Math.abs(cs),.5),12,depth*Math.sign(sn)*Math.pow(Math.abs(sn),.5));}),true,"centripetal"),[width,depth]);
  const rails=useMemo(()=>[-1.48,1.48].map(offset=>new THREE.CatmullRomCurve3(Array.from({length:128},(_,i)=>{const t=i/128,p=route.getPointAt(t),d=route.getTangentAt(t);return p.add(new THREE.Vector3(-d.z*offset,.65,d.x*offset));}),true)),[route]);
- const supports=useMemo(()=>Array.from({length:32},(_,i)=>route.getPointAt(i/32)),[route]);
+ const supports=useMemo(()=>Array.from({length:64},(_,i)=>route.getPointAt(i/64)),[route]);
  const cars=useRef<(THREE.Group|null)[]>([]);
  const phase=useRef(0);
  const length=useMemo(()=>route.getLength(),[route]);
