@@ -477,7 +477,7 @@ function Bridge({ start, end, width = 10 }: { start: [number, number, number]; e
     <group position={[midX, 0.35, midZ]} rotation={[-Math.PI / 2, 0, rotY]} renderOrder={1}>
       <mesh>
         <planeGeometry args={[width, len]} />
-        <meshLambertMaterial color={0x333340} />
+        <meshStandardMaterial color="#252c40" roughness={.32} metalness={.28} />
       </mesh>
       {Array.from({ length: stripeCount }, (_, i) => {
         const along = (i + 0.5) * period - len / 2;
