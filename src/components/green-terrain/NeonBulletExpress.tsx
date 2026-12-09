@@ -11,8 +11,10 @@ export default function NeonBulletExpress({running=true,speed=18,width=190,depth
  const supports=useMemo(()=>Array.from({length:64},(_,i)=>route.getPointAt(i/64)),[route]);
  const cars=useRef<(THREE.Group|null)[]>([]);
  const phase=useRef(0);
+ const motion=useRef({velocity:0,dwell:0,next:1});
+ const stops=useMemo(()=>{const arcs=route.getLengths(64);return [0,16,32,48].map(i=>arcs[i]/arcs[64]);},[route]);
  const length=useMemo(()=>route.getLength(),[route]);
- useFrame((_,dt)=>{if(running)phase.current=(phase.current+Math.min(dt,.1)*speed/length)%1;cars.current.forEach((car,i)=>{if(!car)return;const t=(phase.current-i*10.7/length+1)%1;car.position.copy(route.getPointAt(t));car.position.y+=3.15;const d=route.getTangentAt(t);car.rotation.y=Math.atan2(d.x,d.z);});});
+ useFrame((_,dt)=>{if(running&&speed>0){const m=motion.current,step=Math.min(dt,.1);if(m.dwell>0){m.dwell=Math.max(0,m.dwell-step);}else{const target=(stops[m.next]+16/length)%1;const remaining=((target-phase.current+1)%1)*length;const desired=Math.min(speed,Math.sqrt(2*3*remaining));m.velocity=THREE.MathUtils.clamp(desired,m.velocity-3*step,m.velocity+3*step);const travel=m.velocity*step;if(remaining<=Math.max(travel,.05)){phase.current=target;m.velocity=0;m.dwell=8;m.next=(m.next+1)%4;}else{phase.current=(phase.current+travel/length)%1;}}}cars.current.forEach((car,i)=>{if(!car)return;const t=(phase.current-i*10.7/length+1)%1;car.position.copy(route.getPointAt(t));car.position.y+=3.15;const d=route.getTangentAt(t);car.rotation.y=Math.atan2(d.x,d.z);});});
  return <group name="Neon Bullet Express" position={[x,0,z]}>
  <mesh raycast={()=>{}}><tubeGeometry args={[route,192,1.65,8,true]}/><meshPhysicalMaterial color="#8bdcff" transparent opacity={.32} roughness={.12} metalness={.12} clearcoat={1} depthWrite={false}/></mesh>
  {rails.map((rail,i)=><mesh key={i} raycast={()=>{}}><tubeGeometry args={[rail,192,.16,10,true]}/><meshBasicMaterial color={i?cyan:violet} toneMapped={false}/></mesh>)}
@@ -35,12 +37,12 @@ export default function NeonBulletExpress({running=true,speed=18,width=190,depth
  {i===0&&<group position={[0,0,4.65]}><mesh scale={[1.3,.85,2.15]}><sphereGeometry args={[1,32,16]}/><meshPhysicalMaterial color="#b6cce4" metalness={.85} roughness={.16} clearcoat={1}/></mesh><mesh position={[0,.45,.65]} scale={[1.12,.48,1.4]}><sphereGeometry args={[1,24,12]}/><meshPhysicalMaterial color="#10253d" metalness={.55} roughness={.1}/></mesh>{[-1,1].map(s=><mesh key={s} position={[s*.65,-.25,1.65]}><sphereGeometry args={[.16,12,8]}/><meshBasicMaterial color={cyan} toneMapped={false}/></mesh>)}</group>}
 
  </group>)}
- <group position={[0,0,depth]}>
- <mesh position={[0,10.4,4]}><boxGeometry args={[32,.5,6]}/><meshStandardMaterial color={cobalt}/></mesh>
- <mesh position={[0,15,2]} rotation={[0,0,Math.PI/2]}><cylinderGeometry args={[4,4,32,32,1,true,0,Math.PI]}/><meshStandardMaterial color="#57b9ed" transparent opacity={.32} side={THREE.DoubleSide} depthWrite={false}/></mesh>
- {[-15,-10,-5,0,5,10,15].map(x=><mesh key={x} position={[x,15,2]} rotation={[0,Math.PI/2,0]}><torusGeometry args={[4,.07,8,32,Math.PI]}/><meshBasicMaterial color={cyan} toneMapped={false}/></mesh>)}
+ {[{name:"TROO SOUTH",x:0,z:depth,yaw:0},{name:"TROO NORTH",x:0,z:-depth,yaw:Math.PI},{name:"TROO EAST",x:width,z:0,yaw:Math.PI/2},{name:"TROO WEST",x:-width,z:0,yaw:-Math.PI/2}].map(s=><group key={s.name} position={[s.x,0,s.z]} rotation={[0,s.yaw,0]}>
+ <mesh position={[0,10.4,4]}><boxGeometry args={[48,.5,6]}/><meshStandardMaterial color={cobalt}/></mesh>
+ <mesh position={[0,15,2]} rotation={[0,0,Math.PI/2]}><cylinderGeometry args={[4,4,48,32,1,true,0,Math.PI]}/><meshStandardMaterial color="#57b9ed" transparent opacity={.32} side={THREE.DoubleSide} depthWrite={false}/></mesh>
+ {[-23,-18,-12,-6,0,6,12,18,23].map(x=><mesh key={x} position={[x,15,2]} rotation={[0,Math.PI/2,0]}><torusGeometry args={[4,.07,8,32,Math.PI]}/><meshBasicMaterial color={cyan} toneMapped={false}/></mesh>)}
  <Text position={[0,12.5,7.2]} fontSize={.85} color={cyan} anchorX="center">NEON BULLET EXPRESS</Text>
- <Text position={[0,11.5,7.2]} fontSize={.55} color={violet} anchorX="center">TROO-TOWN STATION</Text>
- </group>
+ <Text position={[0,11.5,7.2]} fontSize={.55} color={violet} anchorX="center">{s.name} STATION</Text>
+ </group>)}
  </group>;
 }
