@@ -127,7 +127,7 @@ function ExteriorShell() {
     meshes.push(<Box key={`mul${i}`} pos={[mx, TOTAL_H/2, BD/2-0.06]} size={[0.12, TOTAL_H, 0.12]} color={C.frame} />);
   }
 
-  return <>{meshes}</>;
+  return <>{meshes}{[-1,1].flatMap(x=>[-1,1].map(z=><mesh key={`neon-${x}-${z}`} position={[x*(BW/2+.04),TOTAL_H/2,z*(BD/2+.04)]} raycast={()=>{}}><boxGeometry args={[.1,TOTAL_H,.1]}/><meshBasicMaterial color="#c6a0ff"/></mesh>))}{Array.from({length:FLOORS+1},(_,f)=><group key={`neon-floor-${f}`} position={[0,f*FLOOR_H,0]}>{[-1,1].map(s=><group key={s}><mesh position={[0,0,s*(BD/2+.12)]} raycast={()=>{}}><boxGeometry args={[BW+.2,.06,.05]}/><meshBasicMaterial color="#a8cfff"/></mesh><mesh position={[s*(BW/2+.12),0,0]} raycast={()=>{}}><boxGeometry args={[.05,.06,BD+.2]}/><meshBasicMaterial color="#a8cfff"/></mesh></group>)}</group>)}</>;
 }
 
 // ─── Curtain Wall Glass Facade ────────────────────────────────────────────────
@@ -147,14 +147,14 @@ function CurtainWall() {
     meshes.push(
       <mesh key={`g${si}`} position={[sec.x, TOTAL_H/2, BD/2+0.04]}>
         <boxGeometry args={[sec.w-0.15, TOTAL_H-0.5, 0.08]} />
-        <meshStandardMaterial color={C.glass} roughness={0.15} metalness={0.6} transparent opacity={0.5} side={THREE.DoubleSide} />
+        <meshStandardMaterial color={C.glass} emissive="#5296ce" emissiveIntensity={0.5} roughness={0.15} metalness={0.6} transparent opacity={0.5} side={THREE.DoubleSide} />
       </mesh>
     );
     // Warm interior glow layer
     meshes.push(
       <mesh key={`gi${si}`} position={[sec.x, TOTAL_H/2, BD/2-0.05]}>
         <boxGeometry args={[sec.w-0.2, TOTAL_H-0.6, 0.04]} />
-        <meshStandardMaterial color={C.glassInt} roughness={0.2} transparent opacity={0.22} side={THREE.DoubleSide} />
+        <meshStandardMaterial color={C.glassInt} emissive="#c6dfff" emissiveIntensity={0.65} roughness={0.2} transparent opacity={0.22} side={THREE.DoubleSide} />
       </mesh>
     );
     // Horizontal frame bars per floor
@@ -191,7 +191,7 @@ function CurtainWall() {
     meshes.push(
       <mesh key={`rg${f}`} position={[BW/2-0.04, f*FLOOR_H+FLOOR_H/2, 0]}>
         <boxGeometry args={[0.08, FLOOR_H-0.5, BD*0.6]} />
-        <meshStandardMaterial color={C.glass} roughness={0.15} metalness={0.6} transparent opacity={0.5} side={THREE.DoubleSide} />
+        <meshStandardMaterial color={C.glass} emissive="#5296ce" emissiveIntensity={0.5} roughness={0.15} metalness={0.6} transparent opacity={0.5} side={THREE.DoubleSide} />
       </mesh>
     );
   }
@@ -223,7 +223,7 @@ function FloorInterior({ floorIndex }: { floorIndex: number }) {
   
   // Soft ambient fill light for this floor
   meshes.push(
-    <pointLight key={key("plight")} position={[0, y+FLOOR_H-0.5, 0]} intensity={0.3} color={0xfff8f0} distance={12} decay={2} />
+    <pointLight key={key("plight")} position={[0, y+FLOOR_H-0.5, 0]} intensity={3} color={0xfff8f0} distance={12} decay={2} />
   );
 
   // Floor-specific furniture
