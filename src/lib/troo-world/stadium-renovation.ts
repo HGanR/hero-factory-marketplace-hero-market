@@ -28,7 +28,7 @@ export function renovateStadium(scene:THREE.Object3D){
  }
  // Source floor and shell remain as the stable exterior envelope.
  const floor=scene.getObjectByName('Floor') as THREE.Mesh;if(floor?.material)(floor.material as THREE.MeshStandardMaterial).color.set('#15212e');
- const shell=scene.getObjectByName('Bowl_Wall') as THREE.Mesh;if(shell?.material)(shell.material as THREE.MeshStandardMaterial).color.set('#102b40');
+ const shell=scene.getObjectByName('Bowl_Wall') as THREE.Mesh;if(shell?.material){const m=(shell.material as THREE.MeshStandardMaterial).clone();m.color.set('#1746a5');m.emissive.set('#123dc4');m.emissiveIntensity=.48;shell.material=m;materials.push(m);}
  const roof=scene.getObjectByName('Roof_Ring');if(roof)roof.visible=false;
  const interior=geo(new THREE.CylinderGeometry(70,70,35.7,128,1,true));const insideWall=wall.clone();insideWall.side=THREE.BackSide;materials.push(insideWall);add('Venue_Acoustic_Wall',interior,insideWall,[0,17.85,0]);
  add('Venue_Arena_Floor',geo(new THREE.CircleGeometry(28,96)),carpet,[0,A.arenaY,0],[-Math.PI/2,0,0]);
@@ -97,7 +97,7 @@ export function renovateStadium(scene:THREE.Object3D){
  // Exterior architectural lighting, independent of sky lights and event displays.
  const exteriorBlue=material('#8ceaff',.1,.4,'#54d9ff'),exteriorViolet=material('#b9a0ff',.1,.4,'#a66cff');
  for(const [radius,y] of [[72,35.9],[70.4,18],[70.4,8]])ring('Venue_Exterior_Neon',radius,y,.12,y===18?exteriorViolet:exteriorBlue);
- const facadeLights=[];for(let i=0;i<48;i++){const a=(i+.5)*Math.PI/24;facadeLights.push({p:[70.5*Math.sin(a),23,70.5*Math.cos(a)],s:[.16,9,.16],yaw:a});}instances('Venue_Exterior_Facade_Lights',exteriorBlue,facadeLights);
+ const facadeLights=[];for(let i=0;i<48;i++){const a=(i+.5)*Math.PI/24;facadeLights.push({p:[70.5*Math.sin(a),23,70.5*Math.cos(a)],s:[.42,16,.32],yaw:a});}instances('Venue_Exterior_Facade_Lights',exteriorBlue,facadeLights.filter((_,i)=>i%2===0));instances('Venue_Exterior_Violet_Fins',exteriorViolet,facadeLights.filter((_,i)=>i%2===1));
  for(let q=0;q<4;q++){const door=root.getObjectByName('Venue_Exterior_Doors_'+q);if(!door)continue;for(const x of [-4.15,4.15]){const strip=new THREE.Mesh(box,exteriorBlue);strip.position.set(x,2.4,.45);strip.scale.set(.1,4.8,.08);door.add(strip);}const header=new THREE.Mesh(box,exteriorViolet);header.position.set(0,4.8,.45);header.scale.set(8.4,.12,.08);door.add(header);}
  // An oculus canopy, understated acoustic fins and warm wall lighting.
  const canopyMat=navy.clone();canopyMat.side=THREE.DoubleSide;materials.push(canopyMat);add('Stadium_Seating_Canopy',geo(new THREE.RingGeometry(32,72,128)),canopyMat,[0,36,0],[-Math.PI/2,0,0]);ring('Venue_Oculus_Trim',32,35.8,.12,cyan);ring('Venue_Canopy_Gold',69,35.6,.08,gold);
