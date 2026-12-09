@@ -135,6 +135,29 @@ export default function StadiumElyseum({ position, scale = 1, isSelected, onSele
   useEffect(()=>{const generation=(venueGenerations.current.get(venue)??0)+1;venueGenerations.current.set(venue,generation);return()=>{queueMicrotask(()=>{if(venueGenerations.current.get(venue)===generation){venue.skyLights.dispose();venue.renovation.dispose();disposeStadiumExterior(scene);}})}},[venue,scene]);
   useEffect(()=>{venue.renovation.root.traverse(o=>{const light=o as THREE.Light & {distance?:number};if(light.userData.venueBaseIntensity){light.intensity=light.userData.venueBaseIntensity*scale*scale;if(light.distance!==undefined)light.distance=light.userData.venueBaseDistance*scale;}})},[venue,scale]);
 
+  const exterior=eventSettings?.exteriorDisplay?.media;
+  const ribbon=useMemo(()=>{
+    const upper=scene.getObjectByName('Venue_Blue_Band_Upper'),lower=scene.getObjectByName('Venue_Blue_Band_Lower');
+    if(!upper||!lower)return null;
+    const radius=(upper as THREE.Mesh<THREE.TorusGeometry>).geometry.parameters.radius+.12;
+    const height=upper.position.y-lower.position.y-.65;
+    if(height<=0)return null;
+    return {radius,height,x:upper.position.x,z:upper.position.z,y:(upper.position.y+lower.position.y)/2};
+  },[scene]);
+  const ribbonRef=useRef<THREE.Mesh>(null);
+  useEffect(()=>{
+    const mesh=ribbonRef.current;if(!mesh||!exterior||!ribbon)return;
+    const video=document.createElement('video');video.crossOrigin='anonymous';video.muted=true;video.loop=true;video.playsInline=true;video.preload='metadata';
+    const texture=new THREE.VideoTexture(video);texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=THREE.RepeatWrapping;
+    const repeats=Math.max(1,Math.round(2*Math.PI*ribbon.radius/ribbon.height/(exterior.width/exterior.height)));
+    texture.repeat.x=repeats;
+    const mat=mesh.material as THREE.MeshBasicMaterial;
+    video.onloadeddata=()=>{mat.map=texture;mat.needsUpdate=true;mesh.visible=true;};
+    video.onerror=()=>{mesh.visible=false;};
+    const update=()=>{if(document.hidden)video.pause();else void video.play().catch(()=>{});};
+    video.src=exterior.url;video.load();update();document.addEventListener('visibilitychange',update);
+    return()=>{document.removeEventListener('visibilitychange',update);video.onloadeddata=null;video.onerror=null;video.pause();video.removeAttribute('src');video.load();mesh.visible=false;mat.map=null;mat.needsUpdate=true;texture.dispose();};
+  },[exterior?.url,exterior?.width,exterior?.height,ribbon]);
   const signageRef = useRef<THREE.Mesh>(null);
   const signage = useMemo(()=>stadiumSignagePlacement(scene),[scene]);
   const signageTex = useMemo(() => buildSignageTexture(tickerText,eventSettings?.tickerLetterScale??1), [tickerText,eventSettings?.tickerLetterScale]);
@@ -190,6 +213,10 @@ export default function StadiumElyseum({ position, scale = 1, isSelected, onSele
     <>
       <group ref={groupRef} position={position} scale={scale} onClick={(e) => { e.stopPropagation();let o:THREE.Object3D|null=e.object;while(o){if(onEnter&&o.name.startsWith("Venue_Exterior_Doors_")){onEnter?.();return;}o=o.parent;}onSelect?.(); }}>
         <primitive object={scene} />
+        {exterior&&ribbon&&<mesh ref={ribbonRef} name="Stadium_Exterior_Media_Ribbon" visible={false} position={[ribbon.x,ribbon.y,ribbon.z]} raycast={()=>{}}>
+          <cylinderGeometry args={[ribbon.radius,ribbon.radius,ribbon.height,128,1,true]}/>
+          <meshBasicMaterial toneMapped={false}/>
+        </mesh>}
         {showHud&&(media.needsPlay||media.error)&&<Html position={[0,18,-60]} center><div style={{background:'#07182d',color:'white',padding:8,borderRadius:8}}>{media.needsPlay&&<button type="button" onClick={e=>{e.stopPropagation();media.play()}}>Play stadium screen video</button>}{media.error&&<span role="status">{media.error}</span>}</div></Html>}
         {isSelected && (
           <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 1, 0]}>
@@ -200,7 +227,7 @@ export default function StadiumElyseum({ position, scale = 1, isSelected, onSele
       </group>
       {/* Scrolling exterior band measured beyond the complete stadium shell. */}
       <group position={position} scale={scale}>
-        <mesh name="Stadium_Exterior_Ticker" ref={signageRef} position={[0, signage.y, 0]}>
+        <mesh visible={!exterior} name="Stadium_Exterior_Ticker" ref={signageRef} position={[0, signage.y, 0]}>
           <cylinderGeometry args={[signage.radius, signage.radius, signage.height, 128, 1, true]} />
           <meshBasicMaterial map={signageTex} side={THREE.FrontSide} toneMapped={false} depthWrite={true}/>
         </mesh>
