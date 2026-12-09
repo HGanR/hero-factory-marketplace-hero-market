@@ -38,7 +38,13 @@ export default function AmbientTown({layout}:{layout:GreenLayout}){
  const routes=useMemo(()=>pedestrianRoutes(paths),[paths]);
  if(!layout.ambient.sidewalks)return null;
  return <group name="ambient-town-sidewalks">
-  {paths.map(w=><mesh key={w.id} position={w.center} rotation={[0,w.yaw,0]} receiveShadow><boxGeometry args={[w.width,.16,w.length]}/><meshLambertMaterial color="#c5c6bf"/></mesh>)}
+  {paths.map(w=><group key={w.id} position={w.center} rotation={[0,w.yaw,0]}>
+   <mesh receiveShadow><boxGeometry args={[w.width,.16,w.length]}/><meshStandardMaterial color="#667889" roughness={.48} metalness={.22}/></mesh>
+   {[-1,1].map(side=><group key={side} position={[side*Math.max(0,w.width/2-.07),.085,0]}>
+    <mesh raycast={()=>null}><boxGeometry args={[.065,.025,w.length]}/><meshBasicMaterial color={side===1?"#ad66ff":"#36eaff"} toneMapped={false}/></mesh>
+    <mesh position={[0,.018,0]} raycast={()=>null}><boxGeometry args={[.15,.008,w.length]}/><meshBasicMaterial color={side===1?"#a94aff":"#16cfff"} transparent opacity={.24} depthWrite={false} toneMapped={false}/></mesh>
+   </group>)}
+  </group>)}
   {layout.ambient.enabled&&!reduced&&Array.from({length:4},(_,i)=><Person key={'crossing'+i} crossing={i} walkway={{id:'crossing',center:[0,0,0],yaw:0,length:1,width:1}} index={i} mode="walk" reduced={false}/>)}
   {layout.ambient.enabled&&paths.slice(0,10).map((w,i)=><Person key={'walk'+w.id} walkway={w} route={routes[i%routes.length]} index={i} mode="walk" reduced={reduced}/>)}
   {layout.ambient.enabled&&paths.slice(0,2).flatMap((w,i)=>Array.from({length:i?3:2},(_,j)=><Person key={'talk'+w.id+j} walkway={w} index={j+i*3} mode="talk" reduced={reduced}/>))}
