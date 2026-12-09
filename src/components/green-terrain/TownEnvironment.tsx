@@ -4,7 +4,7 @@ import {useFrame} from '@react-three/fiber';
 import * as THREE from 'three';
 import {townDaylight,townLightLevels} from '@/lib/troo-world/day-night';
 /** Shared by public towns and their editors. No new network requests or persisted layout changes. */
-export default function TownEnvironment({interior=false,at}:{interior?:boolean;at?:Date}){
+export default function TownEnvironment({interior=false,at,fogDensity=35}:{interior?:boolean;at?:Date;fogDensity?:number}){
  const skyRef=useRef<THREE.Group>(null);
  useFrame(({camera})=>{skyRef.current?.position.copy(camera.position)});
  const[time,setTime]=useState(()=>Date.now());
@@ -15,7 +15,7 @@ export default function TownEnvironment({interior=false,at}:{interior?:boolean;a
  const sky=useMemo(()=>({uniforms:{horizon:{value:horizon},zenith:{value:zenith}},vertexShader:'varying vec3 vDirection;void main(){vDirection=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',fragmentShader:'uniform vec3 horizon;uniform vec3 zenith;varying vec3 vDirection;void main(){float h=clamp(normalize(vDirection).y,0.0,1.0);gl_FragColor=vec4(mix(horizon,zenith,h),1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',side:THREE.BackSide,depthWrite:false}),[]);
  sky.uniforms.horizon.value.copy(horizon);sky.uniforms.zenith.value.copy(zenith);
  const stars=useMemo(()=>{const a=[];for(let i=0;i<350;i++){const yaw=i*2.399963,up=.08+((i*73)%350)/390,r=Math.sqrt(1-up*up);a.push(Math.cos(yaw)*r*350,up*350,Math.sin(yaw)*r*350)}return new Float32Array(a)},[]);
- return <><fog attach="fog" args={[horizon,100,300]}/><group name="Town day and night" userData={{daylight:d,clockHour:phase.hour}}>
+ return <>{fogDensity>0&&<fog attach="fog" args={[horizon,Math.max(2,100-(fogDensity-35)*1.5),Math.max(20,300-(fogDensity-35)*4.2)]}/>}<group name="Town day and night" userData={{daylight:d,clockHour:phase.hour}}>
   <ambientLight intensity={levels.ambient} color={d>.5?'#d4e8c0':'#9dbbe6'}/>
   <directionalLight position={d>.05?phase.sun:[-60,90,40]} intensity={levels.directional} color={d>.5?'#fff4d0':'#aec8ff'} castShadow shadow-mapSize-width={1024} shadow-mapSize-height={1024} shadow-camera-near={.5} shadow-camera-far={400} shadow-camera-left={-120} shadow-camera-right={120} shadow-camera-top={120} shadow-camera-bottom={-120} shadow-bias={-.0001}/>
   <hemisphereLight intensity={levels.hemisphere} color={horizon} groundColor="#28342b"/>
