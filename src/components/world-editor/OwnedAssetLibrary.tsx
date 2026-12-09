@@ -13,6 +13,34 @@ export interface OwnedAsset {
   previewImageUrl?: string;
 }
 
+function TownPlacement({asset}:{asset:OwnedAsset}) {
+ const [status,setStatus]=useState<string|null>(null);
+ const [busy,setBusy]=useState(false);
+ const [notice,setNotice]=useState("");
+ const [ready,setReady]=useState(false);
+ useEffect(()=>{let active=true;fetch("/api/world-assets/property-placement-request?assetId="+encodeURIComponent(asset.id),{cache:"no-store"}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||"Status unavailable");if(active){setStatus(d.status);setReady(true)}}).catch(e=>{if(active)setNotice(e.message)});return()=>{active=false}},[asset.id]);
+ async function submit(){
+  if(busy||!ready||status)return;
+  if(!window.confirm("Authorize administrator review and placement of "+asset.name+" in public TROO-TOWN? Visitors may view and retrieve the model if published. This does not transfer ownership or charge a fee."))return;
+  setBusy(true);setNotice("");
+  try{
+   const url="/api/world-assets/property-draft";
+   const existing=await fetch(url+"?assetId="+encodeURIComponent(asset.id),{cache:"no-store"});
+   const draft=await existing.json();if(!existing.ok)throw Error(draft.error||"Property unavailable");
+   if(!draft.draft){
+    const saved=await fetch(url,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({assetId:asset.id,sign:asset.name.slice(0,80),wall:"#a1a1aa",trim:"#243342"})});
+    const d=await saved.json();if(!saved.ok||!d.success)throw Error(d.error||"Property save failed");
+   }
+   const response=await fetch("/api/world-assets/property-placement-request",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({assetId:asset.id})});
+   const d=await response.json();if(!response.ok||!d.success)throw Error(d.error||"Request failed");setStatus(d.status);
+  }catch(e){setNotice(e instanceof Error?e.message:"Request failed")}finally{setBusy(false)}
+ }
+ return <div style={{padding:"4px 8px",fontSize:11,color:"#a0d4ff"}}>
+ {status?<p role="status">TROO-TOWN request: {status}</p>:<button type="button" disabled={!ready||busy} onClick={()=>void submit()} style={{width:"100%",padding:8,border:"1px solid #38a4d5",borderRadius:6,color:"#a0d4ff",background:"rgba(42,111,189,0.2)"}}>{busy?"Submitting…":"Request TROO-TOWN Placement"}</button>}
+ {notice&&<p role="status">{notice}</p>}
+ </div>;
+}
+
 interface CatalogAsset {
   id: string;
   slug: string;
@@ -250,8 +278,8 @@ export function OwnedAssetLibrary({
             None (deselect)
           </button>
           {!checkoutAssetId && assets.map((a) => (
+            <div key={a.id}>
             <button
-              key={a.id}
               onClick={() => onSelectAsset(a.id)}
               style={{
                 padding: "8px 10px",
@@ -262,6 +290,7 @@ export function OwnedAssetLibrary({
                 fontSize: 12,
                 cursor: "pointer",
                 textAlign: "left",
+                width: "100%",
                 display: "flex",
                 alignItems: "center",
                 gap: 8,
@@ -278,6 +307,8 @@ export function OwnedAssetLibrary({
               />
               <span style={{ fontWeight: 600 }}>{a.name}</span>
             </button>
+            {a.category==="building" && /^[0-9a-f-]{36}$/i.test(a.id) && <TownPlacement asset={a}/>}
+            </div>
           ))}
         </div>
       )}
