@@ -44,6 +44,14 @@ export default function AmbientTown({layout}:{layout:GreenLayout}){
     <mesh raycast={()=>null}><boxGeometry args={[.065,.025,w.length]}/><meshBasicMaterial color={side===1?"#ad66ff":"#36eaff"} toneMapped={false}/></mesh>
     <mesh position={[0,.018,0]} raycast={()=>null}><boxGeometry args={[.15,.008,w.length]}/><meshBasicMaterial color={side===1?"#a94aff":"#16cfff"} transparent opacity={.24} depthWrite={false} toneMapped={false}/></mesh>
    </group>)}
+   {Array.from({length:Math.min(12,Math.floor(w.length/18))},(_,i)=><group key={'lamp'+i} position={[Math.max(0,w.width/2-.28),.08,-w.length/2+9+i*18]}>
+    <mesh position={[0,.12,0]}><cylinderGeometry args={[.24,.32,.24,8]}/><meshStandardMaterial color="#25364d" metalness={.75} roughness={.3}/></mesh>
+    <mesh position={[0,1.9,0]}><cylinderGeometry args={[.075,.13,3.6,8]}/><meshStandardMaterial color="#344c68" metalness={.8} roughness={.28}/></mesh>
+    <mesh position={[-.35,3.85,0]} rotation={[0,0,-.48]}><boxGeometry args={[.12,.95,.14]}/><meshStandardMaterial color="#344c68" metalness={.8} roughness={.28}/></mesh>
+    <mesh position={[-.62,4.2,0]}><boxGeometry args={[1.05,.15,.32]}/><meshStandardMaterial color="#26374f" metalness={.75} roughness={.3}/></mesh>
+    <mesh position={[-.62,4.11,0]}><boxGeometry args={[.92,.04,.24]}/><meshBasicMaterial color="#b8faff" toneMapped={false}/></mesh>
+    <mesh position={[.085,1.9,0]}><boxGeometry args={[.025,3.2,.045]}/><meshBasicMaterial color="#36eaff" toneMapped={false}/></mesh>
+   </group>)}
   </group>)}
   {layout.ambient.enabled&&!reduced&&Array.from({length:4},(_,i)=><Person key={'crossing'+i} crossing={i} walkway={{id:'crossing',center:[0,0,0],yaw:0,length:1,width:1}} index={i} mode="walk" reduced={false}/>)}
   {layout.ambient.enabled&&paths.slice(0,10).map((w,i)=><Person key={'walk'+w.id} walkway={w} route={routes[i%routes.length]} index={i} mode="walk" reduced={reduced}/>)}
