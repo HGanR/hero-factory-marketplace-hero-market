@@ -14,11 +14,12 @@ export default function NeonBulletExpress({running=true,speed=18}:{running?:bool
  const length=useMemo(()=>route.getLength(),[route]);
  useFrame((_,dt)=>{if(running)phase.current=(phase.current+Math.min(dt,.1)*speed/length)%1;cars.current.forEach((car,i)=>{if(!car)return;const t=(phase.current-i*10.7/length+1)%1;car.position.copy(route.getPointAt(t));car.position.y+=3.15;const d=route.getTangentAt(t);car.rotation.y=Math.atan2(d.x,d.z);});});
  return <group name="Neon Bullet Express">
- <mesh raycast={()=>{}}><tubeGeometry args={[route,192,1.65,8,true]}/><meshPhysicalMaterial color="#8bdcff" transparent opacity={.22} roughness={.12} metalness={.12} clearcoat={1} depthWrite={false}/></mesh>
- {rails.map((rail,i)=><mesh key={i} raycast={()=>{}}><tubeGeometry args={[rail,192,.055,6,true]}/><meshBasicMaterial color={i?cyan:violet} toneMapped={false}/></mesh>)}
+ <mesh raycast={()=>{}}><tubeGeometry args={[route,192,1.65,8,true]}/><meshPhysicalMaterial color="#8bdcff" transparent opacity={.32} roughness={.12} metalness={.12} clearcoat={1} depthWrite={false}/></mesh>
+ {rails.map((rail,i)=><mesh key={i} raycast={()=>{}}><tubeGeometry args={[rail,192,.16,10,true]}/><meshBasicMaterial color={i?cyan:violet} toneMapped={false}/></mesh>)}
  {supports.map((p,i)=><group key={i} position={[p.x,0,p.z]}>
  <mesh position={[0,5.5,0]}><cylinderGeometry args={[.55,.85,11,8]}/><meshStandardMaterial color={cobalt} metalness={.6} roughness={.3}/></mesh>
- {[-1,1].map(s=><group key={s}><mesh position={[s*.53,5.5,0]}><boxGeometry args={[.12,10,.14]}/><meshBasicMaterial color={cyan} toneMapped={false}/></mesh><mesh position={[s*.8,10.5,0]} rotation={[0,0,-s*.6]}><boxGeometry args={[.55,2.8,.7]}/><meshStandardMaterial color={cobalt}/></mesh></group>)}
+ {[-1,1].map(s=><group key={s}><mesh position={[s*.53,5.5,0]}><boxGeometry args={[.19,10,.19]}/><meshBasicMaterial color={cyan} toneMapped={false}/></mesh><mesh position={[s*.8,10.5,0]} rotation={[0,0,-s*.6]}><boxGeometry args={[.55,2.8,.7]}/><meshStandardMaterial color={cobalt}/></mesh></group>)}
+ {[.65,3.1,6.2,9.3,10.8].map((y,j)=><mesh key={y} position={[0,y,0]} rotation={[-Math.PI/2,0,0]}><torusGeometry args={[.86-y*.022,.085,8,24]}/><meshBasicMaterial color={j%2?cyan:violet} toneMapped={false}/></mesh>)}
  <mesh position={[0,.2,0]}><cylinderGeometry args={[1.2,1.3,.4,16]}/><meshBasicMaterial color={violet} toneMapped={false}/></mesh>
  </group>)}
  {Array.from({length:4},(_,i)=><group key={i} ref={g=>{cars.current[i]=g;}}>
