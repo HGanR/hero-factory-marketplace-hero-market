@@ -1151,15 +1151,15 @@ interface HistoryState {
 const MAX_UNDO_HISTORY = 50;
 
 function TownLoadingBar({layoutPending=false}:{layoutPending?:boolean}) {
-  const {active,progress,loaded,total,errors}=useProgress();
-  if(!layoutPending&&!active&&!errors.length)return null;
+  const {active,progress,loaded,total}=useProgress();
+  if(!layoutPending&&(!active||(total>0&&loaded>=total)))return null;
   const known=!layoutPending&&total>0;
   const percent=Math.min(100,Math.max(0,Math.round(progress)));
   return <div role="status" aria-live="polite" style={{position:'absolute',top:12,left:'50%',transform:'translateX(-50%)',width:'min(420px,70vw)',zIndex:500,padding:'12px 16px',border:'1px solid #36eaff',borderRadius:12,background:'#07162aee',color:'#d9faff',boxShadow:'0 0 18px #36eaff44',pointerEvents:'none'}}>
     <style>{'@keyframes trooLoadSweep{from{background-position:200% 0}to{background-position:0 0}}'}</style>
-    <div style={{display:'flex',justifyContent:'space-between',fontSize:12,letterSpacing:1}}><strong>TROO-TOWN · {layoutPending?'CONNECTING':active?'LOADING ASSETS':'ASSET LOAD WARNING'}</strong><span>{known?percent+'%':''}</span></div>
+    <div style={{display:'flex',justifyContent:'space-between',fontSize:12,letterSpacing:1}}><strong>TROO-TOWN · {layoutPending?'CONNECTING':'LOADING ASSETS'}</strong><span>{known?percent+'%':''}</span></div>
     <div role="progressbar" aria-label="Town loading progress" aria-valuenow={known?percent:undefined} style={{height:5,marginTop:9,background:'#20354d',borderRadius:5,overflow:'hidden'}}><div style={{height:'100%',width:known?percent+'%':'100%',background:'linear-gradient(90deg,#36eaff,#ad66ff,#36eaff)',backgroundSize:'200% 100%',animation:'trooLoadSweep 1.4s linear infinite',transition:'width .2s'}}/></div>
-    <div style={{fontSize:11,marginTop:7}}>{layoutPending?'Retrieving saved world layout…':active?(known?loaded+' / '+total+' tracked assets loaded':'Preparing 3D environment…'):'Some assets could not load. Refresh if needed.'}</div>
+    <div style={{fontSize:11,marginTop:7}}>{layoutPending?'Retrieving saved world layout…':known?loaded+' / '+total+' tracked assets loaded':'Preparing 3D environment…'}</div>
   </div>;
 }
 
