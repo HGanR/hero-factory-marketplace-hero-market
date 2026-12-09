@@ -2,7 +2,7 @@
 import type {AirportPartId} from '@/lib/troo-world/airport-parts';
 import {isAirport,type ImportedPlacement} from '@/lib/troo-world/airport';
 import {isOffice,importedBuildingName} from '@/lib/troo-world/office-building';
-import {storefrontForModel} from '@/lib/world-assets/storefront';
+import {STOREFRONT,storefrontForModel} from '@/lib/world-assets/storefront';
 import AirportModel from './AirportModel';
 import TransitBusModel from './TransitBusModel';
 import PropertyRentSign from './PropertyRentSign';
@@ -59,6 +59,35 @@ function GlbModel({placement,selected,onEnter,onSelect}:{placement:ImportedPlace
  restore.push(()=>{node.material=original});
  });
  return()=>{restore.forEach(fn=>fn());owned.forEach(m=>m.dispose())};
+ },[colored,placement.glbUrl,placement.lighting]);
+ useEffect(()=>{
+ if(placement.glbUrl.split(/[?#]/)[0]!==STOREFRONT.modelUrl||placement.lighting?.enabled===false)return;
+ const intensity=(placement.lighting?.pipe??75)/75;if(intensity<=0)return;
+ const palette={cobalt:'#387aff',cyan:'#72edff',violet:'#a46aff',neutral:'#e2edff'};
+ const material=new THREE.MeshBasicMaterial({color:palette[placement.lighting?.theme??'cyan'],toneMapped:false,transparent:intensity<1,opacity:Math.min(1,intensity)});
+ const fixtures:THREE.Mesh[]=[],sources:THREE.Mesh[]=[];
+ colored.object.traverse(node=>{if(node instanceof THREE.Mesh&&node.visible)sources.push(node)});
+ for(const node of sources){
+ const names=[node.name,node.parent?.name??''].join(' '),m=node.material;
+ if(Array.isArray(m))continue;
+ const roof=/VISUAL_roof/i.test(names)&&m.name==='blue';
+ const window=/VISUAL_floor_[123]/i.test(names)&&m.name==='glass';
+ if(!roof&&!window)continue;
+ const edges=new THREE.EdgesGeometry(node.geometry,25),p=edges.getAttribute('position');
+ const vertices:number[]=[],indices:number[]=[];
+ for(let i=0;i<p.count;i+=2){
+ const a=new THREE.Vector3().fromBufferAttribute(p,i),b=new THREE.Vector3().fromBufferAttribute(p,i+1),delta=b.clone().sub(a);
+ if(delta.length()<.12)continue;
+ const axis=delta.clone().normalize(),u=new THREE.Vector3().crossVectors(axis,Math.abs(axis.y)>.9?new THREE.Vector3(1,0,0):new THREE.Vector3(0,1,0)).normalize().multiplyScalar(roof ? .055 : .035),v=new THREE.Vector3().crossVectors(axis,u).normalize().multiplyScalar(roof ? .055 : .035);
+ const base=vertices.length/3;
+ for(const end of [a,b])for(let k=0;k<6;k++){const angle=k*Math.PI/3,q=end.clone().addScaledVector(u,Math.cos(angle)).addScaledVector(v,Math.sin(angle));vertices.push(q.x,q.y,q.z);}
+ for(let k=0;k<6;k++){const n=(k+1)%6;indices.push(base+k,base+n,base+k+6,base+n,base+n+6,base+k+6);}
+ }
+ edges.dispose();if(!vertices.length)continue;
+ const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));geometry.setIndex(indices);geometry.computeBoundingSphere();
+ const mesh=new THREE.Mesh(geometry,material);mesh.name='Town_Architectural_Neon';mesh.raycast=()=>{};node.add(mesh);fixtures.push(mesh);
+ }
+ return()=>{for(const mesh of fixtures){mesh.removeFromParent();mesh.geometry.dispose()}material.dispose()};
  },[colored,placement.glbUrl,placement.lighting]);
  const box=useMemo(()=>new THREE.Box3().setFromObject(object),[object]);const size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3()),radius=Math.hypot(size.x,size.z)/2+.5;
  return <><primitive object={colored.object}/>{placement.glbUrl.split(/[?#]/)[0]==='/models/world-assets/troo_town_recording_studio.glb'&&<><StudioHud position={[center.x,box.max.y+1.2,center.z]} radius={radius} onEnter={onEnter}/><StudioReception object={object}/></>}{placement.businessSign&&<Html center position={[center.x,box.max.y+.6,center.z]} distanceFactor={20}><div style={{background:'#102b40',color:'#ffdf85',border:'1px solid #62c8ef',borderRadius:4,padding:'4px 10px',whiteSpace:'nowrap',pointerEvents:placement.elementKey.startsWith('member-')?'auto':'none'}}>{placement.businessSign}{placement.elementKey.startsWith('member-')&&<button style={{display:'block',margin:'4px auto',cursor:'pointer'}} onClick={e=>{e.stopPropagation();window.dispatchEvent(new CustomEvent('green-terrain:property-chat',{detail:placement.elementKey.slice(7)}))}}>Talk to business</button>}</div></Html>}{selected&&<mesh name="Imported building selection ring" rotation={[-Math.PI/2,0,0]} position={[center.x,.08,center.z]} raycast={()=>{}}><ringGeometry args={[radius,radius+.22,64]}/><meshBasicMaterial color="#ffdd44" transparent opacity={.85} side={THREE.DoubleSide} depthWrite={false}/></mesh>}
