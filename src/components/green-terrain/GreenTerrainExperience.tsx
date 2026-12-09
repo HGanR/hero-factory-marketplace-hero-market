@@ -20,6 +20,7 @@ import {officeEntry,officeWalker,isOffice,importedBuildingName,BUILDING_NAMES} f
 import type {InteriorItem} from '@/lib/world-assets/interior';
 import {STOREFRONT,STOREFRONTS} from '@/lib/world-assets/storefront';
 
+import NeonBulletExpress from "./NeonBulletExpress";
 import { useState, useCallback, useEffect, useRef, useMemo, Suspense } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, Html, Text, useProgress } from "@react-three/drei";
@@ -800,6 +801,7 @@ function Scene(props: SceneProps) {
       <Terrain stadiumPos={props.stadiumPos} />
       {props.oasisPreview && <><OasisPlatform /><MetropolisRim /></>}
       <TownIntersection/><AmbientTown layout={props.layout}/>
+      {props.insideBuilding !== "stadium" && <Suspense fallback={null}><NeonBulletExpress/></Suspense>}
       <ImportedTownModels roads={props.layout.objects} onEnterBuilding={props.cameraState==="world"?props.onEnterOffice:undefined} selectedAirportKey={props.selectedAirportKey} selectedAirportPart={props.selectedAirportPart} onSelectAirport={props.onSelectAirport} editorMode={props.isEditorMode} placements={props.layout.imports.filter(p=>props.oasisPreview||p.position[1]<OASIS_HEIGHT)} onFocusAirport={props.onFocusAirport} canFocusAirport={props.cameraState==="world"}/>
       {Object.entries(props.layout.buildings).filter(([,frame])=>frame.visible).map(([id,frame])=><group key={'interior-'+id} position={frame.position} rotation={[0,frame.rotationY,0]} scale={frame.scale}><BuildingInteriorLayer value={frame.interior} allowPosition/>{props.isEditorMode&&(({'nexus-tower':props.nexusSelected,'meridian-tower':props.meridianSelected,'troothhertz-tower':props.troothhertzSelected,'stadium-elyseum':props.stadiumSelected,'veritas-school':props.veritasSelected} as Record<string,boolean>)[id])&&<mesh name={'Building selection ring '+id} position={[0,.12,0]} rotation={[-Math.PI/2,0,0]} raycast={()=>{}}><ringGeometry args={[id==='stadium-elyseum'?74:id==='veritas-school'?38:14,id==='stadium-elyseum'?74.5:id==='veritas-school'?38.5:14.3,96]}/><meshBasicMaterial color="#ffdd44" transparent opacity={.85} side={THREE.DoubleSide} depthWrite={false}/></mesh>}</group>)}
       {/* Bridges connecting TROO CENTER to N/S/E/W plains */}
