@@ -17,7 +17,7 @@ export type GreenLayout = {
  trees:Array<{id:number;pos:Vec3;scale:number;phase:number;rotationY?:number}>;
  objects:Array<{id:string;type:ObjectKind;position:Vec3;rotation:Vec3;scale:number}>;
  imports:Array<{elementKey:string;glbUrl:string;position:Vec3;scale:number;rotationY:number;destinations?:AirportDestination[];airportParts?:AirportParts;interior?:InteriorItem[];transit?:TransitSettings;propertyBuildingId?:string;businessSign?:string;exterior?:{wall:string;trim:string};lighting?:TownLighting}>;
- ambient:{enabled:boolean;sidewalks:boolean};
+ ambient:{enabled:boolean;sidewalks:boolean;fogDensity?:number};
  stadium?:StadiumSettings;
 };
 export class LayoutError extends Error {}
@@ -63,7 +63,7 @@ export function validateLayout(input:unknown):GreenLayout{
  if(imports.some(r=>(BUILDING_IDS as readonly string[]).includes(r.elementKey)))throw new LayoutError('Imported model duplicates a built-in building');
  let stadium:StadiumSettings|undefined;
  if(v.stadium!==undefined){try{stadium=validateStadiumSettings(v.stadium)}catch(error){throw new LayoutError(error instanceof Error?error.message:'Invalid stadium settings')}}
- const a=object(v.ambient);return{version:1,...(v.terrainStyle==='square'||v.terrainStyle==='oasis'?{terrainStyle:v.terrainStyle}:{}),buildings,trees,objects,imports,ambient:{enabled:bool(a.enabled),sidewalks:bool(a.sidewalks)},...(stadium?{stadium}:{})};
+ const a=object(v.ambient);return{version:1,...(v.terrainStyle==='square'||v.terrainStyle==='oasis'?{terrainStyle:v.terrainStyle}:{}),buildings,trees,objects,imports,ambient:{enabled:bool(a.enabled),sidewalks:bool(a.sidewalks),fogDensity:typeof a.fogDensity==='number'&&Number.isFinite(a.fogDensity)?Math.max(0,Math.min(100,a.fogDensity)):35},...(stadium?{stadium}:{})};
 }
 export const DEFAULT_BUILDINGS:GreenLayout['buildings']={
  'nexus-tower':{position:[-25,0,0],scale:1,rotationY:0,visible:true},
