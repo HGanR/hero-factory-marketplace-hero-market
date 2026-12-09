@@ -5,15 +5,15 @@ import {Text} from "@react-three/drei";
 import * as THREE from "three";
 
 const cyan="#36eaff", violet="#ad66ff", cobalt="#263b65";
-export default function NeonBulletExpress({running=true,speed=18}:{running?:boolean;speed?:number}) {
- const route=useMemo(()=>new THREE.CatmullRomCurve3([[-85,12,-85],[0,12,-110],[85,12,-85],[110,12,0],[85,12,85],[0,12,110],[-85,12,85],[-110,12,0]].map(p=>new THREE.Vector3(...p)),true,"centripetal"),[]);
+export default function NeonBulletExpress({running=true,speed=18,width=110,depth=110,x=0,z=0}:{running?:boolean;speed?:number;width?:number;depth?:number;x?:number;z?:number}) {
+ const route=useMemo(()=>new THREE.CatmullRomCurve3([[-85,12,-85],[0,12,-110],[85,12,-85],[110,12,0],[85,12,85],[0,12,110],[-85,12,85],[-110,12,0]].map(p=>new THREE.Vector3(p[0]*width/110, p[1], p[2]*depth/110)),true,"centripetal"),[width,depth]);
  const rails=useMemo(()=>[-1.48,1.48].map(offset=>new THREE.CatmullRomCurve3(Array.from({length:128},(_,i)=>{const t=i/128,p=route.getPointAt(t),d=route.getTangentAt(t);return p.add(new THREE.Vector3(-d.z*offset,.65,d.x*offset));}),true)),[route]);
  const supports=useMemo(()=>Array.from({length:32},(_,i)=>route.getPointAt(i/32)),[route]);
  const cars=useRef<(THREE.Group|null)[]>([]);
  const phase=useRef(0);
  const length=useMemo(()=>route.getLength(),[route]);
  useFrame((_,dt)=>{if(running)phase.current=(phase.current+Math.min(dt,.1)*speed/length)%1;cars.current.forEach((car,i)=>{if(!car)return;const t=(phase.current-i*10.7/length+1)%1;car.position.copy(route.getPointAt(t));car.position.y+=3.15;const d=route.getTangentAt(t);car.rotation.y=Math.atan2(d.x,d.z);});});
- return <group name="Neon Bullet Express">
+ return <group name="Neon Bullet Express" position={[x,0,z]}>
  <mesh raycast={()=>{}}><tubeGeometry args={[route,192,1.65,8,true]}/><meshPhysicalMaterial color="#8bdcff" transparent opacity={.32} roughness={.12} metalness={.12} clearcoat={1} depthWrite={false}/></mesh>
  {rails.map((rail,i)=><mesh key={i} raycast={()=>{}}><tubeGeometry args={[rail,192,.16,10,true]}/><meshBasicMaterial color={i?cyan:violet} toneMapped={false}/></mesh>)}
  {supports.map((p,i)=><group key={i} position={[p.x,0,p.z]}>
@@ -35,7 +35,7 @@ export default function NeonBulletExpress({running=true,speed=18}:{running?:bool
  {i===0&&<group position={[0,0,4.65]}><mesh scale={[1.3,.85,2.15]}><sphereGeometry args={[1,32,16]}/><meshPhysicalMaterial color="#b6cce4" metalness={.85} roughness={.16} clearcoat={1}/></mesh><mesh position={[0,.45,.65]} scale={[1.12,.48,1.4]}><sphereGeometry args={[1,24,12]}/><meshPhysicalMaterial color="#10253d" metalness={.55} roughness={.1}/></mesh>{[-1,1].map(s=><mesh key={s} position={[s*.65,-.25,1.65]}><sphereGeometry args={[.16,12,8]}/><meshBasicMaterial color={cyan} toneMapped={false}/></mesh>)}</group>}
 
  </group>)}
- <group position={[0,0,110]}>
+ <group position={[0,0,depth]}>
  <mesh position={[0,10.4,4]}><boxGeometry args={[32,.5,6]}/><meshStandardMaterial color={cobalt}/></mesh>
  <mesh position={[0,15,2]} rotation={[0,0,Math.PI/2]}><cylinderGeometry args={[4,4,32,32,1,true,0,Math.PI]}/><meshStandardMaterial color="#57b9ed" transparent opacity={.32} side={THREE.DoubleSide} depthWrite={false}/></mesh>
  {[-15,-10,-5,0,5,10,15].map(x=><mesh key={x} position={[x,15,2]} rotation={[0,Math.PI/2,0]}><torusGeometry args={[4,.07,8,32,Math.PI]}/><meshBasicMaterial color={cyan} toneMapped={false}/></mesh>)}
