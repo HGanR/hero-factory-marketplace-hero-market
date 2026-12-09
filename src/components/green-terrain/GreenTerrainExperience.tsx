@@ -22,7 +22,7 @@ import {STOREFRONT,STOREFRONTS} from '@/lib/world-assets/storefront';
 
 import { useState, useCallback, useEffect, useRef, useMemo, Suspense } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { OrbitControls, Html, Text } from "@react-three/drei";
+import { OrbitControls, Html, Text, useProgress } from "@react-three/drei";
 import * as THREE from "three";
 import dynamic from "next/dynamic";
 import { GREEN_WORLD_ID, DEFAULT_BUILDINGS, validateLayout, modelUrl, type GreenLayout, type BuildingId, type BuildingState } from "@/lib/troo-world/green-terrain-layout";
@@ -1148,6 +1148,19 @@ interface HistoryState {
 
 const MAX_UNDO_HISTORY = 50;
 
+function TownLoadingBar({layoutPending=false}:{layoutPending?:boolean}) {
+  const {active,progress,loaded,total,errors}=useProgress();
+  if(!layoutPending&&!active&&!errors.length)return null;
+  const known=!layoutPending&&total>0;
+  const percent=Math.min(100,Math.max(0,Math.round(progress)));
+  return <div role="status" aria-live="polite" style={{position:'absolute',top:12,left:'50%',transform:'translateX(-50%)',width:'min(420px,70vw)',zIndex:500,padding:'12px 16px',border:'1px solid #36eaff',borderRadius:12,background:'#07162aee',color:'#d9faff',boxShadow:'0 0 18px #36eaff44',pointerEvents:'none'}}>
+    <style>{'@keyframes trooLoadSweep{from{background-position:200% 0}to{background-position:0 0}}'}</style>
+    <div style={{display:'flex',justifyContent:'space-between',fontSize:12,letterSpacing:1}}><strong>TROO-TOWN · {layoutPending?'CONNECTING':active?'LOADING ASSETS':'ASSET LOAD WARNING'}</strong><span>{known?percent+'%':''}</span></div>
+    <div role="progressbar" aria-label="Town loading progress" aria-valuenow={known?percent:undefined} style={{height:5,marginTop:9,background:'#20354d',borderRadius:5,overflow:'hidden'}}><div style={{height:'100%',width:known?percent+'%':'100%',background:'linear-gradient(90deg,#36eaff,#ad66ff,#36eaff)',backgroundSize:'200% 100%',animation:'trooLoadSweep 1.4s linear infinite',transition:'width .2s'}}/></div>
+    <div style={{fontSize:11,marginTop:7}}>{layoutPending?'Retrieving saved world layout…':active?(known?loaded+' / '+total+' tracked assets loaded':'Preparing 3D environment…'):'Some assets could not load. Refresh if needed.'}</div>
+  </div>;
+}
+
 export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boolean}) {
   const [presentation,setPresentation]=useState<GreenLayout['buildings']>(()=>structuredClone(DEFAULT_BUILDINGS));
   const [stadium,setStadium]=useState<GreenLayout['stadium']>();
@@ -1827,7 +1840,7 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
   const selectedTree = trees.find(t => t.id === selectedTreeId) ?? null;
   const selectedObject = placedObjects.find(o => o.id === selectedObjectId) ?? null;
 
-  if(!layoutReady)return <main style={{padding:40,color:'white',background:'#102030',minHeight:'100vh'}}><h1>{readOnly?'Troo Town':'Green Terrain'}</h1><p role="status">{layoutError||'Loading the saved town…'}</p>{layoutError&&<button onClick={retryLayout}>Retry loading</button>}</main>;
+  if(!layoutReady)return <main style={{padding:40,color:'white',background:'#102030',minHeight:'100vh',position:'relative'}}>{!layoutError&&<TownLoadingBar layoutPending/>}<h1>{readOnly?'Troo Town':'Green Terrain'}</h1><p role="status">{layoutError||'Loading the saved town…'}</p>{layoutError&&<button onClick={retryLayout}>Retry loading</button>}</main>;
   return (
     <div style={{ width: "100vw", height: "100dvh", background: "#6ab8d4", position: "relative", overflow: "hidden" }}>
       {layoutError&&<div role="status" style={{position:'absolute',top:12,left:12,right:12,zIndex:400,padding:12,background:'#102030',color:'white'}}>Could not refresh the saved town. The last loaded layout remains visible. <button type="button" onClick={retryLayout}>Retry refresh</button></div>}
@@ -1958,6 +1971,7 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
         />
       </Canvas>
 
+      <TownLoadingBar/>
       {/* Dashboard Button */}
       <a
         href="/dashboard"
