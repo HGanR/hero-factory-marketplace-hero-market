@@ -39,7 +39,8 @@ function GlbModel({placement,selected,onEnter,onSelect}:{placement:ImportedPlace
  useEffect(()=>()=>colored.materials.forEach(m=>m.dispose()),[colored]);
  useEffect(()=>{
  const building=storefrontForModel(placement.glbUrl)||isOffice(placement)||placement.elementKey.startsWith('member-')||/building|store|studio|center|tower|office|hotel|shop|market|satoshi/i.test(placement.glbUrl+' '+placement.elementKey);
- if(!building)return;
+ if(placement.lighting?.enabled===false||(!building&&!placement.lighting?.enabled))return;
+ const profile=placement.lighting;const palette={cobalt:'#387aff',cyan:'#52d9ff',violet:'#a46aff',neutral:'#e2edff'};
  const restore:Array<()=>void>=[],owned:THREE.Material[]=[];
  colored.object.traverse(node=>{
  if(!(node instanceof THREE.Mesh))return;
@@ -52,13 +53,13 @@ function GlbModel({placement,selected,onEnter,onSelect}:{placement:ImportedPlace
  const trim=/neon|led|trim|mullion|window.frame|roof.edge|fascia|banding/i.test(name);
  if(!glass&&!trim)return m;
  if(m.emissiveIntensity>0&&m.emissive.getHex()!==0)return m;
- const next=m.clone();next.emissive.set(glass?'#72b8ec':/roof|fascia|banding/i.test(name)?'#8866ff':'#52d9ff');next.emissiveIntensity=glass ? .55 : 1.25;owned.push(next);return next;
+ const next=m.clone();next.emissive.set(glass?'#72b8ec':profile?palette[profile.theme]:/roof|fascia|banding/i.test(name)?'#8866ff':'#52d9ff');next.emissiveIntensity=glass ? .55*(profile?.glass??60)/60 : 1.25*(profile?.pipe??75)/75;owned.push(next);return next;
  };
  node.material=Array.isArray(original)?original.map(upgrade):upgrade(original);
  restore.push(()=>{node.material=original});
  });
  return()=>{restore.forEach(fn=>fn());owned.forEach(m=>m.dispose())};
- },[colored,placement.glbUrl]);
+ },[colored,placement.glbUrl,placement.lighting]);
  const box=useMemo(()=>new THREE.Box3().setFromObject(object),[object]);const size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3()),radius=Math.hypot(size.x,size.z)/2+.5;
  return <><primitive object={colored.object}/>{placement.glbUrl.split(/[?#]/)[0]==='/models/world-assets/troo_town_recording_studio.glb'&&<><StudioHud position={[center.x,box.max.y+1.2,center.z]} radius={radius} onEnter={onEnter}/><StudioReception object={object}/></>}{placement.businessSign&&<Html center position={[center.x,box.max.y+.6,center.z]} distanceFactor={20}><div style={{background:'#102b40',color:'#ffdf85',border:'1px solid #62c8ef',borderRadius:4,padding:'4px 10px',whiteSpace:'nowrap',pointerEvents:placement.elementKey.startsWith('member-')?'auto':'none'}}>{placement.businessSign}{placement.elementKey.startsWith('member-')&&<button style={{display:'block',margin:'4px auto',cursor:'pointer'}} onClick={e=>{e.stopPropagation();window.dispatchEvent(new CustomEvent('green-terrain:property-chat',{detail:placement.elementKey.slice(7)}))}}>Talk to business</button>}</div></Html>}{selected&&<mesh name="Imported building selection ring" rotation={[-Math.PI/2,0,0]} position={[center.x,.08,center.z]} raycast={()=>{}}><ringGeometry args={[radius,radius+.22,64]}/><meshBasicMaterial color="#ffdd44" transparent opacity={.85} side={THREE.DoubleSide} depthWrite={false}/></mesh>}
  {selected&&onEnter&&isOffice(placement)&&placement.glbUrl.split(/[?#]/)[0]!=='/models/world-assets/troo_town_recording_studio.glb'&&<Html center position={[center.x,box.max.y+1.2,center.z]}><div style={{whiteSpace:'nowrap',background:'#102b40ed',border:'1px solid #62c8ef',borderRadius:10,padding:10,color:'white',textAlign:'center'}}>{onSelect?<button aria-label={'Select '+importedBuildingName(placement)} style={{background:'transparent',color:'white',border:0,fontWeight:700,cursor:'pointer'}} onClick={e=>{e.stopPropagation();onSelect()}}>{importedBuildingName(placement)}</button>:<strong>{importedBuildingName(placement)}</strong>}<br/><button style={{marginTop:7,padding:'8px 14px',background:'#164b63',border:'1px solid #62c8ef',borderRadius:8,color:'white',cursor:'pointer'}} onClick={e=>{e.stopPropagation();onEnter()}}>Enter the Building</button></div></Html>}
