@@ -62,6 +62,14 @@ export function renovateAirport(plane:THREE.Object3D,frames:Record<'terminal'|'t
  sign(terminal,'Terminal_Departures_Sign','TERMINAL  /  DEPARTURES',[0,9.2,128.35],32,3.1);
  for(const x of [-60,-30,0,30,60])sign(terminal,'Boarding_Gate_Sign','GATE '+String(Math.round((x+60)/30)+1).padStart(2,'0'),[x,9.6,99.40],10,1.5,Math.PI);
  for(let x=-75;x<=75;x+=30){block(terminal,'Terminal_Roof_Plant',[x,13.0,116],[8,1.8,4],concrete);for(let i=0;i<4;i++)block(terminal,'Roof_Plant_Louvre',[x-2.7+i*1.8,14,116],[.65,.1,3.5],dark);}
+ // Terminal-specific emissive glazing and canopy contours; no aircraft material changes.
+ const terminalGlow=mat('#82c6eb',.15,.3,'#609ed5'),terminalNeon=mat('#b5efff',.1,.3,'#50d9ff');
+ terminalGlow.emissiveIntensity=.85;
+ terminal.traverse(o=>{if(o instanceof THREE.Mesh&&/Terminal_(Curtain_Glazing|Entrance_Glass)/.test(o.name))o.material=terminalGlow;});
+ for(const z of [99.36,128.42])for(const y of [4.2,11.85])block(terminal,'Terminal_Facade_Neon',[0,y,z],[178,.18,.16],terminalNeon);
+ for(const x of [-89,89])block(terminal,'Terminal_Roof_Side_Neon',[x,11.85,114],[.18,.18,29],terminalNeon);
+ block(terminal,'Entrance_Canopy_Neon',[0,7,137.1],[25,.18,.18],terminalNeon);
+ for(const x of [-11,11])block(terminal,'Entrance_Column_Neon',[x,3.4,135.23],[.12,6.6,.12],terminalNeon);
  // Tower cab: four glazed faces, fine mullions, illuminated sill, radar and obstruction lights.
  for(const side of [-1,1]){block(tower,'Tower_Cab_Window',[140+side*5.09,32.7,115],[.12,3.9,9.8],glass);block(tower,'Tower_Cab_Window',[140,32.7,115+side*5.09],[9.8,3.9,.12],glass);
   for(const d of [-3,0,3]){block(tower,'Tower_Cab_Mullion',[140+side*5.19,32.7,115+d],[.16,4.1,.16],trim);block(tower,'Tower_Cab_Mullion',[140+d,32.7,115+side*5.19],[.16,4.1,.16],trim);}
@@ -70,6 +78,7 @@ export function renovateAirport(plane:THREE.Object3D,frames:Record<'terminal'|'t
  }
  for(const y of [5,11,17,23])for(const side of [-1,1]){block(tower,'Tower_Service_Window',[140,y,115+side*3.06],[2.0,2,.12],window);block(tower,'Tower_Service_Window',[140+side*3.06,y,115],[.12,2,2.0],window);}
  block(tower,'Tower_Antenna_Mast',[140,38.7,115],[.20,5.5,.20],silver);const radar=new THREE.Group();radar.name='Tower_Rotating_Radar';radar.position.set(140,39,115);tower.add(radar);block(radar,'Radar_Array',[0,0,0],[5,.7,.30],trim);lens(tower,'Tower_Mast_Beacon',[140,41.5,115],'#ff2424',.26,'beacon');
+ tower.traverse(o=>{if(o instanceof THREE.Mesh&&o.name==='Tower_Cab_Window')o.material=terminalGlow;});
  const update=(time:number)=>{fans.forEach((f,i)=>f.rotation.x=time*8*(i?1:-1));radar.rotation.y=time*.35;flashes.forEach(({mesh,kind})=>{const phase=time%(kind==='strobe'?1.3:1.5);mesh.visible=kind==='strobe'?phase<.06||(phase>.15&&phase<.21):phase<.15;});};
  update(0);
  return{aircraft,terminal,tower,update,dispose:()=>{roots.forEach(r=>r.removeFromParent());retired.forEach(n=>n.visible=true);sourceMaterials.forEach(v=>v.mesh.material=v.material);geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());textures.forEach(t=>t.dispose());}};
