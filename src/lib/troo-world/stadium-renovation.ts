@@ -96,7 +96,10 @@ export function renovateStadium(scene:THREE.Object3D){
  }
  // Exterior architectural lighting, independent of sky lights and event displays.
  const exteriorBlue=material('#8ceaff',.1,.4,'#54d9ff'),exteriorViolet=material('#b9a0ff',.1,.4,'#a66cff');
- for(const [radius,y] of [[72,35.9],[70.4,18],[70.4,8]])ring('Venue_Exterior_Neon',radius,y,.12,y===18?exteriorViolet:exteriorBlue);
+ const roofNeon=new THREE.MeshBasicMaterial({color:'#b27aff',toneMapped:false}),bandNeon=new THREE.MeshBasicMaterial({color:'#63eaff',toneMapped:false});materials.push(roofNeon,bandNeon);
+ ring('Venue_Roof_Outer_Neon',72.25,36.12,.32,roofNeon);
+ if(shell?.geometry){scene.updateMatrixWorld(true);shell.geometry.computeBoundingBox();const bounds=shell.geometry.boundingBox!.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(scene.matrixWorld.clone().invert(),shell.matrixWorld));const center=bounds.getCenter(new THREE.Vector3());const radius=Math.max(bounds.max.x-bounds.min.x,bounds.max.z-bounds.min.z)/2+.24;for(const [name,y,m] of [['Upper',bounds.max.y-.18,bandNeon],['Lower',bounds.min.y+.18,roofNeon]] as const){const strip=ring('Venue_Blue_Band_'+name,radius,y,.28,m);strip.position.x=center.x;strip.position.z=center.z;}}
+
  const facadeLights=[];for(let i=0;i<48;i++){const a=(i+.5)*Math.PI/24;facadeLights.push({p:[70.5*Math.sin(a),23,70.5*Math.cos(a)],s:[.42,16,.32],yaw:a});}instances('Venue_Exterior_Facade_Lights',exteriorBlue,facadeLights.filter((_,i)=>i%2===0));instances('Venue_Exterior_Violet_Fins',exteriorViolet,facadeLights.filter((_,i)=>i%2===1));
  for(let q=0;q<4;q++){const door=root.getObjectByName('Venue_Exterior_Doors_'+q);if(!door)continue;for(const x of [-4.15,4.15]){const strip=new THREE.Mesh(box,exteriorBlue);strip.position.set(x,2.4,.45);strip.scale.set(.1,4.8,.08);door.add(strip);}const header=new THREE.Mesh(box,exteriorViolet);header.position.set(0,4.8,.45);header.scale.set(8.4,.12,.08);door.add(header);}
  // An oculus canopy, understated acoustic fins and warm wall lighting.
