@@ -471,7 +471,12 @@ export default function WorldManagementUI({
     setIsCreating(false);
   }, [newWorldName]);
 
-  const sidebarW = 290;
+  const [preferredWidth,setPreferredWidth]=useState(380);
+  const [viewportWidth,setViewportWidth]=useState(1024);
+  useEffect(()=>{const resize=()=>setViewportWidth(window.innerWidth);resize();window.addEventListener('resize',resize);return()=>window.removeEventListener('resize',resize)},[]);
+  const maxSidebarWidth=Math.max(180,Math.min(640,viewportWidth-90));
+  const sidebarW=Math.min(preferredWidth,maxSidebarWidth);
+  const resizeSidebar=(width:number)=>setPreferredWidth(Math.max(Math.min(290,maxSidebarWidth),Math.min(maxSidebarWidth,width)));
 
   return (
     <>
@@ -481,7 +486,7 @@ export default function WorldManagementUI({
         style={{
           position: "fixed",
           top: 18,
-          left: isOpen ? sidebarW + 8 : 8,
+          left: isOpen ? sidebarW + 16 : 8,
           zIndex: 200,
           background: isOpen ? "rgba(10,15,26,0.9)" : "#2a6fbd",
           border: "1px solid rgba(42,111,189,0.4)",
@@ -502,6 +507,7 @@ export default function WorldManagementUI({
         top: 0,
         left: isOpen ? 0 : -sidebarW - 2,
         width: sidebarW,
+        boxSizing: "border-box",
         height: "100vh",
         background: "rgba(8,14,26,0.96)",
         borderRight: "1px solid rgba(42,111,189,0.25)",
@@ -513,6 +519,11 @@ export default function WorldManagementUI({
         fontFamily: "system-ui, -apple-system, sans-serif",
         overflow: "hidden",
       }}>
+        <div role="separator" aria-label="Resize World Manager" aria-orientation="vertical" aria-valuemin={Math.min(290,maxSidebarWidth)} aria-valuemax={maxSidebarWidth} aria-valuenow={sidebarW} tabIndex={0}
+          onKeyDown={e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();resizeSidebar(sidebarW+(e.key==='ArrowRight'?20:-20));}}}
+          onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);}}
+          onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))resizeSidebar(e.clientX);}}
+          style={{position:'absolute',right:0,top:0,bottom:0,width:10,cursor:'ew-resize',touchAction:'none',background:'rgba(99,180,255,.13)',zIndex:2}}/>
         {/* Header */}
         <div style={{ padding: "16px 16px 10px", borderBottom: "1px solid rgba(255,255,255,0.07)" }}>
           <div style={{ color: "#c8a96e", fontSize: 10, letterSpacing: 2, textTransform: "uppercase", marginBottom: 4 }}>Green Terrain</div>
@@ -696,7 +707,7 @@ export default function WorldManagementUI({
 
         {previewMode&&<p role="status" style={{padding:'8px 14px',margin:0,fontSize:12,color:'#89d9ff'}}>Preview saves stay separate from the live town.</p>}
         {/* Tab content */}
-        <div style={{ flex: 1, overflowY: "auto", overscrollBehavior: "contain", minHeight: 0, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 8 }}>
+        <div style={{ flex: 1, overflowY: "auto", overflowX: "hidden", minWidth: 0, overflowWrap: "anywhere", overscrollBehavior: "contain", minHeight: 0, padding: "12px 18px 12px 14px", display: "flex", flexDirection: "column", alignItems: "stretch", gap: 8 }}>
 
           {/* ── Worlds tab ── */}
           {activeTab === "worlds" && (
