@@ -3,6 +3,7 @@ import {INTERSECTION_SPAWN} from './town-placement';
 
 /** Admin's Green Terrain library only. These are not marketplace catalog entries. */
 export const TERRAIN_LIBRARY_ASSETS=[
+ {key:'tax-preparation-center-v1',name:'Tax Preparation Center',icon:'🏢',category:'Buildings',modelUrl:'/models/world-assets/TAX_PREPARATION_CENTER_V1.glb',defaultScale:1,description:'Walk-in tax preparation center with furnished reception and neon architectural accents. Green Terrain placement only.'},
  {key:'nft-studio-v4',name:'NFT Studio V4',icon:'🏢',category:'Buildings',modelUrl:'/models/world-assets/NFT_STUDIO_V4.glb',defaultScale:1,description:'NFT Studio V4 for administrator placement in TROO-TOWN.'},
  {key:'troo-center-v6',name:'TROO CENTER',icon:'🏢',category:'Buildings',modelUrl:'/models/world-assets/TROO_CENTER_V6.glb',defaultScale:1,description:'TROO CENTER V6 for administrator placement in TROO-TOWN.'},
  {key:'troo-town-recording-studio-v9',name:'TROO-TOWN Recording Studio V9',icon:'🎙️',category:'Buildings',modelUrl:'/models/world-assets/TROO-Studio-V9-Materials.glb',defaultScale:1,description:'Refined recording studio with neon signage and repaired stair landings. Recording functionality pending.'},
