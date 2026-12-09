@@ -3,7 +3,7 @@ export const STADIUM_ROOM_PREFIX='stadium-event-';
 export const DEFAULT_STADIUM_CONTRACT='0x7202cd71cb52ce0d71b9a13f2dacc4599b6cb13a';
 export type StadiumEvent={id:string;title:string;enabled:boolean;paid:boolean;admissionOpensAt:string;startsAt:string;endsAt:string;capacity:number;contractAddress:string;tokenId:string;chainId:137;poster?:string};
 export type StadiumMedia={kind:'image';url:string}|{kind:'video';url:string;duration:number;width:number;height:number};
-export type StadiumSettings={tickerText:string;events:StadiumEvent[];tickerLetterScale?:number;mainDisplay?:{media:StadiumMedia|null;fit:'cover'|'contain'};billboardText?:string};
+export type StadiumSettings={tickerText:string;events:StadiumEvent[];tickerLetterScale?:number;mainDisplay?:{media:StadiumMedia|null;fit:'cover'|'contain'};billboardText?:string;exteriorDisplay?:{media:Extract<StadiumMedia,{kind:'video'}>|null;fit:'cover'|'contain'}};
 export const DEFAULT_STADIUM_SETTINGS:StadiumSettings={tickerText:'TROOTHHERTZ STADIUM',events:[]};
 export class StadiumPolicyError extends Error{}
 function fail(message:string):never{throw new StadiumPolicyError(message)}
@@ -43,12 +43,14 @@ export function validateStadiumSettings(value:unknown):StadiumSettings{
    }else fail('Unsupported screen media');
   }mainDisplay={media,fit:d.fit};
  }
+ let exteriorDisplay:StadiumSettings['exteriorDisplay'];
+ if(v.exteriorDisplay!==undefined){const d=validateStadiumSettings({tickerText:'Exterior',events:[],mainDisplay:v.exteriorDisplay}).mainDisplay!;if(d.media&&(d.media.kind!=='video'||d.media.width<=d.media.height))fail('Exterior display requires landscape MP4');exteriorDisplay={media:d.media as Extract<StadiumMedia,{kind:'video'}>|null,fit:d.fit};}
  let tickerLetterScale:number|undefined;
  if(v.tickerLetterScale!==undefined){if(typeof v.tickerLetterScale!=='number'||!Number.isFinite(v.tickerLetterScale)||v.tickerLetterScale<.5||v.tickerLetterScale>1.25)fail('Ticker letter size must be 50–125%');tickerLetterScale=v.tickerLetterScale;}
  let billboardText:string|undefined;
  if(v.billboardText!==undefined){if(typeof v.billboardText!=='string'||v.billboardText.length>500||/[\u0000-\u0008\u000b-\u001f]/.test(v.billboardText))fail('Billboard text must be at most 500 characters');billboardText=v.billboardText;}
  if(events.reduce((n,e)=>n+(e.poster?.length??0),0)+(mainDisplay?.media?.kind==='image'?mainDisplay.media.url.length:0)>500000)fail('Stadium graphics are too large in total');
- return{tickerText:text(v.tickerText,160),events,...(tickerLetterScale===undefined?{}:{tickerLetterScale}),...(mainDisplay?{mainDisplay}:{}),...(billboardText===undefined?{}:{billboardText})};
+ return{tickerText:text(v.tickerText,160),events,...(tickerLetterScale===undefined?{}:{tickerLetterScale}),...(mainDisplay?{mainDisplay}:{}),...(exteriorDisplay?{exteriorDisplay}:{}),...(billboardText===undefined?{}:{billboardText})};
 }
 export function admissionEvent(settings:StadiumSettings|undefined,now=Date.now()){
  return settings?.events.find(e=>e.enabled&&now>=Date.parse(e.admissionOpensAt)&&now<Date.parse(e.endsAt))??null;
