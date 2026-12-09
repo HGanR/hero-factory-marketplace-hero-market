@@ -1,0 +1,37 @@
+"use client";
+import {useMemo,useRef} from "react";
+import {useFrame} from "@react-three/fiber";
+import {Text} from "@react-three/drei";
+import * as THREE from "three";
+
+const cyan="#36eaff", violet="#ad66ff", cobalt="#263b65";
+export default function NeonBulletExpress({running=true,speed=18}:{running?:boolean;speed?:number}) {
+ const route=useMemo(()=>new THREE.CatmullRomCurve3([[-85,12,-85],[0,12,-110],[85,12,-85],[110,12,0],[85,12,85],[0,12,110],[-85,12,85],[-110,12,0]].map(p=>new THREE.Vector3(...p)),true,"centripetal"),[]);
+ const rails=useMemo(()=>[-1.6,1.6].map(offset=>new THREE.CatmullRomCurve3(Array.from({length:128},(_,i)=>{const t=i/128,p=route.getPointAt(t),d=route.getTangentAt(t);return p.add(new THREE.Vector3(-d.z*offset,.32,d.x*offset));}),true)),[route]);
+ const supports=useMemo(()=>Array.from({length:32},(_,i)=>route.getPointAt(i/32)),[route]);
+ const cars=useRef<(THREE.Group|null)[]>([]);
+ const phase=useRef(0);
+ const length=useMemo(()=>route.getLength(),[route]);
+ useFrame((_,dt)=>{if(running)phase.current=(phase.current+Math.min(dt,.1)*speed/length)%1;cars.current.forEach((car,i)=>{if(!car)return;const t=(phase.current-i*8/length+1)%1;car.position.copy(route.getPointAt(t));car.position.y+=1.35;const d=route.getTangentAt(t);car.rotation.y=Math.atan2(d.x,d.z);});});
+ return <group name="Neon Bullet Express">
+ <mesh raycast={()=>{}}><tubeGeometry args={[route,192,1.65,8,true]}/><meshStandardMaterial color={cobalt} metalness={.65} roughness={.32}/></mesh>
+ {rails.map((rail,i)=><mesh key={i} raycast={()=>{}}><tubeGeometry args={[rail,192,.09,6,true]}/><meshBasicMaterial color={i?cyan:violet} toneMapped={false}/></mesh>)}
+ {supports.map((p,i)=><group key={i} position={[p.x,0,p.z]}>
+ <mesh position={[0,5.5,0]}><cylinderGeometry args={[.55,.85,11,8]}/><meshStandardMaterial color={cobalt} metalness={.6} roughness={.3}/></mesh>
+ {[-1,1].map(s=><group key={s}><mesh position={[s*.53,5.5,0]}><boxGeometry args={[.12,10,.14]}/><meshBasicMaterial color={cyan} toneMapped={false}/></mesh><mesh position={[s*.8,10.5,0]} rotation={[0,0,-s*.6]}><boxGeometry args={[.55,2.8,.7]}/><meshStandardMaterial color={cobalt}/></mesh></group>)}
+ <mesh position={[0,.2,0]}><cylinderGeometry args={[1.2,1.3,.4,16]}/><meshBasicMaterial color={violet} toneMapped={false}/></mesh>
+ </group>)}
+ {Array.from({length:4},(_,i)=><group key={i} ref={g=>{cars.current[i]=g;}}>
+ <mesh scale={[1.3,1.05,3.7]}><sphereGeometry args={[1,24,12]}/><meshStandardMaterial color="#a9c5e4" metalness={.8} roughness={.22}/></mesh>
+ {[-1,1].map(s=><group key={s}><mesh position={[s*1.12,.2,0]}><boxGeometry args={[.08,.55,4.5]}/><meshStandardMaterial color="#091c39" emissive="#164c9e" emissiveIntensity={.6}/></mesh><mesh position={[s*1.15,-.35,0]}><boxGeometry args={[.08,.07,5.3]}/><meshBasicMaterial color={violet} toneMapped={false}/></mesh></group>)}
+ <mesh position={[0,0,3.45]}><sphereGeometry args={[.23,12,8]}/><meshBasicMaterial color={cyan} toneMapped={false}/></mesh>
+ </group>)}
+ <group position={[0,0,110]}>
+ <mesh position={[0,10.4,4]}><boxGeometry args={[32,.5,6]}/><meshStandardMaterial color={cobalt}/></mesh>
+ <mesh position={[0,15,2]} rotation={[0,0,Math.PI/2]}><cylinderGeometry args={[4,4,32,32,1,true,0,Math.PI]}/><meshStandardMaterial color="#57b9ed" transparent opacity={.32} side={THREE.DoubleSide} depthWrite={false}/></mesh>
+ {[-15,-10,-5,0,5,10,15].map(x=><mesh key={x} position={[x,15,2]} rotation={[0,Math.PI/2,0]}><torusGeometry args={[4,.07,8,32,Math.PI]}/><meshBasicMaterial color={cyan} toneMapped={false}/></mesh>)}
+ <Text position={[0,12.5,7.2]} fontSize={.85} color={cyan} anchorX="center">NEON BULLET EXPRESS</Text>
+ <Text position={[0,11.5,7.2]} fontSize={.55} color={violet} anchorX="center">TROO-TOWN STATION</Text>
+ </group>
+ </group>;
+}
