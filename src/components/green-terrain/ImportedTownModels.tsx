@@ -50,7 +50,7 @@ function GlbModel({placement,selected,onEnter,onSelect}:{placement:ImportedPlace
  const glass=/glass|glaz|window/i.test(name)&&!/frame|trim|mullion/i.test(name);
  const trim=/neon|led|trim|mullion|window.frame|roof.edge|fascia|banding/i.test(name);
  if(!glass&&!trim)return m;
- const next=m.clone();next.emissive.set(glass?'#72b8ec':'#52d9ff');next.emissiveIntensity=glass?.55:1.25;owned.push(next);return next;
+ const next=m.clone();next.emissive.set(glass?'#72b8ec':'#52d9ff');next.emissiveIntensity=glass ? .55 : 1.25;owned.push(next);return next;
  };
  node.material=Array.isArray(original)?original.map(upgrade):upgrade(original);
  restore.push(()=>{node.material=original});
