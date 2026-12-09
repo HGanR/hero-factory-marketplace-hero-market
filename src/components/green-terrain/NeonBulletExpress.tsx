@@ -7,15 +7,15 @@ import * as THREE from "three";
 const cyan="#36eaff", violet="#ad66ff", cobalt="#263b65";
 export default function NeonBulletExpress({running=true,speed=18}:{running?:boolean;speed?:number}) {
  const route=useMemo(()=>new THREE.CatmullRomCurve3([[-85,12,-85],[0,12,-110],[85,12,-85],[110,12,0],[85,12,85],[0,12,110],[-85,12,85],[-110,12,0]].map(p=>new THREE.Vector3(...p)),true,"centripetal"),[]);
- const rails=useMemo(()=>[-1.6,1.6].map(offset=>new THREE.CatmullRomCurve3(Array.from({length:128},(_,i)=>{const t=i/128,p=route.getPointAt(t),d=route.getTangentAt(t);return p.add(new THREE.Vector3(-d.z*offset,.32,d.x*offset));}),true)),[route]);
+ const rails=useMemo(()=>[-1.48,1.48].map(offset=>new THREE.CatmullRomCurve3(Array.from({length:128},(_,i)=>{const t=i/128,p=route.getPointAt(t),d=route.getTangentAt(t);return p.add(new THREE.Vector3(-d.z*offset,.65,d.x*offset));}),true)),[route]);
  const supports=useMemo(()=>Array.from({length:32},(_,i)=>route.getPointAt(i/32)),[route]);
  const cars=useRef<(THREE.Group|null)[]>([]);
  const phase=useRef(0);
  const length=useMemo(()=>route.getLength(),[route]);
- useFrame((_,dt)=>{if(running)phase.current=(phase.current+Math.min(dt,.1)*speed/length)%1;cars.current.forEach((car,i)=>{if(!car)return;const t=(phase.current-i*8/length+1)%1;car.position.copy(route.getPointAt(t));car.position.y+=1.35;const d=route.getTangentAt(t);car.rotation.y=Math.atan2(d.x,d.z);});});
+ useFrame((_,dt)=>{if(running)phase.current=(phase.current+Math.min(dt,.1)*speed/length)%1;cars.current.forEach((car,i)=>{if(!car)return;const t=(phase.current-i*8/length+1)%1;car.position.copy(route.getPointAt(t));car.position.y+=3.15;const d=route.getTangentAt(t);car.rotation.y=Math.atan2(d.x,d.z);});});
  return <group name="Neon Bullet Express">
- <mesh raycast={()=>{}}><tubeGeometry args={[route,192,1.65,8,true]}/><meshStandardMaterial color={cobalt} metalness={.65} roughness={.32}/></mesh>
- {rails.map((rail,i)=><mesh key={i} raycast={()=>{}}><tubeGeometry args={[rail,192,.09,6,true]}/><meshBasicMaterial color={i?cyan:violet} toneMapped={false}/></mesh>)}
+ <mesh raycast={()=>{}}><tubeGeometry args={[route,192,1.65,8,true]}/><meshPhysicalMaterial color="#8bdcff" transparent opacity={.22} roughness={.12} metalness={.12} clearcoat={1} depthWrite={false}/></mesh>
+ {rails.map((rail,i)=><mesh key={i} raycast={()=>{}}><tubeGeometry args={[rail,192,.055,6,true]}/><meshBasicMaterial color={i?cyan:violet} toneMapped={false}/></mesh>)}
  {supports.map((p,i)=><group key={i} position={[p.x,0,p.z]}>
  <mesh position={[0,5.5,0]}><cylinderGeometry args={[.55,.85,11,8]}/><meshStandardMaterial color={cobalt} metalness={.6} roughness={.3}/></mesh>
  {[-1,1].map(s=><group key={s}><mesh position={[s*.53,5.5,0]}><boxGeometry args={[.12,10,.14]}/><meshBasicMaterial color={cyan} toneMapped={false}/></mesh><mesh position={[s*.8,10.5,0]} rotation={[0,0,-s*.6]}><boxGeometry args={[.55,2.8,.7]}/><meshStandardMaterial color={cobalt}/></mesh></group>)}
