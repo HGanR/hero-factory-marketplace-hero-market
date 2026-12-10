@@ -1,0 +1,40 @@
+import { NextRequest, NextResponse } from "next/server";
+import { and, eq } from "drizzle-orm";
+import { getDb } from "@/lib/db";
+import { trusts } from "@/lib/db/schema";
+import { getAuthedUserId } from "@/lib/api/auth";
+import { TrustDelegationSchema } from "@/lib/skipper/trust-delegation";
+import { POST as buildReviewPacket } from "@/app/api/jarva/trust-intake/review-packet/route";
+
+export async function POST(req: NextRequest) {
+  const userId = await getAuthedUserId();
+  if (!userId) return NextResponse.json({error:"Unauthorized"}, {status:401});
+  const raw = await req.json().catch(() => null);
+  const parsed = TrustDelegationSchema.safeParse(raw);
+  if (!parsed.success) return NextResponse.json({
+    status:"needs_input",
+    questions: parsed.error.issues.map(issue => ({field:issue.path.join("."), message:issue.message})),
+  }, {status:422});
+  const assignment = parsed.data;
+  const db = await getDb();
+  const owned = await db.select({id:trusts.id}).from(trusts)
+    .where(and(eq(trusts.id,assignment.trustId),eq(trusts.userId,userId))).limit(1);
+  if (!owned.length) return NextResponse.json({error:"Trust not found"}, {status:404});
+  const intake = {...assignment.intake, collectedByUserId:userId, collectedAt:new Date().toISOString()};
+  const response = await buildReviewPacket(new NextRequest(req.url,{
+    method:"POST", headers:{"content-type":"application/json"},
+    body:JSON.stringify({trustId:assignment.trustId,intake}),
+  }));
+  if (!response.ok) return response;
+  const review = await response.json();
+  return NextResponse.json({
+    status:"review_packet_ready",
+    department:"JARVA",
+    trustId:assignment.trustId,
+    review,
+    pending:["Full trust instrument assembly","Certificate document assembly","Certificate asset authorization","Jurisdiction-specific legal review"],
+    // The extra delegation fields are not yet mapped to the instrument generator.
+    // Do not represent this review packet as a completed trust.
+    draftOnly:true,
+  }, {headers:{"Cache-Control":"no-store"}});
+}
