@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, desc } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { trusts, trustDrafts, executiveDepartmentMessages } from "@/lib/db/schema";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { getAuthedUserId } from "@/lib/api/auth";
 import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id";
 import { assembleSkipperDraftInstruments } from "@/lib/jarva/skipper-draft-instruments";
@@ -20,11 +20,17 @@ export async function GET(req: NextRequest) {
   if (!packageId || !/^[0-9a-f-]{36}$/i.test(packageId))
     return NextResponse.json({error:"Invalid package ID"},{status:400});
   const db = await getDb();
-  const [row] = await db.select({payload:trustDrafts.payloadJson})
+  const [row] = await db.select({payload:trustDrafts.payloadJson,trustId:trustDrafts.trustId})
     .from(trustDrafts).innerJoin(trusts,eq(trustDrafts.trustId,trusts.id))
     .where(and(eq(trustDrafts.id,packageId),eq(trustDrafts.draftType,"skipper-jarva-review-package"),eq(trusts.userId,userId))).limit(1);
   if (!row) return NextResponse.json({error:"Package not found"},{status:404});
-  return NextResponse.json(JSON.parse(row.payload),{headers:{"Cache-Control":"private, no-store"}});
+  const decisions = await db.select({payload:trustDrafts.payloadJson}).from(trustDrafts)
+    .where(and(eq(trustDrafts.trustId,row.trustId),eq(trustDrafts.draftType,"skipper-jarva-review-decision")))
+    .orderBy(desc(trustDrafts.createdAt));
+  const reviewHistory = decisions.flatMap(d => {
+    try { const v = JSON.parse(d.payload); return v.packageId === packageId ? [v] : []; } catch { return []; }
+  });
+  return NextResponse.json({...JSON.parse(row.payload),reviewHistory},{headers:{"Cache-Control":"private, no-store"}});
 }
 
 export async function POST(req: NextRequest) {
@@ -130,8 +136,10 @@ export async function PATCH(req: NextRequest) {
     .from(trustDrafts).innerJoin(trusts,eq(trustDrafts.trustId,trusts.id))
     .where(and(eq(trustDrafts.id,body.packageId),eq(trustDrafts.draftType,"skipper-jarva-review-package"),eq(trusts.userId,userId))).limit(1);
   if (!row) return NextResponse.json({error:"Package not found"},{status:404});
-  const decisionId = randomUUID();
+  const decisionId = createHash("sha256").update(JSON.stringify([userId,body.packageId,body.decision,body.note.trim()])).digest("hex").slice(0,32).replace(/^(........)(....)(....)(....)(............)$/,"$1-$2-$3-$4-$5");
   const record = {decisionId,packageId:body.packageId,version:row.version,reviewerUserId:userId,decision:body.decision,note:body.note.trim(),reviewedAt:new Date().toISOString(),draftOnly:true};
-  await db.insert(trustDrafts).values({id:decisionId,trustId:row.trustId,draftType:"skipper-jarva-review-decision",schemaVersion:1,version:row.version,payloadJson:JSON.stringify(record)});
-  return NextResponse.json(record,{headers:{"Cache-Control":"private, no-store"}});
+  await db.insert(trustDrafts).values({id:decisionId,trustId:row.trustId,draftType:"skipper-jarva-review-decision",schemaVersion:1,version:row.version,payloadJson:JSON.stringify(record)}).onDuplicateKeyUpdate({set:{id:decisionId}});
+  const [saved] = await db.select({payload:trustDrafts.payloadJson}).from(trustDrafts).where(eq(trustDrafts.id,decisionId)).limit(1);
+  if (!saved) return NextResponse.json({error:"Decision unavailable"},{status:503});
+  return NextResponse.json(JSON.parse(saved.payload),{headers:{"Cache-Control":"private, no-store"}});
 }
