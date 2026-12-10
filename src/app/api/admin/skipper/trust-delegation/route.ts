@@ -51,6 +51,7 @@ export async function POST(req: NextRequest) {
   if (!adminId || adminId !== userId) return NextResponse.json({error:"Forbidden"}, {status:403});
   let raw = await req.json().catch(() => null);
   let parentPackageId: string | null = null;
+  let revisionClaimId: string | null = null;
   if (raw?.parentPackageId) {
     const parentId = raw.parentPackageId;
     const decisionId = raw.revisionDecisionId;
@@ -87,6 +88,7 @@ export async function POST(req: NextRequest) {
       raw.certificateDesign = merged;
     }
     parentPackageId = parentId;
+    revisionClaimId = createHash("sha256").update(JSON.stringify(["revision-claim-v1",userId,parentId,decisionId])).digest("hex").slice(0,32).replace(/^(........)(....)(....)(....)(............)$/,"$1-$2-$3-$4-$5");
   }
   const wantsNew = raw?.trustId === "new";
   const parsed = TrustDelegationSchema.safeParse(wantsNew ? {...raw, trustId:"00000000-0000-4000-8000-000000000000"} : raw);
@@ -113,6 +115,13 @@ export async function POST(req: NextRequest) {
   const owned = await db.select({id:trusts.id}).from(trusts)
     .where(and(eq(trusts.id,assignment.trustId),eq(trusts.userId,userId))).limit(1);
   if (!owned.length) return NextResponse.json({error:"Trust not found"}, {status:404});
+  if (revisionClaimId) {
+    try {
+      await db.insert(trustDrafts).values({id:revisionClaimId,trustId:assignment.trustId,draftType:"skipper-jarva-revision-claim",schemaVersion:1,version:1,payloadJson:JSON.stringify({parentPackageId,status:"claimed",claimedAt:new Date().toISOString()})});
+    } catch {
+      return NextResponse.json({error:"Revision already claimed or claim storage unavailable. Inspect the existing workspace before retrying.",status:"revision_claim_blocked"},{status:409});
+    }
+  }
   const intake = {...assignment.intake, collectedByUserId:userId, collectedAt:new Date().toISOString()};
   const response = await buildReviewPacket(new NextRequest(req.url,{
     method:"POST", headers:{"content-type":"application/json"},
