@@ -2732,7 +2732,6 @@ export function ExecutiveAgentDashboard() {
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_top_left,rgba(34,211,238,0.13),transparent_55%),radial-gradient(ellipse_at_top_right,rgba(139,92,246,0.12),transparent_50%)]" />
 
       <div className="relative z-10 mx-auto max-w-[1920px] px-3 pb-[calc(9rem+env(safe-area-inset-bottom,0px))] pt-4 sm:px-6">
-        <SkipperVaultControl onLock={onVaultLock}/>
         <header className="mb-4 space-y-4 rounded-2xl border border-cyan-400/20 bg-slate-950/50 p-4 shadow-lg backdrop-blur-md">
           <div className="flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between">
             <div>
@@ -3291,7 +3290,9 @@ export function ExecutiveAgentDashboard() {
             voiceBusy={busy !== null || voiceSttBusy}
             onMicClick={() => runMicNearInput()}
             hudContent={
-              activeCommandPromptId ? (
+              <>
+              <SkipperVaultControl onLock={onVaultLock}/>
+              {activeCommandPromptId ? (
                 <ExecutiveCommandHudContent
                   activePromptId={activeCommandPromptId}
                   liveMetrics={liveMetrics}
@@ -3351,7 +3352,8 @@ export function ExecutiveAgentDashboard() {
                   }}
                   AGENT_DOMAIN_LABEL={AGENT_DOMAIN_LABEL}
                 />
-              ) : null
+              ) : null}
+              </>
             }
           />
 
