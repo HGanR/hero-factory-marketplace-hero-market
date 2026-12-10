@@ -39,7 +39,34 @@ export async function POST(req: NextRequest) {
   if (!userId) return NextResponse.json({error:"Unauthorized"}, {status:401});
   const adminId = await getExecutiveAdminUserId(req);
   if (!adminId || adminId !== userId) return NextResponse.json({error:"Forbidden"}, {status:403});
-  const raw = await req.json().catch(() => null);
+  let raw = await req.json().catch(() => null);
+  let parentPackageId: string | null = null;
+  if (raw?.parentPackageId) {
+    const parentId = raw.parentPackageId;
+    const decisionId = raw.revisionDecisionId;
+    if (typeof parentId !== "string" || typeof decisionId !== "string" || !/^[0-9a-f-]{36}$/i.test(parentId) || !/^[0-9a-f-]{36}$/i.test(decisionId))
+      return NextResponse.json({error:"Invalid revision reference"},{status:400});
+    const db = await getDb();
+    const [parent] = await db.select({payload:trustDrafts.payloadJson,trustId:trustDrafts.trustId}).from(trustDrafts)
+      .innerJoin(trusts,eq(trustDrafts.trustId,trusts.id))
+      .where(and(eq(trustDrafts.id,parentId),eq(trustDrafts.draftType,"skipper-jarva-review-package"),eq(trusts.userId,userId))).limit(1);
+    if (!parent) return NextResponse.json({error:"Package not found"},{status:404});
+    const [decision] = await db.select({payload:trustDrafts.payloadJson}).from(trustDrafts)
+      .where(and(eq(trustDrafts.id,decisionId),eq(trustDrafts.trustId,parent.trustId),eq(trustDrafts.draftType,"skipper-jarva-review-decision"))).limit(1);
+    const record = decision ? JSON.parse(decision.payload) : null;
+    if (record?.decision !== "request_revision" || record.packageId !== parentId || record.reviewerUserId !== userId)
+      return NextResponse.json({error:"Revision request required"},{status:409});
+    const previous = JSON.parse(parent.payload).assignment;
+    if (!previous) return NextResponse.json({error:"Legacy package requires a new assignment"},{status:409});
+    const changes = raw.changes;
+    if (!changes || typeof changes !== "object" || Array.isArray(changes) || !Object.keys(changes).length)
+      return NextResponse.json({error:"Explicit structured revision changes required"},{status:422});
+    const allowed = ["revocability","purpose","intake","trusteePowers","distributionTerms","amendmentAndTerminationTerms","incapacityAndSuccessionTerms","certificateOfTrust","beneficialInterest","certificateDesign"];
+    if (Object.keys(changes).some(key=>!allowed.includes(key)))
+      return NextResponse.json({error:"Unsupported revision field"},{status:400});
+    raw = {...previous,...changes,trustId:parent.trustId,intake:{...previous.intake,...changes.intake}};
+    parentPackageId = parentId;
+  }
   const wantsNew = raw?.trustId === "new";
   const parsed = TrustDelegationSchema.safeParse(wantsNew ? {...raw, trustId:"00000000-0000-4000-8000-000000000000"} : raw);
   if (!parsed.success) return NextResponse.json({
@@ -76,7 +103,7 @@ export async function POST(req: NextRequest) {
   const proposedDocuments = assembleSkipperDraftInstruments(assignment);
   const packageId = createHash("sha256").update("package:"+inboxId).digest("hex").slice(0,32)
     .replace(/^(........)(....)(....)(....)(............)$/, "$1-$2-$3-$4-$5");
-  const payload = JSON.stringify({packageId,trustId:assignment.trustId,draftId:workspace.draftId,version:workspace.version,draftOnly:true,reviewRequired:true,review,proposedDocuments,assignment});
+  const payload = JSON.stringify({packageId,trustId:assignment.trustId,draftId:workspace.draftId,version:workspace.version,draftOnly:true,reviewRequired:true,review,proposedDocuments,assignment,parentPackageId});
   // Existing MySQL TEXT column is limited to 65,535 bytes.
   if (Buffer.byteLength(payload,"utf8") > 60000)
     return NextResponse.json({status:"package_too_large",trustId:assignment.trustId,draftId:workspace.draftId},{status:413});
@@ -111,6 +138,7 @@ export async function POST(req: NextRequest) {
     review,
     proposedDocuments,
     packageId,
+    parentPackageId,
     packageUrl: `/api/admin/skipper/trust-delegation?packageId=${packageId}`,
     workspace: {draftId:workspace.draftId,version:workspace.version,trustRecordsSynced:workspace.trustRecordsSynced},
     pending:["Jurisdiction-specific instrument completion","Certificate rendering","Certificate asset authorization","Jurisdiction-specific legal review"],
