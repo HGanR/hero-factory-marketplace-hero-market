@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, desc, sql } from "drizzle-orm";
+import { issueJarvaGrant, verifyJarvaGrant } from "@/lib/skipper/vault-delegation";
+import { insertAuditLog } from "@/lib/audit";
 import { authorizeVault } from "@/lib/skipper/privacy-vault-authorization";
 import { getDb } from "@/lib/db";
 import { trusts, trustControls, trustDrafts, executiveDepartmentMessages, clients } from "@/lib/db/schema";
@@ -34,13 +36,14 @@ export async function GET(req: NextRequest) {
     .from(trustDrafts).innerJoin(trusts,eq(trustDrafts.trustId,trusts.id))
     .where(and(eq(trustDrafts.id,packageId),eq(trustDrafts.draftType,"skipper-jarva-review-package"),eq(trusts.userId,userId))).limit(1);
   if (!row) return NextResponse.json({error:"Package not found"},{status:404});
-  const decisions = await db.select({payload:trustDrafts.payloadJson}).from(trustDrafts)
+  const decisions = await db.select({id:trustDrafts.id,payload:trustDrafts.payloadJson}).from(trustDrafts)
     .where(and(eq(trustDrafts.trustId,row.trustId),eq(trustDrafts.draftType,"skipper-jarva-review-decision")))
     .orderBy(desc(trustDrafts.createdAt));
   const reviewHistory = decisions.flatMap(d => {
-    try { const v = JSON.parse(d.payload); return v.packageId === packageId ? [v] : []; } catch { return []; }
+    try { const v = openPrivatePackage(d.payload,userId,d.id); return v.packageId === packageId ? [v] : []; } catch { return []; }
   });
   const {assignment: _privateAssignment, ...publicPackage} = openPrivatePackage(row.payload,userId,packageId);
+  await insertAuditLog(db,{actorUserId:userId,action:"skipper_vault_package_read",entityType:"trust",entityId:row.trustId,metadata:{packageId}});
   const design = publicPackage.proposedDocuments?.certificateDesign;
   const certificateAssets: {seal?:string;watermark?:string} = {};
   for (const kind of ["seal","watermark"] as const) {
@@ -72,9 +75,9 @@ export async function POST(req: NextRequest) {
       .innerJoin(trusts,eq(trustDrafts.trustId,trusts.id))
       .where(and(eq(trustDrafts.id,parentId),eq(trustDrafts.draftType,"skipper-jarva-review-package"),eq(trusts.userId,userId))).limit(1);
     if (!parent) return NextResponse.json({error:"Package not found"},{status:404});
-    const [decision] = await db.select({payload:trustDrafts.payloadJson}).from(trustDrafts)
+    const [decision] = await db.select({id:trustDrafts.id,payload:trustDrafts.payloadJson}).from(trustDrafts)
       .where(and(eq(trustDrafts.id,decisionId),eq(trustDrafts.trustId,parent.trustId),eq(trustDrafts.draftType,"skipper-jarva-review-decision"))).limit(1);
-    const record = decision ? JSON.parse(decision.payload) : null;
+    const record = decision ? openPrivatePackage(decision.payload,userId,decisionId) : null;
     if (record?.decision !== "request_revision" || record.packageId !== parentId || record.reviewerUserId !== userId)
       return NextResponse.json({error:"Revision request required"},{status:409});
     const previous = openPrivatePackage(parent.payload,userId,parentId).assignment;
@@ -140,6 +143,17 @@ export async function POST(req: NextRequest) {
     } catch {
       return NextResponse.json({error:"Revision already claimed or claim storage unavailable. Inspect the existing workspace before retrying.",status:"revision_claim_blocked"},{status:409});
     }
+  }
+  try {
+    const assignmentId=createHash("sha256").update(JSON.stringify(assignment)).digest("hex");
+    const expected={ownerId:userId,workspaceId:assignment.trustId,assignmentId};
+    const grant=verifyJarvaGrant(issueJarvaGrant({userId,executiveAdminId:adminId,workspaceId:assignment.trustId,assignmentId}),expected);
+    await db.transaction(async tx=>{
+      await tx.insert(trustDrafts).values({id:grant.jti,trustId:assignment.trustId,draftType:"skipper-vault-delegation-claim",schemaVersion:1,version:1,payloadJson:JSON.stringify({agent:grant.agent,scope:grant.scope,expiresAt:grant.exp})});
+      await insertAuditLog(tx,{actorUserId:userId,action:"skipper_jarva_delegation_consumed",entityType:"trust",entityId:assignment.trustId,metadata:{grantId:grant.jti,scope:grant.scope}});
+    });
+  } catch {
+    return NextResponse.json({error:"Secure delegation unavailable"},{status:503,headers:{"Cache-Control":"no-store"}});
   }
   const intake = {...assignment.intake, collectedByUserId:userId, collectedAt:new Date().toISOString()};
   const response = await buildReviewPacket(new NextRequest(req.url,{
@@ -219,7 +233,7 @@ export async function POST(req: NextRequest) {
 // Review decisions are append-only records, never execution instructions.
 export async function PATCH(req: NextRequest) {
   const userId = await getAuthedUserId();
-  if (!userId || await getExecutiveAdminUserId(req) !== userId)
+  if (!userId || !authorizeVault({kind:"human",userId,executiveAdminId:await getExecutiveAdminUserId(req)},"package:review",userId))
     return NextResponse.json({error:"Forbidden"},{status:403});
   const body = await req.json().catch(() => null);
   if (!body || typeof body.packageId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.packageId) ||
@@ -232,19 +246,19 @@ export async function PATCH(req: NextRequest) {
     .from(trustDrafts).innerJoin(trusts,eq(trustDrafts.trustId,trusts.id))
     .where(and(eq(trustDrafts.id,body.packageId),eq(trustDrafts.draftType,"skipper-jarva-review-package"),eq(trusts.userId,userId))).limit(1);
   if (!row) return NextResponse.json({error:"Package not found"},{status:404});
-  const prior = await db.select({payload:trustDrafts.payloadJson}).from(trustDrafts).where(and(eq(trustDrafts.trustId,row.trustId),eq(trustDrafts.draftType,"skipper-jarva-review-decision")));
+  const prior = await db.select({id:trustDrafts.id,payload:trustDrafts.payloadJson}).from(trustDrafts).where(and(eq(trustDrafts.trustId,row.trustId),eq(trustDrafts.draftType,"skipper-jarva-review-decision")));
   for (const entry of prior) {
-    const existing = JSON.parse(entry.payload);
+    const existing = openPrivatePackage(entry.payload,userId,entry.id);
     if (existing.packageId !== body.packageId) continue;
     if (existing.decision === body.decision && existing.note === body.note.trim()) return NextResponse.json(existing,{headers:{"Cache-Control":"private, no-store"}});
     return NextResponse.json({error:"This package already has a review decision."},{status:409});
   }
   const decisionId = createHash("sha256").update(JSON.stringify(["review-decision-v2",userId,body.packageId])).digest("hex").slice(0,32).replace(/^(........)(....)(....)(....)(............)$/,"$1-$2-$3-$4-$5");
   const record = {decisionId,packageId:body.packageId,version:row.version,reviewerUserId:userId,decision:body.decision,note:body.note.trim(),reviewedAt:new Date().toISOString(),draftOnly:true};
-  await db.insert(trustDrafts).values({id:decisionId,trustId:row.trustId,draftType:"skipper-jarva-review-decision",schemaVersion:1,version:row.version,payloadJson:JSON.stringify(record)}).onDuplicateKeyUpdate({set:{id:decisionId}});
-  const [saved] = await db.select({payload:trustDrafts.payloadJson}).from(trustDrafts).where(eq(trustDrafts.id,decisionId)).limit(1);
+  await db.insert(trustDrafts).values({id:decisionId,trustId:row.trustId,draftType:"skipper-jarva-review-decision",schemaVersion:1,version:row.version,payloadJson:sealPrivatePackage(record,userId,decisionId)}).onDuplicateKeyUpdate({set:{id:decisionId}});
+  const [saved] = await db.select({id:trustDrafts.id,payload:trustDrafts.payloadJson}).from(trustDrafts).where(eq(trustDrafts.id,decisionId)).limit(1);
   if (!saved) return NextResponse.json({error:"Decision unavailable"},{status:503});
-  const existing = JSON.parse(saved.payload);
+  const existing = openPrivatePackage(saved.payload,userId,decisionId);
   if (existing.decision !== body.decision || existing.note !== body.note.trim()) return NextResponse.json({error:"This package already has a review decision. Generate a new package for further review."},{status:409});
   return NextResponse.json(existing,{headers:{"Cache-Control":"private, no-store"}});
 }
