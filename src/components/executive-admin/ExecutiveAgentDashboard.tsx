@@ -1685,7 +1685,7 @@ export function ExecutiveAgentDashboard() {
     if (!p) return;
     setBusy("chat");
     setChatError(null);
-    setActivityFeed((prev) => [`You — ${p.slice(0, 120)}${p.length > 120 ? "…" : ""}`, ...prev].slice(0, 24));
+    setActivityFeed((prev) => ["You — command submitted", ...prev].slice(0, 24));
     try {
       const trustAnswer = await handleTrustConversation(p);
       if (trustAnswer !== null) {
@@ -1855,21 +1855,23 @@ export function ExecutiveAgentDashboard() {
     async (transcriptText: string) => {
       if (!transcriptText.trim()) return;
       setBusy("voice_turn");
-      setTranscript((prev) => `${prev}\n\nYou: ${transcriptText}`);
-      mergeVoiceDiag({
-        lastTranscript: transcriptText.trim(),
-        lastError: null,
-      });
+      // Private intake is intercepted before general transcript or diagnostic retention.
       const orchStarted = performance.now();
       try {
         const trustAnswer = await handleTrustConversation(transcriptText);
         if (trustAnswer !== null) {
           setHudSummary(trustAnswer);
           setChatResult({answer:trustAnswer} as ChatResult);
-          setTranscript(prev=>prev+"\nExecutive: "+trustAnswer);
-          await speakExecutiveAnswer(trustAnswer,voiceSession?.clientConfig?.locale);
+          // Do not send confidential review text to external TTS providers.
+          if (window.speechSynthesis) {
+            window.speechSynthesis.cancel();
+            const utterance = new SpeechSynthesisUtterance("Private trust intake updated. Review the secure on-screen response.");
+            window.speechSynthesis.speak(utterance);
+          }
           return;
         }
+        setTranscript((prev) => `${prev}\n\nYou: ${transcriptText}`);
+        mergeVoiceDiag({lastTranscript:transcriptText.trim(),lastError:null});
         const bentleyLocal = tryExecutiveBentleyVoiceBridge(transcriptText);
         if (bentleyLocal.handled) {
           setActiveCommandPromptId("bentley_campaign");
