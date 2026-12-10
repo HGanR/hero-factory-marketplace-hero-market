@@ -118,9 +118,10 @@ export async function POST(req: NextRequest) {
     if (!client) return NextResponse.json({error:"Client not found or not authorized"},{status:404});
   }
   if (wantsNew) {
-    const trustId = randomUUID();
+    const trustId = createHash("sha256").update(JSON.stringify(["skipper-workspace-v1",userId,assignment])).digest("hex").slice(0,32).replace(/^(........)(....)(....)(....)(............)$/,"$1-$2-$3-$4-$5");
     const db = await getDb();
-    await db.transaction(async tx => {
+    const [existing] = await db.select({id:trusts.id}).from(trusts).where(and(eq(trusts.id,trustId),eq(trusts.userId,userId))).limit(1);
+    if (!existing) await db.transaction(async tx => {
       await tx.execute(sql`INSERT INTO trusts (id, userId, status, source, clientId, name) VALUES (${trustId}, ${userId}, ${"draft"}, ${"wizard"}, ${assignment.clientId??null}, ${assignment.intake.trustName})`);
       await tx.insert(trustControls).values({id:randomUUID(),trustId,securitiesEnabled:false,requireCounselApproval:true,requireTrusteeApproval:true});
     });
