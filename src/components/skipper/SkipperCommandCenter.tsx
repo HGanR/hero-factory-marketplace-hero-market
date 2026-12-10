@@ -243,6 +243,27 @@ export function SkipperCommandCenter() {
       const get = (key:string):unknown => key.split(".").reduce<unknown>((v,k)=>v && typeof v==="object" ? (v as Record<string,unknown>)[k] : undefined,draft);
       const put = (key:string,value:unknown) => {const parts=key.split(".");let target=draft;for(const k of parts.slice(0,-1)){if(!target[k] || typeof target[k]!=="object")target[k]={};target=target[k] as Record<string,unknown>;}target[parts[parts.length-1]]=value;};
       if (!trustIntake) {
+        setDelegationBusy(true);
+        try {
+          const response = await fetch("/api/admin/skipper/trust-intake", {
+            method:"POST", credentials:"include", headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({message:c})
+          });
+          if (!response.ok) throw new Error("Intake extraction unavailable");
+          const extracted = await response.json();
+          const patch = extracted.intakePatch ?? {};
+          // Only accept explicitly labeled, high-confidence fields automatically.
+          for (const key of ["trustName","governingState","objectives","beneficiariesSummary","successorTrusteeNote","spiritualOrEcclesiasticalNotes"]) {
+            if (extracted.confidence?.[key] === "high" && typeof patch[key] === "string") put("intake."+key,patch[key]);
+          }
+          for (const party of ["grantor","trustee"]) {
+            for (const key of ["name","email","phone","addressLine1","city","state","postalCode"]) {
+              if (extracted.confidence?.[party+"."+key] === "high" && typeof patch[party]?.[key] === "string") put("intake."+party+"."+key,patch[party][key]);
+            }
+          }
+        } catch {
+          // Fall back to guided questions without inventing client data.
+        } finally {setDelegationBusy(false);}
         if (/\b(create|prepare|draft|new)\b/i.test(c)) put("trustId","new");
         if (/\birrevocable\b/i.test(c)) put("revocability","irrevocable");
         else if (/\brevocable\b/i.test(c)) put("revocability","revocable");
