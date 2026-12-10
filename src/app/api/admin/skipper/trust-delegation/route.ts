@@ -1,15 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, desc } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { trusts, trustDrafts, executiveDepartmentMessages } from "@/lib/db/schema";
-import { createHash } from "node:crypto";
+import { trusts, trustControls, trustDrafts, executiveDepartmentMessages } from "@/lib/db/schema";
+import { createHash, randomUUID } from "node:crypto";
 import { getAuthedUserId } from "@/lib/api/auth";
 import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id";
 import { assembleSkipperDraftInstruments } from "@/lib/jarva/skipper-draft-instruments";
 import { resolveDraftCertificateAsset } from "@/lib/jarva/authorized-certificate-assets";
 import { TrustDelegationSchema } from "@/lib/skipper/trust-delegation";
 import { POST as applyIntake } from "@/app/api/jarva/trust-intake/apply/route";
-import { POST as createTrust } from "@/app/api/trusts/route";
 import { POST as buildReviewPacket } from "@/app/api/jarva/trust-intake/review-packet/route";
 
 // Owner-scoped retrieval of an immutable proposed document package.
@@ -106,10 +105,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({status:"asset_authorization_required",error:"Requested certificate image is unavailable or unauthorized."},{status:422});
   }
   if (wantsNew) {
-    const created = await createTrust(new NextRequest(req.url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({source:"wizard"})}));
-    if (!created.ok) return created;
-    const record = await created.json();
-    assignment.trustId = record.trustId;
+    const trustId = randomUUID();
+    const db = await getDb();
+    await db.transaction(async tx => {
+      await tx.insert(trusts).values({id:trustId,userId,status:"draft",source:"wizard"});
+      await tx.insert(trustControls).values({id:randomUUID(),trustId,securitiesEnabled:false,requireCounselApproval:true,requireTrusteeApproval:true});
+    });
+    assignment.trustId = trustId;
   }
   const db = await getDb();
   const owned = await db.select({id:trusts.id}).from(trusts)
