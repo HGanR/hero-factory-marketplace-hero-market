@@ -1,5 +1,6 @@
 "use client";
 
+import { SkipperVaultControl } from "./SkipperVaultControl";
 import { advanceTrustConversation, confirmedTrustAssignment, isTrustDelegationRequest, type TrustConversation } from "@/lib/skipper/conversational-trust";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ExecutiveCollapsibleTile } from "./ExecutiveCollapsibleTile";
@@ -363,6 +364,8 @@ function agentsForPreset(preset: DataPreset, custom: Set<ExecutiveAgentKey>): Ex
 }
 
 export function ExecutiveAgentDashboard() {
+  const [vaultEpoch,setVaultEpoch]=useState(0);
+  const onVaultLock=useCallback(()=>setVaultEpoch(v=>v+1),[]);
   const [prompt, setPrompt] = useState("");
   const [clientId, setClientId] = useState("");
   const [campaignId, setCampaignId] = useState("");
@@ -1661,6 +1664,7 @@ export function ExecutiveAgentDashboard() {
     if (trustConversationRef.current?.answers.length===14 && !/^(no client|cancel|cancel trust intake|[0-9a-f-]{36})$/i.test(message.trim())) {
       const r = await fetch("/api/admin/skipper/trust-delegation?clientSearch="+encodeURIComponent(message.trim()),{credentials:"include",cache:"no-store"});
       const data = await r.json().catch(()=>({}));
+      if(r.status===423)return "Privacy Vault locked. Unlock it above, then repeat the client name. Your intake is retained in this tab.";
       if (!r.ok) return "Client lookup unavailable. No workspace has been created.";
       const matches = Array.isArray(data.matches)?data.matches:[];
       if (!matches.length) return "No matching active CRM client. Enter the exact full name, or say no client.";
@@ -1677,6 +1681,7 @@ export function ExecutiveAgentDashboard() {
       setChatResult({answer:"JARVA is preparing your draft. Please wait."} as ChatResult);
       const r = await fetch("/api/admin/skipper/trust-delegation",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify(assignment)});
       const result = await r.json().catch(()=>({error:"Server returned an unreadable response (HTTP "+r.status+")"}));
+      if(r.status===423)return "Privacy Vault locked. Unlock it above, then confirm generation again. Your intake is retained in this tab.";
       if (!r.ok) return "JARVA could not complete the draft: "+(result.error || result.status || "HTTP "+r.status)+(Array.isArray(result.questions) ? ". "+result.questions.map((q:{field:string;message:string})=>q.field+": "+q.message).join("; ") : "")+". Inspect the workspace before retrying.";
       trustConversationRef.current=null;
       return result.inbox?.status==="review_notification_delivered" ? "JARVA prepared your proposed draft package. Open the Executive Inbox for review. Workspace ID: "+result.workspaceId+". Client ID: "+(result.clientId??"unassigned")+". No instrument has been executed." : "JARVA prepared the draft package, but inbox delivery failed. Package ID: "+result.packageId;
@@ -2727,6 +2732,7 @@ export function ExecutiveAgentDashboard() {
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_top_left,rgba(34,211,238,0.13),transparent_55%),radial-gradient(ellipse_at_top_right,rgba(139,92,246,0.12),transparent_50%)]" />
 
       <div className="relative z-10 mx-auto max-w-[1920px] px-3 pb-[calc(9rem+env(safe-area-inset-bottom,0px))] pt-4 sm:px-6">
+        <SkipperVaultControl onLock={onVaultLock}/>
         <header className="mb-4 space-y-4 rounded-2xl border border-cyan-400/20 bg-slate-950/50 p-4 shadow-lg backdrop-blur-md">
           <div className="flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between">
             <div>
@@ -3016,7 +3022,7 @@ export function ExecutiveAgentDashboard() {
                       <div className="mt-2 text-[10px] italic text-slate-600">(No text — attachments only)</div>
                     )}
                     <ExecutiveInboxAttachmentsList items={parseInboxAttachmentsJson(m.attachmentsJson)} compact />
-                    <JarvaInboxReview metadata={m.metadataJson} />
+                    <JarvaInboxReview key={vaultEpoch} metadata={m.metadataJson} />
                   </li>
                 ))
               )}
