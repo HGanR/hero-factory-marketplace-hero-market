@@ -187,10 +187,19 @@ export async function PATCH(req: NextRequest) {
     .from(trustDrafts).innerJoin(trusts,eq(trustDrafts.trustId,trusts.id))
     .where(and(eq(trustDrafts.id,body.packageId),eq(trustDrafts.draftType,"skipper-jarva-review-package"),eq(trusts.userId,userId))).limit(1);
   if (!row) return NextResponse.json({error:"Package not found"},{status:404});
-  const decisionId = createHash("sha256").update(JSON.stringify([userId,body.packageId,body.decision,body.note.trim()])).digest("hex").slice(0,32).replace(/^(........)(....)(....)(....)(............)$/,"$1-$2-$3-$4-$5");
+  const prior = await db.select({payload:trustDrafts.payloadJson}).from(trustDrafts).where(and(eq(trustDrafts.trustId,row.trustId),eq(trustDrafts.draftType,"skipper-jarva-review-decision")));
+  for (const entry of prior) {
+    const existing = JSON.parse(entry.payload);
+    if (existing.packageId !== body.packageId) continue;
+    if (existing.decision === body.decision && existing.note === body.note.trim()) return NextResponse.json(existing,{headers:{"Cache-Control":"private, no-store"}});
+    return NextResponse.json({error:"This package already has a review decision."},{status:409});
+  }
+  const decisionId = createHash("sha256").update(JSON.stringify(["review-decision-v2",userId,body.packageId])).digest("hex").slice(0,32).replace(/^(........)(....)(....)(....)(............)$/,"$1-$2-$3-$4-$5");
   const record = {decisionId,packageId:body.packageId,version:row.version,reviewerUserId:userId,decision:body.decision,note:body.note.trim(),reviewedAt:new Date().toISOString(),draftOnly:true};
   await db.insert(trustDrafts).values({id:decisionId,trustId:row.trustId,draftType:"skipper-jarva-review-decision",schemaVersion:1,version:row.version,payloadJson:JSON.stringify(record)}).onDuplicateKeyUpdate({set:{id:decisionId}});
   const [saved] = await db.select({payload:trustDrafts.payloadJson}).from(trustDrafts).where(eq(trustDrafts.id,decisionId)).limit(1);
   if (!saved) return NextResponse.json({error:"Decision unavailable"},{status:503});
-  return NextResponse.json(JSON.parse(saved.payload),{headers:{"Cache-Control":"private, no-store"}});
+  const existing = JSON.parse(saved.payload);
+  if (existing.decision !== body.decision || existing.note !== body.note.trim()) return NextResponse.json({error:"This package already has a review decision. Generate a new package for further review."},{status:409});
+  return NextResponse.json(existing,{headers:{"Cache-Control":"private, no-store"}});
 }
