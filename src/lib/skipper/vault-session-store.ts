@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { getDb } from "@/lib/db";
+import { getDb, withIsolatedDb } from "@/lib/db";
 import { VAULT_COOKIE, VAULT_TTL_SECONDS, verifyVaultSession } from "./vault-session";
 import type { NextRequest } from "next/server";
 const now=()=>Math.floor(Date.now()/1000);
@@ -11,9 +11,8 @@ function rows(result:unknown):Record<string,unknown>[]{
   return result[0];
 }
 export async function reserveVaultAuthAttempt(userId:number){
-  const db=await getDb();
-  const t=now();
-  return db.transaction(async tx=>{
+  return withIsolatedDb(db=>db.transaction(async tx=>{
+    const t=now();
     await tx.execute(sql`INSERT INTO skipper_vault_auth_attempts (userId,windowStart,attempts) VALUES (${userId},${t},0) ON DUPLICATE KEY UPDATE userId=userId`);
     const [r]=rows(await tx.execute(sql`SELECT windowStart,attempts FROM skipper_vault_auth_attempts WHERE userId=${userId} FOR UPDATE`));
     if(!r)throw new Error("Vault throttle unavailable");
@@ -23,7 +22,7 @@ export async function reserveVaultAuthAttempt(userId:number){
     if(count>=5)return false;
     await tx.execute(sql`UPDATE skipper_vault_auth_attempts SET windowStart=${expired?t:Number(r.windowStart)},attempts=${count+1} WHERE userId=${userId}`);
     return true;
-  });
+  }));
 }
 export async function registerVaultSession(userId:number,token:string){
   const db=await getDb(),t=now();
@@ -32,13 +31,14 @@ export async function registerVaultSession(userId:number,token:string){
 export async function requireActiveVaultSession(req:NextRequest,userId:number){
   if(!verifyVaultSession(req,userId))return false;
   const token=req.cookies.get(VAULT_COOKIE)?.value??"";
-  const db=await getDb(),t=now(),h=hash(token);
-  return db.transaction(async tx=>{
+  const h=hash(token);
+  return withIsolatedDb(db=>db.transaction(async tx=>{
+    const t=now();
     const [r]=rows(await tx.execute(sql`SELECT tokenHash FROM skipper_vault_sessions WHERE tokenHash=${h} AND userId=${userId} AND revokedAt IS NULL AND expiresAt>${t} AND lastSeenAt>${t-120} FOR UPDATE`));
     if(!r)return false;
     await tx.execute(sql`UPDATE skipper_vault_sessions SET lastSeenAt=${t} WHERE tokenHash=${h} AND userId=${userId}`);
     return true;
-  });
+  }));
 }
 export async function revokeVaultSession(req:NextRequest,userId:number){
   const token=req.cookies.get(VAULT_COOKIE)?.value;
