@@ -150,14 +150,14 @@ export async function POST(req: NextRequest) {
   // Draft review delivery does not depend on the full Smart Trust schema migration.
   // Synchronization is explicitly deferred, not represented as successful.
   const workspace = {draftId:null as string|null,version:1,trustRecordsSynced:false};
-  const [existingSmart] = await db.select({payload:trustDrafts.payloadJson,version:trustDrafts.version}).from(trustDrafts).where(and(eq(trustDrafts.trustId,assignment.trustId),eq(trustDrafts.draftType,"smart-trust-draft"))).orderBy(desc(trustDrafts.version)).limit(1);
-  const priorDraft = existingSmart ? JSON.parse(existingSmart.payload).draft : null;
+  const [existingSmart] = await db.select({payload:trustDrafts.payloadJson,version:trustDrafts.version}).from(trustDrafts).where(and(eq(trustDrafts.trustId,assignment.trustId),eq(trustDrafts.draftType,"skipper-private-smart-trust-draft"))).orderBy(desc(trustDrafts.version)).limit(1);
+  const priorDraft = existingSmart ? openPrivatePackage(existingSmart.payload,userId,assignment.trustId+":smart-draft").draft : null;
   const draft = mergeIntakeIntoSmartTrustDraft(priorDraft,intake);
-  const smartPayload = JSON.stringify({draft,schemaVersion:1,meta:{source:"skipper_jarva",clientId:assignment.clientId??null}});
+  const smartPayload = sealPrivatePackage({draft,schemaVersion:1,meta:{source:"skipper_jarva",clientId:assignment.clientId??null}},userId,assignment.trustId+":smart-draft");
   if (Buffer.byteLength(smartPayload,"utf8")>60000) return NextResponse.json({error:"Smart Trust draft too large",trustId:assignment.trustId},{status:413});
   workspace.draftId=randomUUID();
   workspace.version=(existingSmart?.version??0)+1;
-  await db.insert(trustDrafts).values({id:workspace.draftId,trustId:assignment.trustId,draftType:"smart-trust-draft",schemaVersion:1,version:workspace.version,payloadJson:smartPayload});
+  await db.insert(trustDrafts).values({id:workspace.draftId,trustId:assignment.trustId,draftType:"skipper-private-smart-trust-draft",schemaVersion:1,version:workspace.version,payloadJson:smartPayload});
   // Only a non-confidential review notification belongs in the shared executive inbox.
   // Draft text and personal data remain in the ownership-checked workspace.
   const notificationKey = createHash("sha256")
@@ -207,7 +207,7 @@ export async function POST(req: NextRequest) {
     parentPackageId,
     packageUrl: `/api/admin/skipper/trust-delegation?packageId=${packageId}`,
     workspace: {draftId:workspace.draftId,version:workspace.version,trustRecordsSynced:workspace.trustRecordsSynced},
-    pending:["Smart Trust workspace synchronization","Jurisdiction-specific instrument completion","Certificate rendering","Certificate asset authorization","Jurisdiction-specific legal review"],
+    pending:["Authorized private workspace reader integration","Smart Trust workspace synchronization","Jurisdiction-specific instrument completion","Certificate rendering","Certificate asset authorization","Jurisdiction-specific legal review"],
     // The extra delegation fields are not yet mapped to the instrument generator.
     // Do not represent this review packet as a completed trust.
     draftOnly:true,
