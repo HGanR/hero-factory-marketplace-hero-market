@@ -1664,7 +1664,12 @@ export function ExecutiveAgentDashboard() {
       if (!r.ok) return "Client lookup unavailable. No workspace has been created.";
       const matches = Array.isArray(data.matches)?data.matches:[];
       if (!matches.length) return "No matching active CRM client. Enter the exact full name, or say no client.";
-      return "Confirm the client by entering the corresponding ID: "+matches.map((m:{id:string;firstName:string;lastName:string})=>m.firstName+" "+m.lastName+" — "+m.id).join("; ");
+      if(matches.length===1 && typeof matches[0].id==="string" && /^[0-9a-f-]{36}$/i.test(matches[0].id)){
+        const next=advanceTrustConversation(trustConversationRef.current,matches[0].id);
+        trustConversationRef.current=next.state;
+        return "Matched client: "+matches[0].firstName+" "+matches[0].lastName+". "+next.answer;
+      }
+      return "Multiple matching clients. Confirm the client by entering the corresponding ID: "+matches.map((m:{id:string;firstName:string;lastName:string})=>m.firstName+" "+m.lastName+" — "+m.id).join("; ");
     }
     const assignment = confirmedTrustAssignment(trustConversationRef.current,message);
     if (assignment) {
