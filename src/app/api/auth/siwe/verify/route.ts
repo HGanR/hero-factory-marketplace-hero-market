@@ -82,7 +82,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Create JWT token
-    const token = createToken({ userId, address });
+    const token = createToken({ userId, address, walletProof: "siwe-v1", walletVerifiedAt: Date.now() });
 
     // Set HTTP-only cookie
     const response = NextResponse.json({
