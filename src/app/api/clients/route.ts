@@ -1,3 +1,4 @@
+import { syncClientVault } from "@/lib/skipper/crm-vault-sync";
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 
@@ -145,6 +146,7 @@ export async function POST(request: NextRequest) {
         await tx.insert(clients).values(core as any);
       }
 
+      await syncClientVault(tx,userId,clientId);
       await insertAuditLog(tx as any, {
         actorUserId: userId,
         action: "client_created",
@@ -171,7 +173,7 @@ export async function POST(request: NextRequest) {
         });
         clientHubId = hub.id;
       } catch (e) {
-        console.warn("[api/clients] client_accounts create skipped or failed", e);
+        console.warn("[api/clients] client_accounts create skipped or failed");
       }
     }
 
@@ -190,9 +192,9 @@ export async function POST(request: NextRequest) {
       sqlState: code ?? undefined,
       errorCode: "exception",
     });
-    console.error("[api/clients] POST", e);
+    console.error("[api/clients] POST failed", {reqId,code});
     return NextResponse.json(
-      { error: e instanceof Error ? e.message : "Create client failed" },
+      { error: "Create client failed" },
       { status: 500 },
     );
   }
