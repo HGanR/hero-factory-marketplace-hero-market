@@ -16,6 +16,14 @@ export async function GET(req: NextRequest) {
   const userId = await getAuthedUserId();
   if (!userId || await getExecutiveAdminUserId(req) !== userId)
     return NextResponse.json({error:"Forbidden"},{status:403});
+  const search = req.nextUrl.searchParams.get("clientSearch");
+  if (search !== null) {
+    const name = search.trim();
+    if (name.length < 2 || name.length > 120) return NextResponse.json({error:"Enter a client name"},{status:400});
+    const db = await getDb();
+    const matches = await db.select({id:clients.id,firstName:clients.firstName,lastName:clients.lastName}).from(clients).where(and(eq(clients.userId,userId),eq(clients.status,"active"),sql`lower(concat(${clients.firstName}, ' ', ${clients.lastName})) = lower(${name})`)).limit(10);
+    return NextResponse.json({matches},{headers:{"Cache-Control":"private, no-store"}});
+  }
   const packageId = req.nextUrl.searchParams.get("packageId");
   if (!packageId || !/^[0-9a-f-]{36}$/i.test(packageId))
     return NextResponse.json({error:"Invalid package ID"},{status:400});
