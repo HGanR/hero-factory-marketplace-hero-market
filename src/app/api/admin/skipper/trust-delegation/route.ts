@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { trusts } from "@/lib/db/schema";
+import { trusts, executiveDepartmentMessages } from "@/lib/db/schema";
+import { createHash } from "node:crypto";
 import { getAuthedUserId } from "@/lib/api/auth";
 import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id";
 import { assembleSkipperDraftInstruments } from "@/lib/jarva/skipper-draft-instruments";
@@ -43,7 +44,31 @@ export async function POST(req: NextRequest) {
   const applied = await applyIntake(new NextRequest(req.url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({trustId:assignment.trustId,intake,force:false,syncTrustRecords:true})}));
   const workspace = await applied.json();
   if (!applied.ok) return NextResponse.json({status:"workspace_blocked",trustId:assignment.trustId,error:workspace.error,readiness:workspace.readiness},{status:applied.status});
+  // Only a non-confidential review notification belongs in the shared executive inbox.
+  // Draft text and personal data remain in the ownership-checked workspace.
+  const notificationKey = createHash("sha256")
+    .update(JSON.stringify([userId, assignment.trustId, workspace.draftId, workspace.version]))
+    .digest("hex").slice(0, 32);
+  const inboxId = notificationKey.replace(/^(........)(....)(....)(....)(............)$/, "$1-$2-$3-$4-$5");
+  let inboxDelivered = false;
+  try {
+    await db.insert(executiveDepartmentMessages).values({
+      id: inboxId,
+      kind: "executive_to_user",
+      fromAdminUserId: userId,
+      fromMarketplaceUserId: null,
+      toMarketplaceUserId: userId,
+      bodyText: "JARVA: A proposed trust draft workspace is ready for review. Open your Smart Trust workspace to inspect the draft. No instrument has been executed or issued.",
+      metadataJson: JSON.stringify({ source: "jarva", draftOnly: true, reviewRequired: true }),
+      attachmentsJson: null,
+    }).onDuplicateKeyUpdate({ set: { id: inboxId } });
+    inboxDelivered = true;
+  } catch {
+    // Do not claim delivery or undo an already persisted workspace.
+    // A delivery failure is surfaced separately from draft creation.
+  }
   return NextResponse.json({
+    inbox: { status: inboxDelivered ? "review_notification_delivered" : "delivery_failed", messageId: inboxDelivered ? inboxId : null },
     status:"draft_workspace_ready",
     department:"JARVA",
     trustId:assignment.trustId,
