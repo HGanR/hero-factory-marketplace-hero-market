@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { trusts, trustDrafts, executiveDepartmentMessages } from "@/lib/db/schema";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { getAuthedUserId } from "@/lib/api/auth";
 import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id";
 import { assembleSkipperDraftInstruments } from "@/lib/jarva/skipper-draft-instruments";
@@ -111,4 +111,27 @@ export async function POST(req: NextRequest) {
     // Do not represent this review packet as a completed trust.
     draftOnly:true,
   }, {headers:{"Cache-Control":"no-store"}});
+}
+
+
+// Review decisions are append-only records, never execution instructions.
+export async function PATCH(req: NextRequest) {
+  const userId = await getAuthedUserId();
+  if (!userId || await getExecutiveAdminUserId(req) !== userId)
+    return NextResponse.json({error:"Forbidden"},{status:403});
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body.packageId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.packageId) ||
+      !["approve_draft","request_revision"].includes(body.decision) ||
+      typeof body.note !== "string" || body.note.length > 4000 ||
+      (body.decision === "request_revision" && !body.note.trim()))
+    return NextResponse.json({error:"Invalid review decision"},{status:400});
+  const db = await getDb();
+  const [row] = await db.select({trustId:trustDrafts.trustId,version:trustDrafts.version})
+    .from(trustDrafts).innerJoin(trusts,eq(trustDrafts.trustId,trusts.id))
+    .where(and(eq(trustDrafts.id,body.packageId),eq(trustDrafts.draftType,"skipper-jarva-review-package"),eq(trusts.userId,userId))).limit(1);
+  if (!row) return NextResponse.json({error:"Package not found"},{status:404});
+  const decisionId = randomUUID();
+  const record = {decisionId,packageId:body.packageId,version:row.version,reviewerUserId:userId,decision:body.decision,note:body.note.trim(),reviewedAt:new Date().toISOString(),draftOnly:true};
+  await db.insert(trustDrafts).values({id:decisionId,trustId:row.trustId,draftType:"skipper-jarva-review-decision",schemaVersion:1,version:row.version,payloadJson:JSON.stringify(record)});
+  return NextResponse.json(record,{headers:{"Cache-Control":"private, no-store"}});
 }
