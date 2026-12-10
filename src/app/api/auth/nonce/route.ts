@@ -12,7 +12,7 @@ const NONCE_EXPIRY_MINUTES = 10;
  */
 export async function GET(req: NextRequest) {
   const url = new URL(req.url);
-  const wallet = url.searchParams.get("wallet")?.trim();
+  const wallet = url.searchParams.get("wallet")?.trim().toLowerCase();
   if (!wallet || !/^0x[a-fA-F0-9]{40}$/.test(wallet)) {
     return NextResponse.json({ error: "Valid wallet address required" }, { status: 400 });
   }
@@ -35,7 +35,7 @@ export async function GET(req: NextRequest) {
         set: { nonce, expiresAt },
       });
 
-    return NextResponse.json({ nonce, expiresAt: expiresAt.toISOString() });
+    return NextResponse.json({ nonce, expiresAt: expiresAt.toISOString() }, {headers:{"Cache-Control":"no-store"}});
   } catch (err) {
     console.error("[auth/nonce]", err);
     return NextResponse.json({ error: "Failed to create nonce" }, { status: 500 });
