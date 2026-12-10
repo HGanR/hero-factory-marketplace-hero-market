@@ -1,3 +1,4 @@
+import { syncClientVault } from "@/lib/skipper/crm-vault-sync";
 import { NextRequest, NextResponse } from "next/server";
 import { and, desc, eq, like, or } from "drizzle-orm";
 
@@ -219,13 +220,15 @@ export async function PATCH(request: NextRequest, ctx: { params: Promise<{ clien
 
   try {
     if (Object.keys(clientSet).length > 0) {
-      await db
-        .update(clients)
-        .set(clientSet as { businessLogoDataUrl?: string | null; requestedServicesJson?: string | null })
-        .where(and(eq(clients.id, idStr), eq(clients.userId, userId)));
+      await db.transaction(async tx=>{
+        await tx.update(clients)
+          .set(clientSet as { businessLogoDataUrl?: string | null; requestedServicesJson?: string | null })
+          .where(and(eq(clients.id, idStr), eq(clients.userId, userId)));
+        await syncClientVault(tx,userId,idStr);
+      });
     }
   } catch (e) {
-    console.error("[api/clients] PATCH clients row", e);
+    console.error("[api/clients] PATCH clients row failed");
     return NextResponse.json(
       { error: logoProvided && !servicesProvided ? "Failed to update client logo" : "Failed to update client" },
       { status: 500 },
@@ -257,7 +260,7 @@ export async function PATCH(request: NextRequest, ctx: { params: Promise<{ clien
       }
     }
   } catch (e) {
-    console.warn("[api/clients] PATCH hub sync skipped", e);
+    console.warn("[api/clients] PATCH hub sync skipped");
   }
 
   const rows = await db
