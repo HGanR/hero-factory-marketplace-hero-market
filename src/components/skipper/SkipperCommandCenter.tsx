@@ -223,7 +223,7 @@ export function SkipperCommandCenter() {
         return;
       }
       const fields = [
-        ["trustId","Enter the existing trust record ID."],
+        ["trustId","Enter an existing trust record ID, or type new to create a draft."],
         ["revocability","Is the trust revocable or irrevocable?"],
         ["purpose","Is the purpose general or ecclesiastical?"],
         ["intake.trustName","What is the trust name?"],
@@ -243,6 +243,7 @@ export function SkipperCommandCenter() {
       const get = (key:string):unknown => key.split(".").reduce<unknown>((v,k)=>v && typeof v==="object" ? (v as Record<string,unknown>)[k] : undefined,draft);
       const put = (key:string,value:unknown) => {const parts=key.split(".");let target=draft;for(const k of parts.slice(0,-1)){if(!target[k] || typeof target[k]!=="object")target[k]={};target=target[k] as Record<string,unknown>;}target[parts[parts.length-1]]=value;};
       if (!trustIntake) {
+        if (/\b(create|prepare|draft|new)\b/i.test(c)) put("trustId","new");
         if (/\birrevocable\b/i.test(c)) put("revocability","irrevocable");
         else if (/\brevocable\b/i.test(c)) put("revocability","revocable");
         if (/\becclesiastical\b/i.test(c)) put("purpose","ecclesiastical");
