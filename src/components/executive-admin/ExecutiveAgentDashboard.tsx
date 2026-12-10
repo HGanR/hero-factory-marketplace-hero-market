@@ -3348,6 +3348,7 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [history,setHistory] = useState<Array<{decisionId:string;decision:string;note:string;reviewedAt:string}>>([]);
+  const [revision,setRevision] = useState<{decisionId:string;field:string;value:string} | null>(null);
   const [note,setNote] = useState("");
   const [decisionStatus,setDecisionStatus] = useState("");
   let packageId: string | null = null;
@@ -3377,9 +3378,28 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
       const saved = await response.json();
       setHistory(previous => [saved,...previous.filter(item=>item.decisionId!==saved.decisionId)]);
       setDecisionStatus(decision === "approve_draft" ? "Draft approval recorded. No execution or issuance authorized." : "Revision request recorded. JARVA processing is not yet connected.");
+      if (decision === "request_revision") {
+        const match = note.trim().match(/^(?:replace|set|change) (trustee powers|distribution terms|amendment and termination terms|incapacity and succession terms|trust purpose|trust name|beneficiaries|asset schedule) (?:to|with):?\s+([\s\S]+)$/i);
+        const fields: Record<string,string> = {"trustee powers":"trusteePowers","distribution terms":"distributionTerms","amendment and termination terms":"amendmentAndTerminationTerms","incapacity and succession terms":"incapacityAndSuccessionTerms","trust purpose":"intake.objectives","trust name":"intake.trustName","beneficiaries":"intake.beneficiariesSummary","asset schedule":"intake.assetScheduleNotesDraft"};
+        setRevision(match ? {decisionId:saved.decisionId,field:fields[match[1].toLowerCase()],value:match[2].trim()} : null);
+        setDecisionStatus(match ? "Revision proposal ready. Confirm the exact replacement below." : "Revision recorded. Use an explicit instruction such as: Replace distribution terms with: [complete replacement text].");
+      }
       setNote("");
     } catch(e) { setError(e instanceof Error ? e.message : "Review failed."); }
     finally { setBusy(false); }
+  }
+  async function generateRevision() {
+    if (!revision || !packageId) return;
+    setBusy(true); setError("");
+    try {
+      const changes = revision.field.startsWith("intake.") ? {intake:{[revision.field.slice(7)]:revision.value}} : {[revision.field]:revision.value};
+      const response = await fetch("/api/admin/skipper/trust-delegation",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({parentPackageId:packageId,revisionDecisionId:revision.decisionId,confirmedRevision:true,changes})});
+      const result = await response.json();
+      if (!response.ok) throw new Error(typeof result.error === "string" ? result.error : "Revision generation failed.");
+      setRevision(null);
+      setDecisionStatus(result.inbox?.status === "review_notification_delivered" ? "Revised package generated. Refresh the Executive Inbox." : "Revised package generated; inbox delivery failed.");
+    } catch(e) {setError(e instanceof Error ? e.message : "Revision generation failed.");}
+    finally {setBusy(false);}
   }
   return <div className="mt-3 rounded-lg border border-cyan-800 p-3">
     <p className="text-xs text-cyan-200">JARVA · Draft for review only</p>
@@ -3392,6 +3412,12 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
         <button type="button" disabled={busy || !note.trim()} onClick={()=>void submitDecision("request_revision")} className="rounded border border-cyan-500 px-3 py-1 text-cyan-200 disabled:opacity-40">Request revision</button>
         <button type="button" disabled={busy} onClick={()=>void submitDecision("approve_draft")} className="rounded border border-cyan-500 px-3 py-1 text-cyan-200 disabled:opacity-40">Approve draft only</button>
       </div>
+      {revision && <div className="rounded border border-cyan-700 p-2">
+        <p>Confirm complete replacement of {revision.field}</p>
+        <pre className="whitespace-pre-wrap break-words">{revision.value}</pre>
+        <button type="button" disabled={busy} onClick={()=>void generateRevision()} className="rounded border border-cyan-500 px-3 py-1">Confirm and generate revision</button>
+        <button type="button" disabled={busy} onClick={()=>setRevision(null)} className="ml-2">Cancel</button>
+      </div>}
       {history.length > 0 && <details className="mt-3 border-t border-slate-700 pt-2">
         <summary className="cursor-pointer text-cyan-200">Review history ({history.length})</summary>
         {history.map(item=><div key={item.decisionId} className="mt-2 whitespace-pre-wrap break-words text-slate-300"><p>{item.decision === "approve_draft" ? "Draft approved" : "Revision requested"} · {item.reviewedAt}</p><p>{item.note}</p></div>)}
