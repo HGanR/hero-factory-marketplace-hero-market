@@ -1,5 +1,6 @@
 "use client";
 
+import { advanceTrustConversation, confirmedTrustAssignment, isTrustDelegationRequest, type TrustConversation } from "@/lib/skipper/conversational-trust";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ExecutiveCollapsibleTile } from "./ExecutiveCollapsibleTile";
 import { ExecutiveSubjectNavBar } from "./ExecutiveSubjectNavBar";
@@ -1653,6 +1654,22 @@ export function ExecutiveAgentDashboard() {
     void loadAgentIntel();
   }, [loadAgentIntel]);
 
+  const trustConversationRef = useRef<TrustConversation|null>(null);
+  const handleTrustConversation = useCallback(async (message:string):Promise<string|null> => {
+    if (!trustConversationRef.current && !isTrustDelegationRequest(message)) return null;
+    if (dryRun) return "Dry run: JARVA intake is available. Disable dry run to begin the draft assignment.";
+    const assignment = confirmedTrustAssignment(trustConversationRef.current,message);
+    if (assignment) {
+      const r = await fetch("/api/admin/skipper/trust-delegation",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify(assignment)});
+      const result = await r.json();
+      if (!r.ok) return "JARVA could not complete the draft: "+(result.error || result.status || "Unknown error")+". Inspect the workspace before retrying.";
+      trustConversationRef.current=null;
+      return result.inbox?.status==="review_notification_delivered" ? "JARVA prepared your proposed draft package. Open the Executive Inbox for review. No instrument has been executed." : "JARVA prepared the draft package, but inbox delivery failed. Package ID: "+result.packageId;
+    }
+    const next = advanceTrustConversation(trustConversationRef.current,message);
+    trustConversationRef.current=next.state;
+    return next.answer;
+  },[dryRun]);
   const sendChat = useCallback(async () => {
     const p = prompt.trim();
     if (!p) return;
@@ -1660,6 +1677,13 @@ export function ExecutiveAgentDashboard() {
     setChatError(null);
     setActivityFeed((prev) => [`You — ${p.slice(0, 120)}${p.length > 120 ? "…" : ""}`, ...prev].slice(0, 24));
     try {
+      const trustAnswer = await handleTrustConversation(p);
+      if (trustAnswer !== null) {
+        setChatResult({answer:trustAnswer} as ChatResult);
+        setHudSummary(trustAnswer);
+        setPrompt("");
+        return;
+      }
       const r = await fetch("/api/admin/executive-agent/chat", {
         method: "POST",
         credentials: "include",
@@ -1827,6 +1851,13 @@ export function ExecutiveAgentDashboard() {
       });
       const orchStarted = performance.now();
       try {
+        const trustAnswer = await handleTrustConversation(transcriptText);
+        if (trustAnswer !== null) {
+          setHudSummary(trustAnswer);
+          setTranscript(prev=>prev+"\nExecutive: "+trustAnswer);
+          await speakExecutiveAnswer(trustAnswer,voiceSession?.clientConfig?.locale);
+          return;
+        }
         const bentleyLocal = tryExecutiveBentleyVoiceBridge(transcriptText);
         if (bentleyLocal.handled) {
           setActiveCommandPromptId("bentley_campaign");
