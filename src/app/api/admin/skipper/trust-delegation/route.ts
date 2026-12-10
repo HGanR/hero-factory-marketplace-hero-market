@@ -5,6 +5,7 @@ import { trusts } from "@/lib/db/schema";
 import { getAuthedUserId } from "@/lib/api/auth";
 import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id";
 import { TrustDelegationSchema } from "@/lib/skipper/trust-delegation";
+import { POST as applyIntake } from "@/app/api/jarva/trust-intake/apply/route";
 import { POST as createTrust } from "@/app/api/trusts/route";
 import { POST as buildReviewPacket } from "@/app/api/jarva/trust-intake/review-packet/route";
 
@@ -36,13 +37,17 @@ export async function POST(req: NextRequest) {
     method:"POST", headers:{"content-type":"application/json"},
     body:JSON.stringify({trustId:assignment.trustId,intake}),
   }));
-  if (!response.ok) return response;
+  if (!response.ok) return NextResponse.json({error:"Review packet unavailable",trustId:assignment.trustId},{status:response.status});
   const review = await response.json();
+  const applied = await applyIntake(new NextRequest(req.url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({trustId:assignment.trustId,intake,force:false,syncTrustRecords:true})}));
+  const workspace = await applied.json();
+  if (!applied.ok) return NextResponse.json({status:"workspace_blocked",trustId:assignment.trustId,error:workspace.error,readiness:workspace.readiness},{status:applied.status});
   return NextResponse.json({
-    status:"review_packet_ready",
+    status:"draft_workspace_ready",
     department:"JARVA",
     trustId:assignment.trustId,
     review,
+    workspace: {draftId:workspace.draftId,version:workspace.version,trustRecordsSynced:workspace.trustRecordsSynced},
     pending:["Full trust instrument assembly","Certificate document assembly","Certificate asset authorization","Jurisdiction-specific legal review"],
     // The extra delegation fields are not yet mapped to the instrument generator.
     // Do not represent this review packet as a completed trust.
