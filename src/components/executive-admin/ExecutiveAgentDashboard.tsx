@@ -3345,6 +3345,7 @@ export function ExecutiveAgentDashboard() {
 
 function JarvaInboxReview({ metadata }: { metadata: unknown }) {
   const [documents, setDocuments] = useState<Array<{title:string;text:string}> | null>(null);
+  const [certificateAssets,setCertificateAssets] = useState<{seal?:string;watermark?:string}>({});
   const [design,setDesign] = useState<{entityName:string;entityType:string;certificatePrefix?:string;trusteesDisplayName?:string;unitsAuthorized?:number} | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -3359,7 +3360,7 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
   } catch { /* unrelated inbox message */ }
   if (!packageId) return null;
   async function openPackage() {
-    setBusy(true); setError(""); setDocuments(null);
+    setBusy(true); setError(""); setDocuments(null); setCertificateAssets({});
     try {
       const response = await fetch("/api/admin/skipper/trust-delegation?packageId="+encodeURIComponent(packageId!), {credentials:"include",cache:"no-store"});
       if (!response.ok) throw new Error("Package unavailable or access denied.");
@@ -3367,6 +3368,9 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
       const docs = data.proposedDocuments?.documents;
       if (data.draftOnly !== true || !Array.isArray(docs) || !docs.every((d: unknown) => d !== null && typeof d === "object" && "title" in d && typeof d.title === "string" && "text" in d && typeof d.text === "string")) throw new Error("Invalid draft package.");
       setDocuments(docs);
+      const assets = data.certificateAssets;
+      const safeImage = (v:unknown): string | undefined => typeof v === "string" && v.length <= 1400000 && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(v) ? v : undefined;
+      setCertificateAssets({seal:safeImage(assets?.seal),watermark:safeImage(assets?.watermark)});
       const d = data.proposedDocuments?.certificateDesign;
       setDesign(d && typeof d.entityName === "string" && typeof d.entityType === "string" ? d : null);
       setHistory(Array.isArray(data.reviewHistory) ? data.reviewHistory : []);
@@ -3462,7 +3466,7 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
         <p className="mt-2 text-xs">Proposed prefix: {design.certificatePrefix || "Not specified"} · No serial allocated</p>
         <p className="text-xs">Proposed trustee display: {design.trusteesDisplayName || "Not specified"}</p>
         <pre className="mt-4 whitespace-pre-wrap break-words text-left font-serif text-xs">{doc.text}</pre>
-        <div className="mt-4 grid grid-cols-2 gap-2 text-xs text-slate-600"><div className="border border-dashed p-3">Seal / watermark pending authorization</div><div className="border border-dashed p-3">QR / barcode pending authorization</div></div>
+        <div className="mt-4 grid grid-cols-2 gap-2 text-xs text-slate-600"><div className="border border-dashed p-3">{certificateAssets.seal ? <><img src={certificateAssets.seal} alt="Proposed seal specimen" className="mx-auto h-20 w-20 object-contain"/><p>Seal specimen — not applied</p></> : "Seal unavailable or not selected"}{certificateAssets.watermark && <><img src={certificateAssets.watermark} alt="Proposed watermark specimen" className="mx-auto mt-2 h-20 w-20 object-contain"/><p>Watermark specimen</p></>}</div><div className="border border-dashed p-3">QR / barcode pending authorization</div></div>
         <p className="mt-3 text-xs font-bold text-red-800">No signature, certification, issuance or asset verification</p>
       </div>)}
     </details>}
