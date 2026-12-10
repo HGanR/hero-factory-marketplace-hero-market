@@ -1857,6 +1857,7 @@ export function ExecutiveAgentDashboard() {
         const trustAnswer = await handleTrustConversation(transcriptText);
         if (trustAnswer !== null) {
           setHudSummary(trustAnswer);
+          setChatResult({answer:trustAnswer} as ChatResult);
           setTranscript(prev=>prev+"\nExecutive: "+trustAnswer);
           await speakExecutiveAnswer(trustAnswer,voiceSession?.clientConfig?.locale);
           return;
@@ -2003,6 +2004,7 @@ export function ExecutiveAgentDashboard() {
     [
       voiceSession?.sessionId,
       voiceSession?.clientConfig?.locale,
+      handleTrustConversation,
       dryRun,
       clientIdTrim,
       campaignIdTrim,
