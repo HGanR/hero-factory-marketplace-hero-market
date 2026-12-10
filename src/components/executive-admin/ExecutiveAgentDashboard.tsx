@@ -1658,6 +1658,14 @@ export function ExecutiveAgentDashboard() {
   const handleTrustConversation = useCallback(async (message:string):Promise<string|null> => {
     if (!trustConversationRef.current && !isTrustDelegationRequest(message)) return null;
     if (dryRun) return "Dry run: JARVA intake is available. Disable dry run to begin the draft assignment.";
+    if (trustConversationRef.current?.answers.length===14 && !/^(no client|cancel|cancel trust intake|[0-9a-f-]{36})$/i.test(message.trim())) {
+      const r = await fetch("/api/admin/skipper/trust-delegation?clientSearch="+encodeURIComponent(message.trim()),{credentials:"include",cache:"no-store"});
+      const data = await r.json().catch(()=>({}));
+      if (!r.ok) return "Client lookup unavailable. No workspace has been created.";
+      const matches = Array.isArray(data.matches)?data.matches:[];
+      if (!matches.length) return "No matching active CRM client. Enter the exact full name, or say no client.";
+      return "Confirm the client by entering the corresponding ID: "+matches.map((m:{id:string;firstName:string;lastName:string})=>m.firstName+" "+m.lastName+" — "+m.id).join("; ");
+    }
     const assignment = confirmedTrustAssignment(trustConversationRef.current,message);
     if (assignment) {
       setHudSummary("JARVA is preparing your draft. Please wait.");
@@ -1666,7 +1674,7 @@ export function ExecutiveAgentDashboard() {
       const result = await r.json().catch(()=>({error:"Server returned an unreadable response (HTTP "+r.status+")"}));
       if (!r.ok) return "JARVA could not complete the draft: "+(result.error || result.status || "HTTP "+r.status)+(Array.isArray(result.questions) ? ". "+result.questions.map((q:{field:string;message:string})=>q.field+": "+q.message).join("; ") : "")+". Inspect the workspace before retrying.";
       trustConversationRef.current=null;
-      return result.inbox?.status==="review_notification_delivered" ? "JARVA prepared your proposed draft package. Open the Executive Inbox for review. No instrument has been executed." : "JARVA prepared the draft package, but inbox delivery failed. Package ID: "+result.packageId;
+      return result.inbox?.status==="review_notification_delivered" ? "JARVA prepared your proposed draft package. Open the Executive Inbox for review. Workspace ID: "+result.workspaceId+". Client ID: "+(result.clientId??"unassigned")+". No instrument has been executed." : "JARVA prepared the draft package, but inbox delivery failed. Package ID: "+result.packageId;
     }
     const next = advanceTrustConversation(trustConversationRef.current,message);
     trustConversationRef.current=next.state;
