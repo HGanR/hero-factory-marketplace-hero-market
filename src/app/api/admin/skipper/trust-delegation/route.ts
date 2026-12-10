@@ -4,6 +4,7 @@ import { getDb } from "@/lib/db";
 import { trusts } from "@/lib/db/schema";
 import { getAuthedUserId } from "@/lib/api/auth";
 import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id";
+import { assembleSkipperDraftInstruments } from "@/lib/jarva/skipper-draft-instruments";
 import { TrustDelegationSchema } from "@/lib/skipper/trust-delegation";
 import { POST as applyIntake } from "@/app/api/jarva/trust-intake/apply/route";
 import { POST as createTrust } from "@/app/api/trusts/route";
@@ -47,8 +48,9 @@ export async function POST(req: NextRequest) {
     department:"JARVA",
     trustId:assignment.trustId,
     review,
+    proposedDocuments: assembleSkipperDraftInstruments(assignment),
     workspace: {draftId:workspace.draftId,version:workspace.version,trustRecordsSynced:workspace.trustRecordsSynced},
-    pending:["Full trust instrument assembly","Certificate document assembly","Certificate asset authorization","Jurisdiction-specific legal review"],
+    pending:["Jurisdiction-specific instrument completion","Certificate rendering","Certificate asset authorization","Jurisdiction-specific legal review"],
     // The extra delegation fields are not yet mapped to the instrument generator.
     // Do not represent this review packet as a completed trust.
     draftOnly:true,
