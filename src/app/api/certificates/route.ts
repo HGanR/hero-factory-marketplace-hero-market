@@ -1,5 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getConnection } from "@/lib/db";
+import { getConnection, getDb } from "@/lib/db";
+import { verifyToken, marketplaceUserIdFromJwtPayload } from "@/lib/auth";
+import { marketplaceUsers } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
+
+async function ownsCertificateWallet(req: NextRequest, wallet: string): Promise<boolean> {
+  if (!/^0x[0-9a-f]{40}$/i.test(wallet)) return false;
+  const session = verifyToken(req.cookies.get("auth-token")?.value ?? "");
+  const id = marketplaceUserIdFromJwtPayload(session);
+  if (!id || session?.walletProof !== "siwe-v1" || typeof session.address !== "string" || session.address.toLowerCase() !== wallet.toLowerCase()) return false;
+  const db = await getDb();
+  const [account] = await db.select({wallet:marketplaceUsers.walletAddress,active:marketplaceUsers.isActive,approved:marketplaceUsers.isApproved}).from(marketplaceUsers).where(eq(marketplaceUsers.id,id)).limit(1);
+  return Boolean(account?.active && account?.approved && account.wallet?.toLowerCase() === wallet.toLowerCase());
+}
 
 const TABLE_SQL = `
 CREATE TABLE IF NOT EXISTS dashboard_certificates (
@@ -50,7 +63,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "wallet required" }, { status: 400 });
     }
 
-    console.log(`GET /api/certificates: Fetching certificates for wallet ${wallet}`);
+    if (!await ownsCertificateWallet(req,wallet)) return NextResponse.json({error:"Verified wallet session required"},{status:403});
 
     const conn = await getConnection();
     await ensureTable(conn);
@@ -61,7 +74,7 @@ export async function GET(req: NextRequest) {
     );
 
     console.log(`GET /api/certificates: Found ${Array.isArray(rows) ? rows.length : 'unknown'} certificates for wallet ${wallet}`);
-    return NextResponse.json({ ok: true, items: rows });
+    return NextResponse.json({ ok: true, items: rows },{headers:{"Cache-Control":"private, no-store"}});
   } catch (err) {
     console.error("GET /api/certificates error:", err);
     const errorMessage = err instanceof Error ? err.message : "Unknown error";
@@ -88,6 +101,8 @@ export async function POST(req: NextRequest) {
       console.error("POST /api/certificates: walletAddress is required");
       return NextResponse.json({ error: "walletAddress is required" }, { status: 400 });
     }
+
+    if (!await ownsCertificateWallet(req,walletAddress)) return NextResponse.json({error:"Verified wallet session required"},{status:403});
 
     if (!sealDataUrl || !watermarkDataUrl || !qrDataUrl || !barcodeDataUrl || !noticeQrDataUrl) {
       console.error("POST /api/certificates: Missing required images for wallet", walletAddress);
