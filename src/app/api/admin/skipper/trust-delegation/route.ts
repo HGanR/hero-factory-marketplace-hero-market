@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { getAuthedUserId } from "@/lib/api/auth";
 import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id";
 import { assembleSkipperDraftInstruments } from "@/lib/jarva/skipper-draft-instruments";
+import { resolveDraftCertificateAsset } from "@/lib/jarva/authorized-certificate-assets";
 import { TrustDelegationSchema } from "@/lib/skipper/trust-delegation";
 import { POST as applyIntake } from "@/app/api/jarva/trust-intake/apply/route";
 import { POST as createTrust } from "@/app/api/trusts/route";
@@ -31,7 +32,16 @@ export async function GET(req: NextRequest) {
     try { const v = JSON.parse(d.payload); return v.packageId === packageId ? [v] : []; } catch { return []; }
   });
   const {assignment: _privateAssignment, ...publicPackage} = JSON.parse(row.payload);
-  return NextResponse.json({...publicPackage,reviewHistory},{headers:{"Cache-Control":"private, no-store"}});
+  const design = publicPackage.proposedDocuments?.certificateDesign;
+  const certificateAssets: {seal?:string;watermark?:string} = {};
+  for (const kind of ["seal","watermark"] as const) {
+    const ref = design?.[kind === "seal" ? "sealAssetRef" : "watermarkAssetRef"];
+    if (typeof ref === "string") {
+      const image = await resolveDraftCertificateAsset(req,userId,kind,ref).catch(()=>null);
+      if (image) certificateAssets[kind] = image;
+    }
+  }
+  return NextResponse.json({...publicPackage,reviewHistory,certificateAssets},{headers:{"Cache-Control":"private, no-store"}});
 }
 
 export async function POST(req: NextRequest) {
@@ -78,11 +88,14 @@ export async function POST(req: NextRequest) {
     questions: parsed.error.issues.map(issue => ({field:issue.path.join("."), message:issue.message})),
   }, {status:422});
   const assignment = parsed.data;
-  // The legacy dashboard certificate store accepts caller-supplied wallet addresses.
-  // Until a verified ownership resolver exists, never resolve or render its assets here.
   const design = assignment.certificateDesign;
-  if (design && [design.sealAssetRef,design.watermarkAssetRef,design.qrAssetRef,design.barcodeAssetRef,design.noticeQrAssetRef,design.assetAddressUrl].some(Boolean))
-    return NextResponse.json({status:"asset_authorization_required",error:"Certificate asset references require a verified ownership resolver. Remove asset references to generate a placeholder-only specimen."},{status:422});
+  if (design && [design.qrAssetRef,design.barcodeAssetRef,design.noticeQrAssetRef,design.assetAddressUrl].some(Boolean))
+    return NextResponse.json({status:"asset_authorization_required",error:"Existing verification codes and external URLs cannot be reused in draft specimens."},{status:422});
+  for (const kind of ["seal","watermark"] as const) {
+    const ref = design?.[kind === "seal" ? "sealAssetRef" : "watermarkAssetRef"];
+    if (ref && !await resolveDraftCertificateAsset(req,userId,kind,ref).catch(()=>null))
+      return NextResponse.json({status:"asset_authorization_required",error:"Requested certificate image is unavailable or unauthorized."},{status:422});
+  }
   if (wantsNew) {
     const created = await createTrust(new NextRequest(req.url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({source:"wizard"})}));
     if (!created.ok) return created;
