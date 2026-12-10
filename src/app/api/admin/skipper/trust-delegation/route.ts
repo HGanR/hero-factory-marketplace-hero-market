@@ -137,7 +137,7 @@ export async function POST(req: NextRequest) {
     const db = await getDb();
     const [existing] = await db.select({id:trusts.id}).from(trusts).where(and(eq(trusts.id,trustId),eq(trusts.userId,userId))).limit(1);
     if (!existing) await db.transaction(async tx => {
-      await tx.execute(sql`INSERT INTO trusts (id, userId, status, source, clientId, name) VALUES (${trustId}, ${userId}, ${"draft"}, ${"wizard"}, ${assignment.clientId??null}, ${assignment.intake.trustName})`);
+      await tx.execute(sql`INSERT INTO trusts (id, userId, status, source, clientId, name, governanceDocs) VALUES (${trustId}, ${userId}, ${"draft"}, ${"wizard"}, ${assignment.clientId??null}, ${assignment.intake.trustName}, JSON_ARRAY())`);
       await tx.insert(trustControls).values({id:randomUUID(),trustId,securitiesEnabled:false,requireCounselApproval:true,requireTrusteeApproval:true});
     });
     assignment.trustId = trustId;
