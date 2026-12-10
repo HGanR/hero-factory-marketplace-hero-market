@@ -3347,6 +3347,7 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
   const [documents, setDocuments] = useState<Array<{title:string;text:string}> | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [history,setHistory] = useState<Array<{decisionId:string;decision:string;note:string;reviewedAt:string}>>([]);
   const [note,setNote] = useState("");
   const [decisionStatus,setDecisionStatus] = useState("");
   let packageId: string | null = null;
@@ -3364,6 +3365,7 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
       const docs = data.proposedDocuments?.documents;
       if (data.draftOnly !== true || !Array.isArray(docs) || !docs.every((d: unknown) => d !== null && typeof d === "object" && "title" in d && typeof d.title === "string" && "text" in d && typeof d.text === "string")) throw new Error("Invalid draft package.");
       setDocuments(docs);
+      setHistory(Array.isArray(data.reviewHistory) ? data.reviewHistory : []);
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to open package."); }
     finally { setBusy(false); }
   }
@@ -3372,6 +3374,8 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
     try {
       const response = await fetch("/api/admin/skipper/trust-delegation",{method:"PATCH",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({packageId,decision,note})});
       if (!response.ok) throw new Error("Review decision could not be recorded.");
+      const saved = await response.json();
+      setHistory(previous => [saved,...previous.filter(item=>item.decisionId!==saved.decisionId)]);
       setDecisionStatus(decision === "approve_draft" ? "Draft approval recorded. No execution or issuance authorized." : "Revision request recorded. JARVA processing is not yet connected.");
       setNote("");
     } catch(e) { setError(e instanceof Error ? e.message : "Review failed."); }
@@ -3388,6 +3392,10 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
         <button type="button" disabled={busy || !note.trim()} onClick={()=>void submitDecision("request_revision")} className="rounded border border-cyan-500 px-3 py-1 text-cyan-200 disabled:opacity-40">Request revision</button>
         <button type="button" disabled={busy} onClick={()=>void submitDecision("approve_draft")} className="rounded border border-cyan-500 px-3 py-1 text-cyan-200 disabled:opacity-40">Approve draft only</button>
       </div>
+      {history.length > 0 && <details className="mt-3 border-t border-slate-700 pt-2">
+        <summary className="cursor-pointer text-cyan-200">Review history ({history.length})</summary>
+        {history.map(item=><div key={item.decisionId} className="mt-2 whitespace-pre-wrap break-words text-slate-300"><p>{item.decision === "approve_draft" ? "Draft approved" : "Revision requested"} · {item.reviewedAt}</p><p>{item.note}</p></div>)}
+      </details>}
       {decisionStatus && <p role="status" className="text-cyan-200">{decisionStatus}</p>}
     </div>}
   </div>;
