@@ -33,7 +33,7 @@ export function advanceTrustConversation(state:TrustConversation|null,message:st
  return {state:{answers},answer:answers.length===questions.length ? "Please review these proposed terms:\n"+answers.map((value,i)=>questions[i]+" "+value).join("\n")+"\nSay generate draft to confirm, or cancel trust intake." : questions[answers.length]};
 }
 export function confirmedTrustAssignment(state:TrustConversation|null,message:string) {
- if(!state || state.answers.length!==questions.length || !/^generate draft[.!]?$/i.test(message.trim())) return null;
+ if(!state || state.answers.length!==questions.length || !/^(?:(?:hey )?skipper[, ]+)?(?:please )?(?:generate|create|prepare) (?:the |my )?draft(?: please)?[.!?]*$/i.test(message.trim())) return null;
  const a=state.answers;
  return {trustId:"new",revocability:a[7].toLowerCase(),purpose:a[8].toLowerCase(),intake:{schemaVersion:1,trustName:a[0],governingState:a[1].toUpperCase(),grantor:{name:a[2]},trustee:{name:a[3]},beneficiariesSummary:a[4],objectives:a[5],assetScheduleNotesDraft:a[6],...(a[8].toLowerCase()==="ecclesiastical"?{spiritualOrEcclesiasticalNotes:a[9]}:{})},trusteePowers:a[10],distributionTerms:a[11],amendmentAndTerminationTerms:a[12],incapacityAndSuccessionTerms:a[13],certificateOfTrust:true};
 }
