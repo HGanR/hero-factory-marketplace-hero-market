@@ -79,6 +79,13 @@ export async function POST(req: NextRequest) {
     if (Object.keys(changes).some(key=>!allowed.includes(key)))
       return NextResponse.json({error:"Unsupported revision field"},{status:400});
     raw = {...previous,...changes,trustId:parent.trustId,intake:{...previous.intake,...changes.intake}};
+    if (changes.certificateDesign) {
+      if (!previous.certificateDesign || typeof changes.certificateDesign !== "object" || Array.isArray(changes.certificateDesign))
+        return NextResponse.json({error:"Existing certificate design required for asset revision"},{status:422});
+      const merged = {...previous.certificateDesign,...changes.certificateDesign};
+      for (const key of ["sealAssetRef","watermarkAssetRef"]) if (merged[key] === null) delete merged[key];
+      raw.certificateDesign = merged;
+    }
     parentPackageId = parentId;
   }
   const wantsNew = raw?.trustId === "new";
