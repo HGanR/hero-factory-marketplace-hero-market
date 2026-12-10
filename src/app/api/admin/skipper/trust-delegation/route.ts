@@ -30,7 +30,8 @@ export async function GET(req: NextRequest) {
   const reviewHistory = decisions.flatMap(d => {
     try { const v = JSON.parse(d.payload); return v.packageId === packageId ? [v] : []; } catch { return []; }
   });
-  return NextResponse.json({...JSON.parse(row.payload),reviewHistory},{headers:{"Cache-Control":"private, no-store"}});
+  const {assignment: _privateAssignment, ...publicPackage} = JSON.parse(row.payload);
+  return NextResponse.json({...publicPackage,reviewHistory},{headers:{"Cache-Control":"private, no-store"}});
 }
 
 export async function POST(req: NextRequest) {
@@ -75,7 +76,7 @@ export async function POST(req: NextRequest) {
   const proposedDocuments = assembleSkipperDraftInstruments(assignment);
   const packageId = createHash("sha256").update("package:"+inboxId).digest("hex").slice(0,32)
     .replace(/^(........)(....)(....)(....)(............)$/, "$1-$2-$3-$4-$5");
-  const payload = JSON.stringify({packageId,trustId:assignment.trustId,draftId:workspace.draftId,version:workspace.version,draftOnly:true,reviewRequired:true,review,proposedDocuments});
+  const payload = JSON.stringify({packageId,trustId:assignment.trustId,draftId:workspace.draftId,version:workspace.version,draftOnly:true,reviewRequired:true,review,proposedDocuments,assignment});
   // Existing MySQL TEXT column is limited to 65,535 bytes.
   if (Buffer.byteLength(payload,"utf8") > 60000)
     return NextResponse.json({status:"package_too_large",trustId:assignment.trustId,draftId:workspace.draftId},{status:413});
