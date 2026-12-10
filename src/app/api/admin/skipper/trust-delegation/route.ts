@@ -132,11 +132,11 @@ export async function POST(req: NextRequest) {
   const review = await response.json();
   // Draft review delivery does not depend on the full Smart Trust schema migration.
   // Synchronization is explicitly deferred, not represented as successful.
-  const workspace = {draftId:randomUUID(),version:1,trustRecordsSynced:false};
+  const workspace = {draftId:null,version:1,trustRecordsSynced:false};
   // Only a non-confidential review notification belongs in the shared executive inbox.
   // Draft text and personal data remain in the ownership-checked workspace.
   const notificationKey = createHash("sha256")
-    .update(JSON.stringify([userId, assignment.trustId, workspace.draftId, workspace.version]))
+    .update(JSON.stringify([userId, assignment.trustId, assignment, parentPackageId]))
     .digest("hex").slice(0, 32);
   const inboxId = notificationKey.replace(/^(........)(....)(....)(....)(............)$/, "$1-$2-$3-$4-$5");
   const proposedDocuments = assembleSkipperDraftInstruments(assignment);
@@ -160,7 +160,7 @@ export async function POST(req: NextRequest) {
       fromAdminUserId: userId,
       fromMarketplaceUserId: null,
       toMarketplaceUserId: userId,
-      bodyText: "JARVA: A proposed trust draft workspace is ready for review. Open this Executive Inbox review package to inspect the draft. Smart Trust synchronization is pending. No instrument has been executed or issued.",
+      bodyText: "JARVA: A proposed trust draft package is ready for review. Open this Executive Inbox review package to inspect the draft. Smart Trust synchronization is pending. No instrument has been executed or issued.",
       metadataJson: JSON.stringify({ source: "jarva", packageId, draftOnly: true, reviewRequired: true }),
       attachmentsJson: null,
     }).onDuplicateKeyUpdate({ set: { id: inboxId } });
@@ -171,7 +171,7 @@ export async function POST(req: NextRequest) {
   }
   return NextResponse.json({
     inbox: { status: inboxDelivered ? "review_notification_delivered" : "delivery_failed", messageId: inboxDelivered ? inboxId : null },
-    status:"draft_workspace_ready",
+    status:"draft_package_ready",
     department:"JARVA",
     trustId:assignment.trustId,
     review,
