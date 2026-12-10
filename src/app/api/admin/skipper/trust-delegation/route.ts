@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, desc, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { trusts, trustControls, trustDrafts, executiveDepartmentMessages } from "@/lib/db/schema";
+import { trusts, trustControls, trustDrafts, executiveDepartmentMessages, clients } from "@/lib/db/schema";
 import { createHash, randomUUID } from "node:crypto";
 import { getAuthedUserId } from "@/lib/api/auth";
 import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id";
 import { assembleSkipperDraftInstruments } from "@/lib/jarva/skipper-draft-instruments";
 import { resolveDraftCertificateAsset } from "@/lib/jarva/authorized-certificate-assets";
+import { mergeIntakeIntoSmartTrustDraft } from "@/lib/jarva/jarva-trust-orchestrator";
 import { TrustDelegationSchema } from "@/lib/skipper/trust-delegation";
 import { POST as buildReviewPacket } from "@/app/api/jarva/trust-intake/review-packet/route";
 
@@ -103,11 +104,16 @@ export async function POST(req: NextRequest) {
     if (ref && !await resolveDraftCertificateAsset(req,userId,kind,ref).catch(()=>null))
       return NextResponse.json({status:"asset_authorization_required",error:"Requested certificate image is unavailable or unauthorized."},{status:422});
   }
+  if (assignment.clientId) {
+    const db = await getDb();
+    const [client] = await db.select({id:clients.id}).from(clients).where(and(eq(clients.id,assignment.clientId),eq(clients.userId,userId),eq(clients.status,"active"))).limit(1);
+    if (!client) return NextResponse.json({error:"Client not found or not authorized"},{status:404});
+  }
   if (wantsNew) {
     const trustId = randomUUID();
     const db = await getDb();
     await db.transaction(async tx => {
-      await tx.execute(sql`INSERT INTO trusts (id, userId, status, source) VALUES (${trustId}, ${userId}, ${"draft"}, ${"wizard"})`);
+      await tx.execute(sql`INSERT INTO trusts (id, userId, status, source, clientId, name) VALUES (${trustId}, ${userId}, ${"draft"}, ${"wizard"}, ${assignment.clientId??null}, ${assignment.intake.trustName})`);
       await tx.insert(trustControls).values({id:randomUUID(),trustId,securitiesEnabled:false,requireCounselApproval:true,requireTrusteeApproval:true});
     });
     assignment.trustId = trustId;
@@ -132,7 +138,15 @@ export async function POST(req: NextRequest) {
   const review = await response.json();
   // Draft review delivery does not depend on the full Smart Trust schema migration.
   // Synchronization is explicitly deferred, not represented as successful.
-  const workspace = {draftId:null,version:1,trustRecordsSynced:false};
+  const workspace = {draftId:null as string|null,version:1,trustRecordsSynced:false};
+  const [existingSmart] = await db.select({payload:trustDrafts.payloadJson,version:trustDrafts.version}).from(trustDrafts).where(and(eq(trustDrafts.trustId,assignment.trustId),eq(trustDrafts.draftType,"smart-trust-draft"))).orderBy(desc(trustDrafts.version)).limit(1);
+  const priorDraft = existingSmart ? JSON.parse(existingSmart.payload).draft : null;
+  const draft = mergeIntakeIntoSmartTrustDraft(priorDraft,intake);
+  const smartPayload = JSON.stringify({draft,schemaVersion:1,meta:{source:"skipper_jarva",clientId:assignment.clientId??null}});
+  if (Buffer.byteLength(smartPayload,"utf8")>60000) return NextResponse.json({error:"Smart Trust draft too large",trustId:assignment.trustId},{status:413});
+  workspace.draftId=randomUUID();
+  workspace.version=(existingSmart?.version??0)+1;
+  await db.insert(trustDrafts).values({id:workspace.draftId,trustId:assignment.trustId,draftType:"smart-trust-draft",schemaVersion:1,version:workspace.version,payloadJson:smartPayload});
   // Only a non-confidential review notification belongs in the shared executive inbox.
   // Draft text and personal data remain in the ownership-checked workspace.
   const notificationKey = createHash("sha256")
@@ -142,7 +156,7 @@ export async function POST(req: NextRequest) {
   const proposedDocuments = assembleSkipperDraftInstruments(assignment);
   const packageId = createHash("sha256").update("package:"+inboxId).digest("hex").slice(0,32)
     .replace(/^(........)(....)(....)(....)(............)$/, "$1-$2-$3-$4-$5");
-  const payload = JSON.stringify({packageId,trustId:assignment.trustId,draftId:workspace.draftId,version:workspace.version,draftOnly:true,reviewRequired:true,review,proposedDocuments,assignment,parentPackageId});
+  const payload = JSON.stringify({packageId,clientId:assignment.clientId??null,workspaceId:assignment.trustId,trustId:assignment.trustId,draftId:workspace.draftId,version:workspace.version,draftOnly:true,reviewRequired:true,review,proposedDocuments,assignment,parentPackageId});
   // Existing MySQL TEXT column is limited to 65,535 bytes.
   if (Buffer.byteLength(payload,"utf8") > 60000)
     return NextResponse.json({status:"package_too_large",trustId:assignment.trustId,draftId:workspace.draftId},{status:413});
@@ -173,6 +187,8 @@ export async function POST(req: NextRequest) {
     inbox: { status: inboxDelivered ? "review_notification_delivered" : "delivery_failed", messageId: inboxDelivered ? inboxId : null },
     status:"draft_package_ready",
     department:"JARVA",
+    clientId:assignment.clientId??null,
+    workspaceId:assignment.trustId,
     trustId:assignment.trustId,
     review,
     proposedDocuments,
