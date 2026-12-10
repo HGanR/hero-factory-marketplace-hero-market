@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { recoverAddress, hashMessage } from "viem";
+import { parseSiweMessage } from "viem/siwe";
+import { consumeNonce } from "@/lib/auth/nonce-consume";
 import { createToken } from "@/lib/auth";
 import { cookieHostFromRequest, sessionCookieBase } from "@/lib/auth-cookie-options";
 import { getDb } from "@/lib/db";
@@ -14,18 +16,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
     }
 
-    // Basic SIWE message validation
-    if (!message.includes(`Nonce: ${nonce}`)) {
-      return NextResponse.json({ error: "Invalid nonce" }, { status: 400 });
-    }
-
-    // Extract address from message (basic parsing)
-    const addressMatch = message.match(/([0-9a-fA-Fx]{42})/);
-    if (!addressMatch) {
-      return NextResponse.json({ error: "Invalid address in message" }, { status: 400 });
-    }
-
-    const address = addressMatch[0].toLowerCase();
+    if (typeof message !== "string" || message.length > 12000 || typeof nonce !== "string" || typeof signature !== "string")
+      return NextResponse.json({error:"Invalid authentication request"},{status:400});
+    const configuredOrigin = process.env.SIWE_ORIGIN;
+    if (!configuredOrigin) return NextResponse.json({error:"Wallet authentication origin not configured"},{status:503});
+    const origin = new URL(configuredOrigin);
+    const parsed = parseSiweMessage(message);
+    const now = Date.now();
+    if (!parsed.address || parsed.nonce !== nonce || parsed.domain !== origin.host || !parsed.uri || new URL(parsed.uri).origin !== origin.origin || parsed.version !== "1" || !parsed.issuedAt || !Number.isFinite(parsed.issuedAt.getTime()) || parsed.issuedAt.getTime() > now + 30000 || now - parsed.issuedAt.getTime() > 600000 || (parsed.expirationTime && parsed.expirationTime.getTime() <= now) || (parsed.notBefore && parsed.notBefore.getTime() > now))
+      return NextResponse.json({error:"Invalid or expired SIWE message"},{status:400});
+    const address = parsed.address.toLowerCase();
 
     // Verify signature
     try {
@@ -41,6 +41,8 @@ export async function POST(request: NextRequest) {
     } catch (error) {
       return NextResponse.json({ error: "Signature verification failed" }, { status: 400 });
     }
+
+    if (!await consumeNonce(address, nonce)) return NextResponse.json({error:"Invalid, expired or consumed challenge"},{status:401});
 
     // Find or create user
     const db = await getDb();
