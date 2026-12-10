@@ -1,3 +1,4 @@
+import { checkVaultAccess } from "@/lib/skipper/vault-access";
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, desc } from "drizzle-orm";
 import { authorizeVault } from "@/lib/skipper/privacy-vault-authorization";
@@ -14,6 +15,8 @@ export async function GET(req:NextRequest) {
   const userId = await getAuthedUserId();
   if (!userId || !authorizeVault({kind:"human",userId,executiveAdminId:await getExecutiveAdminUserId(req)},"workspace:read",userId))
     return NextResponse.json({error:"Forbidden"},{status:403,headers});
+  const vaultDenial=await checkVaultAccess(req,userId);
+  if(vaultDenial)return vaultDenial;
   const trustId=req.nextUrl.searchParams.get("trustId");
   if (!trustId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trustId))
     return NextResponse.json({error:"Invalid workspace identifier"},{status:400,headers});
