@@ -3345,6 +3345,10 @@ export function ExecutiveAgentDashboard() {
 
 function JarvaInboxReview({ metadata }: { metadata: unknown }) {
   const [documents, setDocuments] = useState<Array<{title:string;text:string}> | null>(null);
+  const [library,setLibrary] = useState<Array<{ref:string;createdAt:string;hasSeal:boolean;hasWatermark:boolean}>>([]);
+  const [sealRef,setSealRef] = useState("");
+  const [watermarkRef,setWatermarkRef] = useState("");
+  const [libraryLoaded,setLibraryLoaded] = useState(false);
   const [certificateAssets,setCertificateAssets] = useState<{seal?:string;watermark?:string}>({});
   const [design,setDesign] = useState<{entityName:string;entityType:string;certificatePrefix?:string;trusteesDisplayName?:string;unitsAuthorized?:number;watermarkOpacity?:number;watermarkScale?:number;watermarkRotateDeg?:number} | null>(null);
   const [error, setError] = useState("");
@@ -3372,6 +3376,8 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
       const safeImage = (v:unknown): string | undefined => typeof v === "string" && v.length <= 1400000 && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(v) ? v : undefined;
       setCertificateAssets({seal:safeImage(assets?.seal),watermark:safeImage(assets?.watermark)});
       const d = data.proposedDocuments?.certificateDesign;
+      setSealRef(typeof d?.sealAssetRef === "string" ? d.sealAssetRef : "");
+      setWatermarkRef(typeof d?.watermarkAssetRef === "string" ? d.watermarkAssetRef : "");
       setDesign(d && typeof d.entityName === "string" && typeof d.entityType === "string" ? d : null);
       setHistory(Array.isArray(data.reviewHistory) ? data.reviewHistory : []);
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to open package."); }
@@ -3394,6 +3400,17 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
       setNote("");
     } catch(e) { setError(e instanceof Error ? e.message : "Review failed."); }
     finally { setBusy(false); }
+  }
+  async function loadCertificateLibrary() {
+    setBusy(true);setError("");setLibrary([]);setLibraryLoaded(false);
+    try {
+      const response = await fetch("/api/admin/skipper/certificate-assets",{credentials:"include",cache:"no-store"});
+      if (!response.ok) throw new Error("Certificate library unavailable. A verified executive wallet session is required.");
+      const data = await response.json();
+      if (!Array.isArray(data.assets)) throw new Error("Invalid certificate library.");
+      setLibrary(data.assets);setLibraryLoaded(true);
+    } catch(e) {setError(e instanceof Error ? e.message : "Library unavailable.");}
+    finally {setBusy(false);}
   }
   async function downloadReviewPdf() {
     if (!documents?.length || !packageId) return;
@@ -3485,6 +3502,16 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
     <button type="button" disabled={busy} className="mt-2 rounded border border-cyan-500 px-3 py-1 text-cyan-200" onClick={() => documents ? setDocuments(null) : void openPackage()}>{busy ? "Loading…" : documents ? "Close package" : "Preview package"}</button>
     {error && <p role="alert" className="mt-2 text-amber-300">{error}</p>}
     {documents?.map((doc,index) => <details key={index} className="mt-3 border-t border-slate-700 pt-2"><summary className="cursor-pointer text-sm text-slate-200">{doc.title}</summary><pre className="mt-2 whitespace-pre-wrap break-words font-sans text-xs text-slate-300">{doc.text}</pre></details>)}
+    {documents && design && <details className="mt-3 rounded border border-cyan-800 p-3">
+      <summary className="cursor-pointer text-cyan-200">Certificate asset selection</summary>
+      <button type="button" disabled={busy} onClick={()=>void loadCertificateLibrary()} className="mt-2 rounded border border-cyan-500 px-3 py-1">Load authorized library</button>
+      {libraryLoaded && <div className="mt-2 space-y-2">
+        <label className="block">Seal<select className="ml-2 bg-slate-950" value={sealRef} onChange={e=>setSealRef(e.target.value)}><option value="">None</option>{library.filter(a=>a.hasSeal).map(a=><option key={a.ref} value={a.ref}>{a.ref}</option>)}</select></label>
+        <label className="block">Watermark<select className="ml-2 bg-slate-950" value={watermarkRef} onChange={e=>setWatermarkRef(e.target.value)}><option value="">None</option>{library.filter(a=>a.hasWatermark).map(a=><option key={a.ref} value={a.ref}>{a.ref}</option>)}</select></label>
+        <p className="text-xs">Selection references for a future assignment. This does not modify the current immutable review package.</p>
+        <pre className="whitespace-pre-wrap text-xs">{JSON.stringify({sealAssetRef:sealRef || undefined,watermarkAssetRef:watermarkRef || undefined},null,2)}</pre>
+      </div>}
+    </details>}
     {documents && design && <details className="mt-3 rounded border border-cyan-800 p-3">
       <summary className="cursor-pointer text-cyan-200">Certificate design preview</summary>
       {documents.filter(doc=>/certificate/i.test(doc.title)).map((doc,index)=><div key={index} className="relative mt-3 border-4 border-double border-slate-500 bg-white p-5 text-center text-slate-900">
