@@ -1,3 +1,4 @@
+import { checkVaultAccess } from "@/lib/skipper/vault-access";
 import { searchPrivateClients } from "@/lib/skipper/crm-vault-reader";
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, desc, sql } from "drizzle-orm";
@@ -21,6 +22,8 @@ export async function GET(req: NextRequest) {
   const userId = await getAuthedUserId();
   if (!userId || !authorizeVault({kind:"human",userId,executiveAdminId:await getExecutiveAdminUserId(req)},req.nextUrl.searchParams.has("clientSearch")?"client:lookup":"package:read",userId))
     return NextResponse.json({error:"Forbidden"},{status:403});
+  const vaultDenial=await checkVaultAccess(req,userId);
+  if(vaultDenial)return vaultDenial;
   const search = req.nextUrl.searchParams.get("clientSearch");
   if (search !== null) {
     const name = search.trim();
@@ -65,6 +68,8 @@ export async function POST(req: NextRequest) {
   if (!userId) return NextResponse.json({error:"Unauthorized"}, {status:401});
   const adminId = await getExecutiveAdminUserId(req);
   if (!authorizeVault({kind:"human",userId,executiveAdminId:adminId},"package:generate",userId)) return NextResponse.json({error:"Forbidden"}, {status:403});
+  const vaultDenial=await checkVaultAccess(req,userId);
+  if(vaultDenial)return vaultDenial;
   try { assertVaultReady(); } catch { return NextResponse.json({error:"Privacy vault unavailable; no trust data was stored"},{status:503}); }
   let raw = await req.json().catch(() => null);
   let parentPackageId: string | null = null;
@@ -239,6 +244,8 @@ export async function PATCH(req: NextRequest) {
   const userId = await getAuthedUserId();
   if (!userId || !authorizeVault({kind:"human",userId,executiveAdminId:await getExecutiveAdminUserId(req)},"package:review",userId))
     return NextResponse.json({error:"Forbidden"},{status:403});
+  const vaultDenial=await checkVaultAccess(req,userId);
+  if(vaultDenial)return vaultDenial;
   const body = await req.json().catch(() => null);
   if (!body || typeof body.packageId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.packageId) ||
       !["approve_draft","request_revision"].includes(body.decision) ||
