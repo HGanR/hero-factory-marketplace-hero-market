@@ -88,7 +88,7 @@ export async function POST(req: NextRequest) {
       fromMarketplaceUserId: null,
       toMarketplaceUserId: userId,
       bodyText: "JARVA: A proposed trust draft workspace is ready for review. Open your Smart Trust workspace to inspect the draft. No instrument has been executed or issued.",
-      metadataJson: JSON.stringify({ source: "jarva", draftOnly: true, reviewRequired: true }),
+      metadataJson: JSON.stringify({ source: "jarva", packageId, draftOnly: true, reviewRequired: true }),
       attachmentsJson: null,
     }).onDuplicateKeyUpdate({ set: { id: inboxId } });
     inboxDelivered = true;
