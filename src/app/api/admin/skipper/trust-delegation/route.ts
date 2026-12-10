@@ -59,6 +59,10 @@ export async function POST(req: NextRequest) {
     const previous = JSON.parse(parent.payload).assignment;
     if (!previous) return NextResponse.json({error:"Legacy package requires a new assignment"},{status:409});
     const changes = raw.changes;
+    // A conversational request is never silently converted into legal terms.
+    // The client must explicitly confirm the proposed replacement fields.
+    if (raw.confirmedRevision !== true)
+      return NextResponse.json({error:"Confirm proposed revision fields before generation"},{status:422});
     if (!changes || typeof changes !== "object" || Array.isArray(changes) || !Object.keys(changes).length)
       return NextResponse.json({error:"Explicit structured revision changes required"},{status:422});
     const allowed = ["revocability","purpose","intake","trusteePowers","distributionTerms","amendmentAndTerminationTerms","incapacityAndSuccessionTerms","certificateOfTrust","beneficialInterest","certificateDesign"];
