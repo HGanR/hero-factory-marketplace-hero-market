@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, desc, sql } from "drizzle-orm";
+import { authorizeVault } from "@/lib/skipper/privacy-vault-authorization";
 import { getDb } from "@/lib/db";
 import { trusts, trustControls, trustDrafts, executiveDepartmentMessages, clients } from "@/lib/db/schema";
 import { createHash, randomUUID } from "node:crypto";
@@ -15,7 +16,7 @@ import { POST as buildReviewPacket } from "@/app/api/jarva/trust-intake/review-p
 // Owner-scoped retrieval of an immutable proposed document package.
 export async function GET(req: NextRequest) {
   const userId = await getAuthedUserId();
-  if (!userId || await getExecutiveAdminUserId(req) !== userId)
+  if (!userId || !authorizeVault({kind:"human",userId,executiveAdminId:await getExecutiveAdminUserId(req)},req.nextUrl.searchParams.has("clientSearch")?"client:lookup":"package:read",userId))
     return NextResponse.json({error:"Forbidden"},{status:403});
   const search = req.nextUrl.searchParams.get("clientSearch");
   if (search !== null) {
@@ -56,7 +57,7 @@ export async function POST(req: NextRequest) {
   const userId = await getAuthedUserId();
   if (!userId) return NextResponse.json({error:"Unauthorized"}, {status:401});
   const adminId = await getExecutiveAdminUserId(req);
-  if (!adminId || adminId !== userId) return NextResponse.json({error:"Forbidden"}, {status:403});
+  if (!authorizeVault({kind:"human",userId,executiveAdminId:adminId},"package:generate",userId)) return NextResponse.json({error:"Forbidden"}, {status:403});
   try { assertVaultReady(); } catch { return NextResponse.json({error:"Privacy vault unavailable; no trust data was stored"},{status:503}); }
   let raw = await req.json().catch(() => null);
   let parentPackageId: string | null = null;
