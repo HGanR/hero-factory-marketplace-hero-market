@@ -122,6 +122,8 @@ export function SkipperCommandCenter() {
     "Bentley — AI Revenue OS sync window closed",
   ]);
   const [command, setCommand] = useState("");
+  const [trustIntake, setTrustIntake] = useState<Record<string, unknown> | null>(null);
+  const [trustQuestion, setTrustQuestion] = useState("");
   const [delegationBusy, setDelegationBusy] = useState(false);
   const [delegationResult, setDelegationResult] = useState("");
 
@@ -214,14 +216,59 @@ export function SkipperCommandCenter() {
   const runCommand = async () => {
     const c = command.trim();
     if (!c || delegationBusy) return;
-    if (!c.startsWith("{")) {
-      setDelegationResult("Conversational intake is not connected yet. For this development stage, submit a structured trust assignment as JSON.");
-      return;
-    }
     let assignment: unknown;
-    try { assignment = JSON.parse(c); } catch {
-      setDelegationResult("Invalid assignment JSON. Correct the input and retry.");
-      return;
+    if (!c.startsWith("{")) {
+      if (!trustIntake && !/\b(trust|jarva)\b/i.test(c)) {
+        setDelegationResult("This command is not connected to an execution service yet.");
+        return;
+      }
+      const fields = [
+        ["trustId","Enter the existing trust record ID."],
+        ["revocability","Is the trust revocable or irrevocable?"],
+        ["purpose","Is the purpose general or ecclesiastical?"],
+        ["intake.trustName","What is the trust name?"],
+        ["intake.governingState","What is the governing state code (e.g. GA)?"],
+        ["intake.grantor.name","Who is the grantor or settlor?"],
+        ["intake.trustee.name","Who is the trustee?"],
+        ["intake.objectives","What are the trust objectives?"],
+        ["intake.beneficiariesSummary","Who are the beneficiaries?"],
+        ["intake.assetScheduleNotesDraft","What assets are proposed for the trust?"],
+        ["trusteePowers","What trustee powers are requested?"],
+        ["distributionTerms","What are the distribution terms?"],
+        ["amendmentAndTerminationTerms","What amendment and termination terms are requested?"],
+        ["incapacityAndSuccessionTerms","What are the incapacity and succession instructions?"],
+        ["certificateOfTrust","Include a draft Certificate of Trust? Answer yes or no."],
+      ];
+      const draft = structuredClone(trustIntake ?? {intake:{schemaVersion:1}}) as Record<string, unknown>;
+      const get = (key:string):unknown => key.split(".").reduce<unknown>((v,k)=>v && typeof v==="object" ? (v as Record<string,unknown>)[k] : undefined,draft);
+      const put = (key:string,value:unknown) => {const parts=key.split(".");let target=draft;for(const k of parts.slice(0,-1)){if(!target[k] || typeof target[k]!=="object")target[k]={};target=target[k] as Record<string,unknown>;}target[parts[parts.length-1]]=value;};
+      if (!trustIntake) {
+        if (/\birrevocable\b/i.test(c)) put("revocability","irrevocable");
+        else if (/\brevocable\b/i.test(c)) put("revocability","revocable");
+        if (/\becclesiastical\b/i.test(c)) put("purpose","ecclesiastical");
+      }
+      if(get("purpose")==="ecclesiastical") fields.push(["intake.spiritualOrEcclesiasticalNotes","Describe the ecclesiastical purpose."]);
+      if (trustQuestion) {
+        const value=c.trim();
+        if ((trustQuestion==="revocability" && !/^(revocable|irrevocable)$/i.test(value)) || (trustQuestion==="purpose" && !/^(general|ecclesiastical)$/i.test(value)) || (trustQuestion==="certificateOfTrust" && !/^(yes|no)$/i.test(value))) {
+          setDelegationResult("Please answer using one of the stated options.");return;
+        }
+        put(trustQuestion,trustQuestion==="certificateOfTrust"?/^yes$/i.test(value):["revocability","purpose"].includes(trustQuestion)?value.toLowerCase():value);
+      }
+      if(get("purpose")==="ecclesiastical" && !fields.some(f=>f[0]==="intake.spiritualOrEcclesiasticalNotes")) fields.push(["intake.spiritualOrEcclesiasticalNotes","Describe the ecclesiastical purpose."]);
+      const next=fields.find(([key])=>get(key)===undefined);
+      setTrustIntake(draft);
+      if(next){setTrustQuestion(next[0]);setDelegationResult(next[1]);setCommand("");return;}
+      setTrustQuestion("");
+      if(c.toLowerCase()!=="submit draft"){
+        setDelegationResult("Intake collected. Review the structured assignment below. Beneficial interest and optional certificate design fields can be added using JSON. Type submit draft to send to JARVA.\\n"+JSON.stringify(draft,null,2));setCommand("");return;
+      }
+      assignment=draft;
+    } else {
+      try { assignment = JSON.parse(c); } catch {
+        setDelegationResult("Invalid assignment JSON. Correct the input and retry.");
+        return;
+      }
     }
     setDelegationBusy(true);
     setDelegationResult("Submitting draft review assignment to JARVA…");
@@ -239,6 +286,8 @@ export function SkipperCommandCenter() {
       setDelegationResult("JARVA review packet — not a completed trust instrument\n\n" + String(result.review?.markdown ?? "No review returned") + "\n\nOutstanding work: " + (result.pending ?? []).join("; "));
       setActivity(prev => ["JARVA — draft review packet returned", ...prev].slice(0,22));
       setCommand("");
+      setTrustIntake(null);
+      setTrustQuestion("");
     } catch {
       setDelegationResult("Delegation request failed. Your input has been retained.");
     } finally { setDelegationBusy(false); }
