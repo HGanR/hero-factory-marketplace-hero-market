@@ -16,7 +16,7 @@ const questions = [
 "What incapacity and successor trustee terms should apply?"
 ];
 export function isTrustDelegationRequest(message:string) {
- return /\btrust\b/i.test(message) && /\b(prepare|draft|create|establish|delegate|instruct)\b/i.test(message) && /\b(jarva|trust agreement|express trust)\b/i.test(message);
+ return /\btrust\b/i.test(message) && /\b(prepare|draft|create|establish|delegate|instruct)\b/i.test(message) && /\b(jarva|jarvo|jarvis|jarvah|trust agreement|express trust|skipper)\b/i.test(message);
 }
 export function advanceTrustConversation(state:TrustConversation|null,message:string) {
  if (!state) return {state:{answers:[]},answer:"I will coordinate JARVA's draft intake. "+questions[0]};
