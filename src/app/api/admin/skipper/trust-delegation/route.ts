@@ -3,12 +3,15 @@ import { and, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { trusts } from "@/lib/db/schema";
 import { getAuthedUserId } from "@/lib/api/auth";
+import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id";
 import { TrustDelegationSchema } from "@/lib/skipper/trust-delegation";
 import { POST as buildReviewPacket } from "@/app/api/jarva/trust-intake/review-packet/route";
 
 export async function POST(req: NextRequest) {
   const userId = await getAuthedUserId();
   if (!userId) return NextResponse.json({error:"Unauthorized"}, {status:401});
+  const adminId = await getExecutiveAdminUserId();
+  if (!adminId || adminId !== userId) return NextResponse.json({error:"Forbidden"}, {status:403});
   const raw = await req.json().catch(() => null);
   const parsed = TrustDelegationSchema.safeParse(raw);
   if (!parsed.success) return NextResponse.json({
@@ -22,7 +25,7 @@ export async function POST(req: NextRequest) {
   if (!owned.length) return NextResponse.json({error:"Trust not found"}, {status:404});
   const intake = {...assignment.intake, collectedByUserId:userId, collectedAt:new Date().toISOString()};
   const response = await buildReviewPacket(new NextRequest(req.url,{
-    method:"POST", headers:{"content-type":"application/json"},
+    method:"POST", headers:new Headers(req.headers),
     body:JSON.stringify({trustId:assignment.trustId,intake}),
   }));
   if (!response.ok) return response;
