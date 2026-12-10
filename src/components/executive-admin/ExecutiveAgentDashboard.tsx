@@ -1660,9 +1660,11 @@ export function ExecutiveAgentDashboard() {
     if (dryRun) return "Dry run: JARVA intake is available. Disable dry run to begin the draft assignment.";
     const assignment = confirmedTrustAssignment(trustConversationRef.current,message);
     if (assignment) {
+      setHudSummary("JARVA is preparing your draft. Please wait.");
+      setChatResult({answer:"JARVA is preparing your draft. Please wait."} as ChatResult);
       const r = await fetch("/api/admin/skipper/trust-delegation",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify(assignment)});
-      const result = await r.json();
-      if (!r.ok) return "JARVA could not complete the draft: "+(result.error || result.status || "Unknown error")+". Inspect the workspace before retrying.";
+      const result = await r.json().catch(()=>({error:"Server returned an unreadable response (HTTP "+r.status+")"}));
+      if (!r.ok) return "JARVA could not complete the draft: "+(result.error || result.status || "HTTP "+r.status)+(Array.isArray(result.questions) ? ". "+result.questions.map((q:{field:string;message:string})=>q.field+": "+q.message).join("; ") : "")+". Inspect the workspace before retrying.";
       trustConversationRef.current=null;
       return result.inbox?.status==="review_notification_delivered" ? "JARVA prepared your proposed draft package. Open the Executive Inbox for review. No instrument has been executed." : "JARVA prepared the draft package, but inbox delivery failed. Package ID: "+result.packageId;
     }
@@ -1721,6 +1723,7 @@ export function ExecutiveAgentDashboard() {
     }
   }, [
     prompt,
+    handleTrustConversation,
     dryRun,
     clientIdTrim,
     campaignIdTrim,
