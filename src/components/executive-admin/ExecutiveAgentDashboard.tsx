@@ -1,5 +1,6 @@
 "use client";
 
+import { advanceTrustConversation, confirmedTrustAssignment, isTrustDelegationRequest, type TrustConversation } from "@/lib/skipper/conversational-trust";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ExecutiveCollapsibleTile } from "./ExecutiveCollapsibleTile";
 import { ExecutiveSubjectNavBar } from "./ExecutiveSubjectNavBar";
@@ -1653,6 +1654,22 @@ export function ExecutiveAgentDashboard() {
     void loadAgentIntel();
   }, [loadAgentIntel]);
 
+  const trustConversationRef = useRef<TrustConversation|null>(null);
+  const handleTrustConversation = useCallback(async (message:string):Promise<string|null> => {
+    if (!trustConversationRef.current && !isTrustDelegationRequest(message)) return null;
+    if (dryRun) return "Dry run: JARVA intake is available. Disable dry run to begin the draft assignment.";
+    const assignment = confirmedTrustAssignment(trustConversationRef.current,message);
+    if (assignment) {
+      const r = await fetch("/api/admin/skipper/trust-delegation",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify(assignment)});
+      const result = await r.json();
+      if (!r.ok) return "JARVA could not complete the draft: "+(result.error || result.status || "Unknown error")+". Inspect the workspace before retrying.";
+      trustConversationRef.current=null;
+      return result.inbox?.status==="review_notification_delivered" ? "JARVA prepared your proposed draft package. Open the Executive Inbox for review. No instrument has been executed." : "JARVA prepared the draft package, but inbox delivery failed. Package ID: "+result.packageId;
+    }
+    const next = advanceTrustConversation(trustConversationRef.current,message);
+    trustConversationRef.current=next.state;
+    return next.answer;
+  },[dryRun]);
   const sendChat = useCallback(async () => {
     const p = prompt.trim();
     if (!p) return;
@@ -1660,6 +1677,13 @@ export function ExecutiveAgentDashboard() {
     setChatError(null);
     setActivityFeed((prev) => [`You — ${p.slice(0, 120)}${p.length > 120 ? "…" : ""}`, ...prev].slice(0, 24));
     try {
+      const trustAnswer = await handleTrustConversation(p);
+      if (trustAnswer !== null) {
+        setChatResult({answer:trustAnswer} as ChatResult);
+        setHudSummary(trustAnswer);
+        setPrompt("");
+        return;
+      }
       const r = await fetch("/api/admin/executive-agent/chat", {
         method: "POST",
         credentials: "include",
@@ -1827,6 +1851,13 @@ export function ExecutiveAgentDashboard() {
       });
       const orchStarted = performance.now();
       try {
+        const trustAnswer = await handleTrustConversation(transcriptText);
+        if (trustAnswer !== null) {
+          setHudSummary(trustAnswer);
+          setTranscript(prev=>prev+"\nExecutive: "+trustAnswer);
+          await speakExecutiveAnswer(trustAnswer,voiceSession?.clientConfig?.locale);
+          return;
+        }
         const bentleyLocal = tryExecutiveBentleyVoiceBridge(transcriptText);
         if (bentleyLocal.handled) {
           setActiveCommandPromptId("bentley_campaign");
@@ -2965,6 +2996,7 @@ export function ExecutiveAgentDashboard() {
                       <div className="mt-2 text-[10px] italic text-slate-600">(No text — attachments only)</div>
                     )}
                     <ExecutiveInboxAttachmentsList items={parseInboxAttachmentsJson(m.attachmentsJson)} compact />
+                    <JarvaInboxReview metadata={m.metadataJson} />
                   </li>
                 ))
               )}
@@ -3339,4 +3371,232 @@ export function ExecutiveAgentDashboard() {
     </div>
     </ExecutiveBentleyCampaignProvider>
   );
+}
+
+
+function JarvaInboxReview({ metadata }: { metadata: unknown }) {
+  const [documents, setDocuments] = useState<Array<{title:string;text:string}> | null>(null);
+  const [library,setLibrary] = useState<Array<{ref:string;createdAt:string;hasSeal:boolean;hasWatermark:boolean}>>([]);
+  const [sealRef,setSealRef] = useState("");
+  const [watermarkRef,setWatermarkRef] = useState("");
+  const [libraryLoaded,setLibraryLoaded] = useState(false);
+  const [certificateAssets,setCertificateAssets] = useState<{seal?:string;watermark?:string}>({});
+  const [design,setDesign] = useState<{entityName:string;entityType:string;certificatePrefix?:string;trusteesDisplayName?:string;unitsAuthorized?:number;watermarkOpacity?:number;watermarkScale?:number;watermarkRotateDeg?:number} | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [history,setHistory] = useState<Array<{decisionId:string;decision:string;note:string;reviewedAt:string}>>([]);
+  const [revision,setRevision] = useState<{decisionId:string;field:string;value:string} | null>(null);
+  const [note,setNote] = useState("");
+  const [decisionStatus,setDecisionStatus] = useState("");
+  let packageId: string | null = null;
+  try {
+    const m = JSON.parse(typeof metadata === "string" ? metadata : "{}");
+    if (m.source === "jarva" && typeof m.packageId === "string" && /^[0-9a-f-]{36}$/i.test(m.packageId)) packageId = m.packageId;
+  } catch { /* unrelated inbox message */ }
+  if (!packageId) return null;
+  async function openPackage() {
+    setBusy(true); setError(""); setDocuments(null); setCertificateAssets({});
+    try {
+      const response = await fetch("/api/admin/skipper/trust-delegation?packageId="+encodeURIComponent(packageId!), {credentials:"include",cache:"no-store"});
+      if (!response.ok) throw new Error("Package unavailable or access denied.");
+      const data = await response.json();
+      const docs = data.proposedDocuments?.documents;
+      if (data.draftOnly !== true || !Array.isArray(docs) || !docs.every((d: unknown) => d !== null && typeof d === "object" && "title" in d && typeof d.title === "string" && "text" in d && typeof d.text === "string")) throw new Error("Invalid draft package.");
+      setDocuments(docs);
+      const assets = data.certificateAssets;
+      const safeImage = (v:unknown): string | undefined => typeof v === "string" && v.length <= 1400000 && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(v) ? v : undefined;
+      setCertificateAssets({seal:safeImage(assets?.seal),watermark:safeImage(assets?.watermark)});
+      const d = data.proposedDocuments?.certificateDesign;
+      setSealRef(typeof d?.sealAssetRef === "string" ? d.sealAssetRef : "");
+      setWatermarkRef(typeof d?.watermarkAssetRef === "string" ? d.watermarkAssetRef : "");
+      setDesign(d && typeof d.entityName === "string" && typeof d.entityType === "string" ? d : null);
+      setHistory(Array.isArray(data.reviewHistory) ? data.reviewHistory : []);
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to open package."); }
+    finally { setBusy(false); }
+  }
+  async function submitDecision(decision: "approve_draft" | "request_revision") {
+    setBusy(true); setError(""); setDecisionStatus("");
+    try {
+      const response = await fetch("/api/admin/skipper/trust-delegation",{method:"PATCH",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({packageId,decision,note})});
+      if (!response.ok) throw new Error("Review decision could not be recorded.");
+      const saved = await response.json();
+      setHistory(previous => [saved,...previous.filter(item=>item.decisionId!==saved.decisionId)]);
+      setDecisionStatus(decision === "approve_draft" ? "Draft approval recorded. No execution or issuance authorized." : "Revision request recorded. JARVA processing is not yet connected.");
+      if (decision === "request_revision") {
+        const match = note.trim().match(/^(?:replace|set|change) (trustee powers|distribution terms|amendment and termination terms|incapacity and succession terms|trust purpose|trust name|beneficiaries|asset schedule) (?:to|with):?\s+([\s\S]+)$/i);
+        const fields: Record<string,string> = {"trustee powers":"trusteePowers","distribution terms":"distributionTerms","amendment and termination terms":"amendmentAndTerminationTerms","incapacity and succession terms":"incapacityAndSuccessionTerms","trust purpose":"intake.objectives","trust name":"intake.trustName","beneficiaries":"intake.beneficiariesSummary","asset schedule":"intake.assetScheduleNotesDraft"};
+        setRevision(match ? {decisionId:saved.decisionId,field:fields[match[1].toLowerCase()],value:match[2].trim()} : null);
+        setDecisionStatus(match ? "Revision proposal ready. Confirm the exact replacement below." : "Revision recorded. Use an explicit instruction such as: Replace distribution terms with: [complete replacement text].");
+      }
+      setNote("");
+    } catch(e) { setError(e instanceof Error ? e.message : "Review failed."); }
+    finally { setBusy(false); }
+  }
+  async function loadCertificateLibrary() {
+    setBusy(true);setError("");setLibrary([]);setLibraryLoaded(false);
+    try {
+      const response = await fetch("/api/admin/skipper/certificate-assets",{credentials:"include",cache:"no-store"});
+      if (!response.ok) throw new Error("Certificate library unavailable. A verified executive wallet session is required.");
+      const data = await response.json();
+      if (!Array.isArray(data.assets)) throw new Error("Invalid certificate library.");
+      setLibrary(data.assets);setLibraryLoaded(true);
+    } catch(e) {setError(e instanceof Error ? e.message : "Library unavailable.");}
+    finally {setBusy(false);}
+  }
+  async function downloadReviewPdf() {
+    if (!documents?.length || !packageId) return;
+    setBusy(true); setError("");
+    try {
+      const { jsPDF } = await import("jspdf");
+      const pdf = new jsPDF({unit:"mm",format:"letter"});
+      // Standard PDF fonts do not support arbitrary Unicode. Fail rather than silently corrupt legal text.
+      const normalize = (value:string) => {
+        const text = value.replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,"-").replace(/…/g,"...");
+        if (/[^\x09\x0A\x0D\x20-\x7E]/.test(text)) throw new Error("This draft contains characters requiring an embedded Unicode font. PDF export is unavailable.");
+        return text;
+      };
+      let y = 0;
+      const startPage = (first:boolean) => {
+        if (!first) pdf.addPage();
+        pdf.setFont("helvetica","bold"); pdf.setFontSize(10);
+        pdf.text("DRAFT FOR REVIEW ONLY - NOT EXECUTED OR ISSUED",15,15);
+        pdf.setFont("helvetica","normal"); pdf.setFontSize(8);
+        pdf.text("Package: "+packageId,15,21);
+        y=30;
+      };
+      startPage(true);
+      for (const [index,doc] of documents.entries()) {
+        if(index>0) startPage(false);
+        const isCertificate = /certificate/i.test(doc.title);
+        if (isCertificate) {
+          pdf.setDrawColor(125,105,65); pdf.setLineWidth(0.5);
+          pdf.rect(9,8,198,258); pdf.setLineWidth(0.2); pdf.rect(11,10,194,254);
+          pdf.setFontSize(10); pdf.text("SPECIMEN - NOT ISSUED",15,y); y+=7;
+          if (design) {
+            pdf.setFontSize(11);
+            for (const line of pdf.splitTextToSize(normalize(design.entityName+" | "+design.entityType),185)) {
+              if(y>245) {startPage(false);pdf.setFontSize(11);}
+              pdf.text(line,15,y);y+=5.5;
+            }
+          }
+          if (certificateAssets.seal) {
+            const image = certificateAssets.seal;
+            const props = pdf.getImageProperties(image);
+            const scale = Math.min(24/props.width,24/props.height);
+            if(y>215) startPage(false);
+            pdf.addImage(image,image.startsWith("data:image/png")?"PNG":"JPEG",15,y,props.width*scale,props.height*scale);
+            y+=27;pdf.setFontSize(9);pdf.text("Seal specimen - not applied",15,y);y+=6;
+          }
+          if (certificateAssets.watermark) {
+            const image = certificateAssets.watermark;
+            const props = pdf.getImageProperties(image);
+            const scale = Math.min(24/props.width,24/props.height);
+            if(y>215) startPage(false);
+            pdf.addImage(image,image.startsWith("data:image/png")?"PNG":"JPEG",15,y,props.width*scale,props.height*scale);
+            y+=27;pdf.setFontSize(9);pdf.text("Watermark specimen",15,y);y+=6;
+          }
+        }
+        pdf.setFont("helvetica","bold"); pdf.setFontSize(14);
+        for(const line of pdf.splitTextToSize(normalize(doc.title),185)) {
+          if(y>250) startPage(false);
+          pdf.text(line,15,y); y+=7;
+        }
+        pdf.setFont("helvetica","normal"); pdf.setFontSize(11);
+        for(const paragraph of normalize(doc.text).split("\n")) {
+          for(const line of pdf.splitTextToSize(paragraph || " ",185)) {
+            if(y>250) {startPage(false);pdf.setFontSize(11);}
+            pdf.text(line,15,y);y+=5.5;
+          }
+        }
+      }
+      const pages=pdf.getNumberOfPages();
+      for(let page=1;page<=pages;page++){pdf.setPage(page);pdf.setFontSize(9);pdf.text("Review copy | "+page+" / "+pages,15,266);}
+      pdf.save("JARVA-review-"+packageId+".pdf");
+    } catch(e) {setError(e instanceof Error ? e.message : "PDF export failed.");}
+    finally {setBusy(false);}
+  }
+  async function submitAssetRevision() {
+    if (!packageId || !design || !libraryLoaded) return;
+    setBusy(true);setError("");setDecisionStatus("");
+    try {
+      const changes = {certificateDesign:{sealAssetRef:sealRef || null,watermarkAssetRef:watermarkRef || null}};
+      const note = "Replace certificate design assets with: "+JSON.stringify(changes.certificateDesign);
+      const decisionResponse = await fetch("/api/admin/skipper/trust-delegation",{method:"PATCH",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({packageId,decision:"request_revision",note})});
+      const decision = await decisionResponse.json();
+      if (!decisionResponse.ok) throw new Error(decision.error || "Review decision rejected.");
+      setHistory(previous=>[decision,...previous.filter(item=>item.decisionId!==decision.decisionId)]);
+      const response = await fetch("/api/admin/skipper/trust-delegation",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({parentPackageId:packageId,revisionDecisionId:decision.decisionId,confirmedRevision:true,changes})});
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Asset revision failed. Review request remains recorded.");
+      setDecisionStatus(result.inbox?.status === "review_notification_delivered" ? "Revised certificate package generated. Refresh the Executive Inbox." : "Revised package generated; inbox delivery failed.");
+      setLibraryLoaded(false);
+    } catch(e) {setError(e instanceof Error ? e.message : "Asset revision failed.");}
+    finally {setBusy(false);}
+  }
+  async function generateRevision() {
+    if (!revision || !packageId) return;
+    setBusy(true); setError("");
+    try {
+      const changes = revision.field.startsWith("intake.") ? {intake:{[revision.field.slice(7)]:revision.value}} : {[revision.field]:revision.value};
+      const response = await fetch("/api/admin/skipper/trust-delegation",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({parentPackageId:packageId,revisionDecisionId:revision.decisionId,confirmedRevision:true,changes})});
+      const result = await response.json();
+      if (!response.ok) throw new Error(typeof result.error === "string" ? result.error : "Revision generation failed.");
+      setRevision(null);
+      setDecisionStatus(result.inbox?.status === "review_notification_delivered" ? "Revised package generated. Refresh the Executive Inbox." : "Revised package generated; inbox delivery failed.");
+    } catch(e) {setError(e instanceof Error ? e.message : "Revision generation failed.");}
+    finally {setBusy(false);}
+  }
+  return <div className="mt-3 rounded-lg border border-cyan-800 p-3">
+    <p className="text-xs text-cyan-200">JARVA · Draft for review only</p>
+    <button type="button" disabled={busy} className="mt-2 rounded border border-cyan-500 px-3 py-1 text-cyan-200" onClick={() => documents ? setDocuments(null) : void openPackage()}>{busy ? "Loading…" : documents ? "Close package" : "Preview package"}</button>
+    {error && <p role="alert" className="mt-2 text-amber-300">{error}</p>}
+    {documents?.map((doc,index) => <details key={index} className="mt-3 border-t border-slate-700 pt-2"><summary className="cursor-pointer text-sm text-slate-200">{doc.title}</summary><pre className="mt-2 whitespace-pre-wrap break-words font-sans text-xs text-slate-300">{doc.text}</pre></details>)}
+    {documents && design && <details className="mt-3 rounded border border-cyan-800 p-3">
+      <summary className="cursor-pointer text-cyan-200">Certificate asset selection</summary>
+      <button type="button" disabled={busy} onClick={()=>void loadCertificateLibrary()} className="mt-2 rounded border border-cyan-500 px-3 py-1">Load authorized library</button>
+      {libraryLoaded && <div className="mt-2 space-y-2">
+        <label className="block">Seal<select className="ml-2 bg-slate-950" value={sealRef} onChange={e=>setSealRef(e.target.value)}><option value="">None</option>{library.filter(a=>a.hasSeal).map(a=><option key={a.ref} value={a.ref}>{a.ref}</option>)}</select></label>
+        <label className="block">Watermark<select className="ml-2 bg-slate-950" value={watermarkRef} onChange={e=>setWatermarkRef(e.target.value)}><option value="">None</option>{library.filter(a=>a.hasWatermark).map(a=><option key={a.ref} value={a.ref}>{a.ref}</option>)}</select></label>
+        <p className="text-xs">Confirming these selections records a revision request and generates a new package. The current package remains unchanged.</p>
+        <pre className="whitespace-pre-wrap text-xs">{JSON.stringify({sealAssetRef:sealRef || null,watermarkAssetRef:watermarkRef || null},null,2)}</pre>
+        <button type="button" disabled={busy || history.some(h=>h.decision==="approve_draft")} onClick={()=>void submitAssetRevision()} className="rounded border border-cyan-500 px-3 py-1">Confirm selections and request revised draft</button>
+      </div>}
+    </details>}
+    {documents && design && <details className="mt-3 rounded border border-cyan-800 p-3">
+      <summary className="cursor-pointer text-cyan-200">Certificate design preview</summary>
+      {documents.filter(doc=>/certificate/i.test(doc.title)).map((doc,index)=><div key={index} className="relative mt-3 border-4 border-double border-slate-500 bg-white p-5 text-center text-slate-900">
+        {certificateAssets.watermark && <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden"><img src={certificateAssets.watermark} alt="" className="object-contain" style={{width:"55%",height:"55%",opacity:Math.min(0.15,Math.max(0,design.watermarkOpacity ?? 0.1)),transform:`scale(${Math.min(2,Math.max(0.1,design.watermarkScale ?? 1))}) rotate(${Math.min(45,Math.max(-45,design.watermarkRotateDeg ?? 0))}deg)`}}/></div>}
+        <div className="relative">
+        <p className="text-xs font-bold tracking-widest text-red-800">SPECIMEN — NOT ISSUED</p>
+        <h4 className="mt-3 text-lg font-serif font-bold">{doc.title}</h4>
+        <p className="mt-2 font-serif">{design.entityName}</p>
+        <p>{design.entityType}</p>
+        <p className="mt-2 text-xs">Proposed prefix: {design.certificatePrefix || "Not specified"} · No serial allocated</p>
+        <p className="text-xs">Proposed trustee display: {design.trusteesDisplayName || "Not specified"}</p>
+        <pre className="mt-4 whitespace-pre-wrap break-words text-left font-serif text-xs">{doc.text}</pre>
+        <div className="mt-4 grid grid-cols-2 gap-2 text-xs text-slate-600"><div className="border border-dashed p-3">{certificateAssets.seal ? <><img src={certificateAssets.seal} alt="Proposed seal specimen" className="mx-auto h-20 w-20 object-contain"/><p>Seal specimen — not applied</p></> : "Seal unavailable or not selected"}{certificateAssets.watermark && <><img src={certificateAssets.watermark} alt="Proposed watermark specimen" className="mx-auto mt-2 h-20 w-20 object-contain"/><p>Watermark specimen</p></>}</div><div className="border border-dashed p-3">QR / barcode pending authorization</div></div>
+        <p className="mt-3 text-xs font-bold text-red-800">No signature, certification, issuance or asset verification</p>
+        </div>
+      </div>)}
+    </details>}
+    {documents && <div className="mt-3 space-y-2">
+      <button type="button" disabled={busy} onClick={()=>void downloadReviewPdf()} className="rounded border border-cyan-500 px-3 py-1 text-cyan-200">Download review PDF</button>
+      <textarea aria-label="Review notes" maxLength={4000} value={note} onChange={e=>setNote(e.target.value)} placeholder="Review notes or requested revisions" className="w-full rounded border border-slate-700 bg-slate-950 p-2 text-slate-200" />
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={busy || !note.trim()} onClick={()=>void submitDecision("request_revision")} className="rounded border border-cyan-500 px-3 py-1 text-cyan-200 disabled:opacity-40">Request revision</button>
+        <button type="button" disabled={busy} onClick={()=>void submitDecision("approve_draft")} className="rounded border border-cyan-500 px-3 py-1 text-cyan-200 disabled:opacity-40">Approve draft only</button>
+      </div>
+      {revision && <div className="rounded border border-cyan-700 p-2">
+        <p>Confirm complete replacement of {revision.field}</p>
+        <pre className="whitespace-pre-wrap break-words">{revision.value}</pre>
+        <button type="button" disabled={busy} onClick={()=>void generateRevision()} className="rounded border border-cyan-500 px-3 py-1">Confirm and generate revision</button>
+        <button type="button" disabled={busy} onClick={()=>setRevision(null)} className="ml-2">Cancel</button>
+      </div>}
+      {history.length > 0 && <details className="mt-3 border-t border-slate-700 pt-2">
+        <summary className="cursor-pointer text-cyan-200">Review history ({history.length})</summary>
+        {history.map(item=><div key={item.decisionId} className="mt-2 whitespace-pre-wrap break-words text-slate-300"><p>{item.decision === "approve_draft" ? "Draft approved" : "Revision requested"} · {item.reviewedAt}</p><p>{item.note}</p></div>)}
+      </details>}
+      {decisionStatus && <p role="status" className="text-cyan-200">{decisionStatus}</p>}
+    </div>}
+  </div>;
 }
