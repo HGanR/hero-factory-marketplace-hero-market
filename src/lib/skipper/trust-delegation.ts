@@ -23,6 +23,7 @@ export const CertificateDesignSchema = z.object({
 
 export const TrustDelegationSchema = z.object({
   trustId: z.string().min(10).max(64),
+  clientId: z.string().uuid().optional(),
   revocability: z.enum(["revocable","irrevocable"]),
   purpose: z.enum(["general","ecclesiastical"]),
   intake: JarvaTrustIntakeSchema,
