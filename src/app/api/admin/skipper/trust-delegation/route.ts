@@ -78,6 +78,11 @@ export async function POST(req: NextRequest) {
     questions: parsed.error.issues.map(issue => ({field:issue.path.join("."), message:issue.message})),
   }, {status:422});
   const assignment = parsed.data;
+  // The legacy dashboard certificate store accepts caller-supplied wallet addresses.
+  // Until a verified ownership resolver exists, never resolve or render its assets here.
+  const design = assignment.certificateDesign;
+  if (design && [design.sealAssetRef,design.watermarkAssetRef,design.qrAssetRef,design.barcodeAssetRef,design.noticeQrAssetRef,design.assetAddressUrl].some(Boolean))
+    return NextResponse.json({status:"asset_authorization_required",error:"Certificate asset references require a verified ownership resolver. Remove asset references to generate a placeholder-only specimen."},{status:422});
   if (wantsNew) {
     const created = await createTrust(new NextRequest(req.url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({source:"wizard"})}));
     if (!created.ok) return created;
