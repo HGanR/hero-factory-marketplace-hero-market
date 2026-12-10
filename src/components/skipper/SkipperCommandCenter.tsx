@@ -281,10 +281,15 @@ export function SkipperCommandCenter() {
       });
       const result = await response.json();
       if (!response.ok) {
-        setDelegationResult(JSON.stringify(result.questions ?? result.error ?? "Request failed", null, 2));
+        if (typeof result.trustId === "string") {
+          const retry = {...(assignment as Record<string, unknown>),trustId:result.trustId};
+          setTrustIntake(retry);
+          setCommand(JSON.stringify(retry));
+        }
+        setDelegationResult(JSON.stringify({error:result.error,questions:result.questions,readiness:result.readiness,trustId:result.trustId}, null, 2));
         return;
       }
-      setDelegationResult("JARVA review packet — not a completed trust instrument\n\n" + String(result.review?.markdown ?? "No review returned") + "\n\nOutstanding work: " + (result.pending ?? []).join("; "));
+      setDelegationResult("JARVA saved draft workspace — not a completed trust instrument\n\n" + "Trust record: " + String(result.trustId) + "\nDraft version: " + String(result.workspace?.version ?? "Unavailable") + "\n\n" + String(result.review?.markdown ?? "No review returned") + "\n\nOutstanding work: " + (result.pending ?? []).join("; "));
       setActivity(prev => ["JARVA — draft review packet returned", ...prev].slice(0,22));
       setCommand("");
       setTrustIntake(null);
