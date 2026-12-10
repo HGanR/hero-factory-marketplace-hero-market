@@ -3347,6 +3347,8 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
   const [documents, setDocuments] = useState<Array<{title:string;text:string}> | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [note,setNote] = useState("");
+  const [decisionStatus,setDecisionStatus] = useState("");
   let packageId: string | null = null;
   try {
     const m = JSON.parse(typeof metadata === "string" ? metadata : "{}");
@@ -3365,10 +3367,28 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to open package."); }
     finally { setBusy(false); }
   }
+  async function submitDecision(decision: "approve_draft" | "request_revision") {
+    setBusy(true); setError(""); setDecisionStatus("");
+    try {
+      const response = await fetch("/api/admin/skipper/trust-delegation",{method:"PATCH",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({packageId,decision,note})});
+      if (!response.ok) throw new Error("Review decision could not be recorded.");
+      setDecisionStatus(decision === "approve_draft" ? "Draft approval recorded. No execution or issuance authorized." : "Revision request recorded. JARVA processing is not yet connected.");
+      setNote("");
+    } catch(e) { setError(e instanceof Error ? e.message : "Review failed."); }
+    finally { setBusy(false); }
+  }
   return <div className="mt-3 rounded-lg border border-cyan-800 p-3">
     <p className="text-xs text-cyan-200">JARVA · Draft for review only</p>
     <button type="button" disabled={busy} className="mt-2 rounded border border-cyan-500 px-3 py-1 text-cyan-200" onClick={() => documents ? setDocuments(null) : void openPackage()}>{busy ? "Loading…" : documents ? "Close package" : "Preview package"}</button>
     {error && <p role="alert" className="mt-2 text-amber-300">{error}</p>}
     {documents?.map((doc,index) => <details key={index} className="mt-3 border-t border-slate-700 pt-2"><summary className="cursor-pointer text-sm text-slate-200">{doc.title}</summary><pre className="mt-2 whitespace-pre-wrap break-words font-sans text-xs text-slate-300">{doc.text}</pre></details>)}
+    {documents && <div className="mt-3 space-y-2">
+      <textarea aria-label="Review notes" maxLength={4000} value={note} onChange={e=>setNote(e.target.value)} placeholder="Review notes or requested revisions" className="w-full rounded border border-slate-700 bg-slate-950 p-2 text-slate-200" />
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={busy || !note.trim()} onClick={()=>void submitDecision("request_revision")} className="rounded border border-cyan-500 px-3 py-1 text-cyan-200 disabled:opacity-40">Request revision</button>
+        <button type="button" disabled={busy} onClick={()=>void submitDecision("approve_draft")} className="rounded border border-cyan-500 px-3 py-1 text-cyan-200 disabled:opacity-40">Approve draft only</button>
+      </div>
+      {decisionStatus && <p role="status" className="text-cyan-200">{decisionStatus}</p>}
+    </div>}
   </div>;
 }
