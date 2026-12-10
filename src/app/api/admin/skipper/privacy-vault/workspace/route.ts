@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, desc } from "drizzle-orm";
+import { authorizeVault } from "@/lib/skipper/privacy-vault-authorization";
 import { getDb } from "@/lib/db";
 import { trusts, trustDrafts } from "@/lib/db/schema";
 import { getAuthedUserId } from "@/lib/api/auth";
@@ -11,7 +12,7 @@ export const dynamic = "force-dynamic";
 const headers = {"Cache-Control":"private, no-store, max-age=0","Pragma":"no-cache","X-Content-Type-Options":"nosniff"};
 export async function GET(req:NextRequest) {
   const userId = await getAuthedUserId();
-  if (!userId || await getExecutiveAdminUserId(req)!==userId)
+  if (!userId || !authorizeVault({kind:"human",userId,executiveAdminId:await getExecutiveAdminUserId(req)},"workspace:read",userId))
     return NextResponse.json({error:"Forbidden"},{status:403,headers});
   const trustId=req.nextUrl.searchParams.get("trustId");
   if (!trustId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trustId))
