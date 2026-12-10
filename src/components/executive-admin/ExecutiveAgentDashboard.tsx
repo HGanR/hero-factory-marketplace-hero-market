@@ -3484,6 +3484,24 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
     } catch(e) {setError(e instanceof Error ? e.message : "PDF export failed.");}
     finally {setBusy(false);}
   }
+  async function submitAssetRevision() {
+    if (!packageId || !design || !libraryLoaded) return;
+    setBusy(true);setError("");setDecisionStatus("");
+    try {
+      const changes = {certificateDesign:{sealAssetRef:sealRef || null,watermarkAssetRef:watermarkRef || null}};
+      const note = "Replace certificate design assets with: "+JSON.stringify(changes.certificateDesign);
+      const decisionResponse = await fetch("/api/admin/skipper/trust-delegation",{method:"PATCH",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({packageId,decision:"request_revision",note})});
+      const decision = await decisionResponse.json();
+      if (!decisionResponse.ok) throw new Error(decision.error || "Review decision rejected.");
+      setHistory(previous=>[decision,...previous.filter(item=>item.decisionId!==decision.decisionId)]);
+      const response = await fetch("/api/admin/skipper/trust-delegation",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({parentPackageId:packageId,revisionDecisionId:decision.decisionId,confirmedRevision:true,changes})});
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Asset revision failed. Review request remains recorded.");
+      setDecisionStatus(result.inbox?.status === "review_notification_delivered" ? "Revised certificate package generated. Refresh the Executive Inbox." : "Revised package generated; inbox delivery failed.");
+      setLibraryLoaded(false);
+    } catch(e) {setError(e instanceof Error ? e.message : "Asset revision failed.");}
+    finally {setBusy(false);}
+  }
   async function generateRevision() {
     if (!revision || !packageId) return;
     setBusy(true); setError("");
@@ -3508,8 +3526,9 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
       {libraryLoaded && <div className="mt-2 space-y-2">
         <label className="block">Seal<select className="ml-2 bg-slate-950" value={sealRef} onChange={e=>setSealRef(e.target.value)}><option value="">None</option>{library.filter(a=>a.hasSeal).map(a=><option key={a.ref} value={a.ref}>{a.ref}</option>)}</select></label>
         <label className="block">Watermark<select className="ml-2 bg-slate-950" value={watermarkRef} onChange={e=>setWatermarkRef(e.target.value)}><option value="">None</option>{library.filter(a=>a.hasWatermark).map(a=><option key={a.ref} value={a.ref}>{a.ref}</option>)}</select></label>
-        <p className="text-xs">Selection references for a future assignment. This does not modify the current immutable review package.</p>
-        <pre className="whitespace-pre-wrap text-xs">{JSON.stringify({sealAssetRef:sealRef || undefined,watermarkAssetRef:watermarkRef || undefined},null,2)}</pre>
+        <p className="text-xs">Confirming these selections records a revision request and generates a new package. The current package remains unchanged.</p>
+        <pre className="whitespace-pre-wrap text-xs">{JSON.stringify({sealAssetRef:sealRef || null,watermarkAssetRef:watermarkRef || null},null,2)}</pre>
+        <button type="button" disabled={busy || history.some(h=>h.decision==="approve_draft")} onClick={()=>void submitAssetRevision()} className="rounded border border-cyan-500 px-3 py-1">Confirm selections and request revised draft</button>
       </div>}
     </details>}
     {documents && design && <details className="mt-3 rounded border border-cyan-800 p-3">
