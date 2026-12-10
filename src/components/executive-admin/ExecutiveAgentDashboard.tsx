@@ -3345,6 +3345,7 @@ export function ExecutiveAgentDashboard() {
 
 function JarvaInboxReview({ metadata }: { metadata: unknown }) {
   const [documents, setDocuments] = useState<Array<{title:string;text:string}> | null>(null);
+  const [design,setDesign] = useState<{entityName:string;entityType:string;certificatePrefix?:string;trusteesDisplayName?:string;unitsAuthorized?:number} | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [history,setHistory] = useState<Array<{decisionId:string;decision:string;note:string;reviewedAt:string}>>([]);
@@ -3366,6 +3367,8 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
       const docs = data.proposedDocuments?.documents;
       if (data.draftOnly !== true || !Array.isArray(docs) || !docs.every((d: unknown) => d !== null && typeof d === "object" && "title" in d && typeof d.title === "string" && "text" in d && typeof d.text === "string")) throw new Error("Invalid draft package.");
       setDocuments(docs);
+      const d = data.proposedDocuments?.certificateDesign;
+      setDesign(d && typeof d.entityName === "string" && typeof d.entityType === "string" ? d : null);
       setHistory(Array.isArray(data.reviewHistory) ? data.reviewHistory : []);
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to open package."); }
     finally { setBusy(false); }
@@ -3449,6 +3452,20 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
     <button type="button" disabled={busy} className="mt-2 rounded border border-cyan-500 px-3 py-1 text-cyan-200" onClick={() => documents ? setDocuments(null) : void openPackage()}>{busy ? "Loading…" : documents ? "Close package" : "Preview package"}</button>
     {error && <p role="alert" className="mt-2 text-amber-300">{error}</p>}
     {documents?.map((doc,index) => <details key={index} className="mt-3 border-t border-slate-700 pt-2"><summary className="cursor-pointer text-sm text-slate-200">{doc.title}</summary><pre className="mt-2 whitespace-pre-wrap break-words font-sans text-xs text-slate-300">{doc.text}</pre></details>)}
+    {documents && design && <details className="mt-3 rounded border border-cyan-800 p-3">
+      <summary className="cursor-pointer text-cyan-200">Certificate design preview</summary>
+      {documents.filter(doc=>/certificate/i.test(doc.title)).map((doc,index)=><div key={index} className="relative mt-3 border-4 border-double border-slate-500 bg-white p-5 text-center text-slate-900">
+        <p className="text-xs font-bold tracking-widest text-red-800">SPECIMEN — NOT ISSUED</p>
+        <h4 className="mt-3 text-lg font-serif font-bold">{doc.title}</h4>
+        <p className="mt-2 font-serif">{design.entityName}</p>
+        <p>{design.entityType}</p>
+        <p className="mt-2 text-xs">Proposed prefix: {design.certificatePrefix || "Not specified"} · No serial allocated</p>
+        <p className="text-xs">Proposed trustee display: {design.trusteesDisplayName || "Not specified"}</p>
+        <pre className="mt-4 whitespace-pre-wrap break-words text-left font-serif text-xs">{doc.text}</pre>
+        <div className="mt-4 grid grid-cols-2 gap-2 text-xs text-slate-600"><div className="border border-dashed p-3">Seal / watermark pending authorization</div><div className="border border-dashed p-3">QR / barcode pending authorization</div></div>
+        <p className="mt-3 text-xs font-bold text-red-800">No signature, certification, issuance or asset verification</p>
+      </div>)}
+    </details>}
     {documents && <div className="mt-3 space-y-2">
       <button type="button" disabled={busy} onClick={()=>void downloadReviewPdf()} className="rounded border border-cyan-500 px-3 py-1 text-cyan-200">Download review PDF</button>
       <textarea aria-label="Review notes" maxLength={4000} value={note} onChange={e=>setNote(e.target.value)} placeholder="Review notes or requested revisions" className="w-full rounded border border-slate-700 bg-slate-950 p-2 text-slate-200" />
