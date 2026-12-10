@@ -125,6 +125,7 @@ export function SkipperCommandCenter() {
   const [trustIntake, setTrustIntake] = useState<Record<string, unknown> | null>(null);
   const [trustQuestion, setTrustQuestion] = useState("");
   const [delegationBusy, setDelegationBusy] = useState(false);
+  const [draftDocuments, setDraftDocuments] = useState<Array<{kind:string;title:string;text:string}>>([]);
   const [delegationResult, setDelegationResult] = useState("");
 
   const visibleAgents = useMemo(() => {
@@ -293,6 +294,7 @@ export function SkipperCommandCenter() {
       }
     }
     setDelegationBusy(true);
+    setDraftDocuments([]);
     setDelegationResult("Submitting draft review assignment to JARVA…");
     try {
       const response = await fetch("/api/admin/skipper/trust-delegation", {
@@ -310,6 +312,8 @@ export function SkipperCommandCenter() {
         setDelegationResult(JSON.stringify({error:result.error,questions:result.questions,readiness:result.readiness,trustId:result.trustId}, null, 2));
         return;
       }
+      const documents = result.proposedDocuments?.documents;
+      setDraftDocuments(Array.isArray(documents) ? documents.filter((d: unknown): d is {kind:string;title:string;text:string} => !!d && typeof d === "object" && ["kind","title","text"].every(k => typeof (d as Record<string,unknown>)[k] === "string")) : []);
       setDelegationResult("JARVA saved draft workspace — not a completed trust instrument\n\n" + "Trust record: " + String(result.trustId) + "\nDraft version: " + String(result.workspace?.version ?? "Unavailable") + "\n\n" + String(result.review?.markdown ?? "No review returned") + "\n\nOutstanding work: " + (result.pending ?? []).join("; "));
       setActivity(prev => ["JARVA — draft review packet returned", ...prev].slice(0,22));
       setCommand("");
@@ -437,6 +441,21 @@ export function SkipperCommandCenter() {
       {delegationResult && <section className="mx-4 mt-4 rounded-xl border border-[#00A3FF]/25 p-4" aria-live="polite">
         <h2 className="text-sm font-semibold">JARVA delegation {delegationBusy ? "— processing" : ""}</h2>
         <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-words text-sm">{delegationResult}</pre>
+        {draftDocuments.length > 0 && <div className="mt-4 space-y-3">
+          <h3 className="font-semibold">Proposed documents — counsel review required</h3>
+          <p className="text-xs text-slate-400">Edits are local to this session. Download before leaving. No document is signed or issued.</p>
+          {draftDocuments.map((doc,index)=><details key={doc.kind} className="rounded border border-[#00A3FF]/25 p-3">
+            <summary className="cursor-pointer">{doc.title}</summary>
+            <textarea aria-label={doc.title} className="mt-3 min-h-64 w-full rounded bg-[#000814] p-3 text-sm" value={doc.text} onChange={e=>{const value=e.target.value;setDraftDocuments(prev=>prev.map((d,i)=>i===index?{...d,text:value}:d));}}/>
+            <button type="button" className="mt-2 rounded border border-[#00A3FF]/40 px-3 py-2" onClick={()=>{
+              const blob = new Blob(["DRAFT FOR COUNSEL REVIEW — NOT EXECUTED\n\n",doc.text],{type:"text/plain;charset=utf-8"});
+              const url=URL.createObjectURL(blob);
+              const link=document.createElement("a");
+              link.href=url;link.download="draft-"+doc.kind.replace(/[^a-z0-9_-]/gi,"")+".txt";
+              document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+            }}>Download editable draft</button>
+          </details>)}
+        </div>}
       </section>}
       <main className="grid min-h-[calc(100vh-132px)] grid-cols-1 gap-4 p-4 xl:grid-cols-[minmax(0,1fr)_minmax(420px,1.15fr)_minmax(0,1fr)]">
         <LeftColumn platformUsers={platformUsers} />
