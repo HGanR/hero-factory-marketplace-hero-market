@@ -74,7 +74,8 @@ export function ExecutiveHudTransitionLayer({
             transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
             className="min-w-0 break-words [&_*]:max-w-full"
           >
-            {hasModule ? children : emptyState}
+            {children}
+            {!hasModule ? emptyState : null}
           </motion.div>
         </AnimatePresence>
       </div>
