@@ -3346,7 +3346,7 @@ export function ExecutiveAgentDashboard() {
 function JarvaInboxReview({ metadata }: { metadata: unknown }) {
   const [documents, setDocuments] = useState<Array<{title:string;text:string}> | null>(null);
   const [certificateAssets,setCertificateAssets] = useState<{seal?:string;watermark?:string}>({});
-  const [design,setDesign] = useState<{entityName:string;entityType:string;certificatePrefix?:string;trusteesDisplayName?:string;unitsAuthorized?:number} | null>(null);
+  const [design,setDesign] = useState<{entityName:string;entityType:string;certificatePrefix?:string;trusteesDisplayName?:string;unitsAuthorized?:number;watermarkOpacity?:number;watermarkScale?:number;watermarkRotateDeg?:number} | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [history,setHistory] = useState<Array<{decisionId:string;decision:string;note:string;reviewedAt:string}>>([]);
@@ -3419,6 +3419,35 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
       startPage(true);
       for (const [index,doc] of documents.entries()) {
         if(index>0) startPage(false);
+        const isCertificate = /certificate/i.test(doc.title);
+        if (isCertificate) {
+          pdf.setDrawColor(125,105,65); pdf.setLineWidth(0.5);
+          pdf.rect(9,8,198,258); pdf.setLineWidth(0.2); pdf.rect(11,10,194,254);
+          pdf.setFontSize(10); pdf.text("SPECIMEN - NOT ISSUED",15,y); y+=7;
+          if (design) {
+            pdf.setFontSize(11);
+            for (const line of pdf.splitTextToSize(normalize(design.entityName+" | "+design.entityType),185)) {
+              if(y>245) {startPage(false);pdf.setFontSize(11);}
+              pdf.text(line,15,y);y+=5.5;
+            }
+          }
+          if (certificateAssets.seal) {
+            const image = certificateAssets.seal;
+            const props = pdf.getImageProperties(image);
+            const scale = Math.min(24/props.width,24/props.height);
+            if(y>215) startPage(false);
+            pdf.addImage(image,image.startsWith("data:image/png")?"PNG":"JPEG",15,y,props.width*scale,props.height*scale);
+            y+=27;pdf.setFontSize(9);pdf.text("Seal specimen - not applied",15,y);y+=6;
+          }
+          if (certificateAssets.watermark) {
+            const image = certificateAssets.watermark;
+            const props = pdf.getImageProperties(image);
+            const scale = Math.min(24/props.width,24/props.height);
+            if(y>215) startPage(false);
+            pdf.addImage(image,image.startsWith("data:image/png")?"PNG":"JPEG",15,y,props.width*scale,props.height*scale);
+            y+=27;pdf.setFontSize(9);pdf.text("Watermark specimen",15,y);y+=6;
+          }
+        }
         pdf.setFont("helvetica","bold"); pdf.setFontSize(14);
         for(const line of pdf.splitTextToSize(normalize(doc.title),185)) {
           if(y>250) startPage(false);
@@ -3459,6 +3488,8 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
     {documents && design && <details className="mt-3 rounded border border-cyan-800 p-3">
       <summary className="cursor-pointer text-cyan-200">Certificate design preview</summary>
       {documents.filter(doc=>/certificate/i.test(doc.title)).map((doc,index)=><div key={index} className="relative mt-3 border-4 border-double border-slate-500 bg-white p-5 text-center text-slate-900">
+        {certificateAssets.watermark && <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden"><img src={certificateAssets.watermark} alt="" className="object-contain" style={{width:"55%",height:"55%",opacity:Math.min(0.15,Math.max(0,design.watermarkOpacity ?? 0.1)),transform:`scale(${Math.min(2,Math.max(0.1,design.watermarkScale ?? 1))}) rotate(${Math.min(45,Math.max(-45,design.watermarkRotateDeg ?? 0))}deg)`}}/></div>}
+        <div className="relative">
         <p className="text-xs font-bold tracking-widest text-red-800">SPECIMEN — NOT ISSUED</p>
         <h4 className="mt-3 text-lg font-serif font-bold">{doc.title}</h4>
         <p className="mt-2 font-serif">{design.entityName}</p>
@@ -3468,6 +3499,7 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
         <pre className="mt-4 whitespace-pre-wrap break-words text-left font-serif text-xs">{doc.text}</pre>
         <div className="mt-4 grid grid-cols-2 gap-2 text-xs text-slate-600"><div className="border border-dashed p-3">{certificateAssets.seal ? <><img src={certificateAssets.seal} alt="Proposed seal specimen" className="mx-auto h-20 w-20 object-contain"/><p>Seal specimen — not applied</p></> : "Seal unavailable or not selected"}{certificateAssets.watermark && <><img src={certificateAssets.watermark} alt="Proposed watermark specimen" className="mx-auto mt-2 h-20 w-20 object-contain"/><p>Watermark specimen</p></>}</div><div className="border border-dashed p-3">QR / barcode pending authorization</div></div>
         <p className="mt-3 text-xs font-bold text-red-800">No signature, certification, issuance or asset verification</p>
+        </div>
       </div>)}
     </details>}
     {documents && <div className="mt-3 space-y-2">
