@@ -3445,6 +3445,26 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
   const [revision,setRevision] = useState<{decisionId:string;field:string;value:string} | null>(null);
   const [note,setNote] = useState("");
   const [decisionStatus,setDecisionStatus] = useState("");
+  const packageRequest=useRef<AbortController|null>(null);
+  const lockPackage=useCallback(()=>{
+    packageRequest.current?.abort();packageRequest.current=null;
+    setDocuments(null);setPrivateTrustId(null);setCertificateAssets({});setDesign(null);
+    setHistory([]);setRevision(null);setNote("");setDecisionStatus("");
+    setLibrary([]);setLibraryLoaded(false);setSealRef("");setWatermarkRef("");setError("");
+  },[]);
+  useEffect(()=>{
+    const hide=()=>{if(document.hidden)lockPackage();};
+    document.addEventListener("visibilitychange",hide);
+    window.addEventListener("pagehide",lockPackage);
+    return ()=>{document.removeEventListener("visibilitychange",hide);window.removeEventListener("pagehide",lockPackage);packageRequest.current?.abort();};
+  },[lockPackage]);
+  useEffect(()=>{
+    if(!documents)return;
+    let timer:ReturnType<typeof setTimeout>;
+    const reset=()=>{clearTimeout(timer);timer=setTimeout(lockPackage,120000);};
+    reset();window.addEventListener("pointerdown",reset);window.addEventListener("keydown",reset);
+    return ()=>{clearTimeout(timer);window.removeEventListener("pointerdown",reset);window.removeEventListener("keydown",reset);};
+  },[documents,lockPackage]);
   let packageId: string | null = null;
   try {
     const m = JSON.parse(typeof metadata === "string" ? metadata : "{}");
@@ -3452,11 +3472,13 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
   } catch { /* unrelated inbox message */ }
   if (!packageId) return null;
   async function openPackage() {
+    lockPackage();const controller=new AbortController();packageRequest.current=controller;
     setBusy(true); setError(""); setDocuments(null); setCertificateAssets({});
     try {
-      const response = await fetch("/api/admin/skipper/trust-delegation?packageId="+encodeURIComponent(packageId!), {credentials:"include",cache:"no-store"});
+      const response = await fetch("/api/admin/skipper/trust-delegation?packageId="+encodeURIComponent(packageId!), {credentials:"include",cache:"no-store",signal:controller.signal});
       if (!response.ok) throw new Error("Package unavailable or access denied.");
       const data = await response.json();
+      if(controller.signal.aborted)return;
       const docs = data.proposedDocuments?.documents;
       if (data.draftOnly !== true || !Array.isArray(docs) || !docs.every((d: unknown) => d !== null && typeof d === "object" && "title" in d && typeof d.title === "string" && "text" in d && typeof d.text === "string")) throw new Error("Invalid draft package.");
       setDocuments(docs);
@@ -3606,7 +3628,7 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
   }
   return <div className="mt-3 rounded-lg border border-cyan-800 p-3">
     <p className="text-xs text-cyan-200">JARVA · Draft for review only</p>
-    <button type="button" disabled={busy} className="mt-2 rounded border border-cyan-500 px-3 py-1 text-cyan-200" onClick={() => documents ? setDocuments(null) : void openPackage()}>{busy ? "Loading…" : documents ? "Close package" : "Preview package"}</button>
+    <button type="button" disabled={busy} className="mt-2 rounded border border-cyan-500 px-3 py-1 text-cyan-200" onClick={() => documents ? lockPackage() : void openPackage()}>{busy ? "Loading…" : documents ? "Lock package" : "Preview package"}</button>
     {error && <p role="alert" className="mt-2 text-amber-300">{error}</p>}
     {documents && privateTrustId && <PrivateWorkspacePreview trustId={privateTrustId}/>}
     {documents?.map((doc,index) => <details key={index} className="mt-3 border-t border-slate-700 pt-2"><summary className="cursor-pointer text-sm text-slate-200">{doc.title}</summary><pre className="mt-2 whitespace-pre-wrap break-words font-sans text-xs text-slate-300">{doc.text}</pre></details>)}
