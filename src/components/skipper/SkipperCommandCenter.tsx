@@ -122,6 +122,8 @@ export function SkipperCommandCenter() {
     "Bentley — AI Revenue OS sync window closed",
   ]);
   const [command, setCommand] = useState("");
+  const [delegationBusy, setDelegationBusy] = useState(false);
+  const [delegationResult, setDelegationResult] = useState("");
 
   const visibleAgents = useMemo(() => {
     const list = MOCK_AGENT_BUS.filter((a) => agentMatchesSource(a, dataSource));
@@ -209,12 +211,37 @@ export function SkipperCommandCenter() {
     }
   };
 
-  const runCommand = () => {
+  const runCommand = async () => {
     const c = command.trim();
-    if (!c) return;
-    processingUntilRef.current = performance.now() + 900;
-    setActivity((prev) => [`Executive Admin — “${c.slice(0, 64)}${c.length > 64 ? "…" : ""}”`, ...prev].slice(0, 22));
-    setCommand("");
+    if (!c || delegationBusy) return;
+    if (!c.startsWith("{")) {
+      setDelegationResult("Conversational intake is not connected yet. For this development stage, submit a structured trust assignment as JSON.");
+      return;
+    }
+    let assignment: unknown;
+    try { assignment = JSON.parse(c); } catch {
+      setDelegationResult("Invalid assignment JSON. Correct the input and retry.");
+      return;
+    }
+    setDelegationBusy(true);
+    setDelegationResult("Submitting draft review assignment to JARVA…");
+    try {
+      const response = await fetch("/api/admin/skipper/trust-delegation", {
+        method: "POST", credentials: "include",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(assignment),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        setDelegationResult(JSON.stringify(result.questions ?? result.error ?? "Request failed", null, 2));
+        return;
+      }
+      setDelegationResult("JARVA review packet — not a completed trust instrument\n\n" + String(result.review?.markdown ?? "No review returned") + "\n\nOutstanding work: " + (result.pending ?? []).join("; "));
+      setActivity(prev => ["JARVA — draft review packet returned", ...prev].slice(0,22));
+      setCommand("");
+    } catch {
+      setDelegationResult("Delegation request failed. Your input has been retained.");
+    } finally { setDelegationBusy(false); }
   };
 
   const toggleCustomAgent = (id: string) => {
@@ -331,6 +358,10 @@ export function SkipperCommandCenter() {
         </div>
       ) : null}
 
+      {delegationResult && <section className="mx-4 mt-4 rounded-xl border border-[#00A3FF]/25 p-4" aria-live="polite">
+        <h2 className="text-sm font-semibold">JARVA delegation {delegationBusy ? "— processing" : ""}</h2>
+        <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-words text-sm">{delegationResult}</pre>
+      </section>}
       <main className="grid min-h-[calc(100vh-132px)] grid-cols-1 gap-4 p-4 xl:grid-cols-[minmax(0,1fr)_minmax(420px,1.15fr)_minmax(0,1fr)]">
         <LeftColumn platformUsers={platformUsers} />
         <CenterColumn
