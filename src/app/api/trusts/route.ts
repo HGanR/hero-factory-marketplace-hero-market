@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { cookies } from "next/headers";
 import crypto from "crypto";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { getDb } from "@/lib/db";
 import { trustControls, trusts } from "@/lib/db/schema";
-import { verifyToken } from "@/lib/auth";
+import { getAuthedUserId } from "@/lib/api/auth";
 
 const BodySchema = z
   .object({
@@ -14,14 +13,6 @@ const BodySchema = z
   })
   .optional();
 
-async function getAuthedUserId(): Promise<number | null> {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("auth-token")?.value ?? null;
-  if (!token) return null;
-  const payload = verifyToken(token);
-  const userId = payload?.userId;
-  return typeof userId === "number" ? userId : null;
-}
 
 export async function POST(request: NextRequest) {
   const userId = await getAuthedUserId();
