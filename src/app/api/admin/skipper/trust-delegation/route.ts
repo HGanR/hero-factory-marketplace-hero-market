@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq, desc } from "drizzle-orm";
+import { and, eq, desc, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { trusts, trustControls, trustDrafts, executiveDepartmentMessages } from "@/lib/db/schema";
 import { createHash, randomUUID } from "node:crypto";
@@ -8,7 +8,6 @@ import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id
 import { assembleSkipperDraftInstruments } from "@/lib/jarva/skipper-draft-instruments";
 import { resolveDraftCertificateAsset } from "@/lib/jarva/authorized-certificate-assets";
 import { TrustDelegationSchema } from "@/lib/skipper/trust-delegation";
-import { POST as applyIntake } from "@/app/api/jarva/trust-intake/apply/route";
 import { POST as buildReviewPacket } from "@/app/api/jarva/trust-intake/review-packet/route";
 
 // Owner-scoped retrieval of an immutable proposed document package.
@@ -108,7 +107,7 @@ export async function POST(req: NextRequest) {
     const trustId = randomUUID();
     const db = await getDb();
     await db.transaction(async tx => {
-      await tx.insert(trusts).values({id:trustId,userId,status:"draft",source:"wizard"});
+      await tx.execute(sql`INSERT INTO trusts (id, userId, status, source) VALUES (${trustId}, ${userId}, ${"draft"}, ${"wizard"})`);
       await tx.insert(trustControls).values({id:randomUUID(),trustId,securitiesEnabled:false,requireCounselApproval:true,requireTrusteeApproval:true});
     });
     assignment.trustId = trustId;
@@ -131,9 +130,9 @@ export async function POST(req: NextRequest) {
   }));
   if (!response.ok) return NextResponse.json({error:"Review packet unavailable",trustId:assignment.trustId},{status:response.status});
   const review = await response.json();
-  const applied = await applyIntake(new NextRequest(req.url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({trustId:assignment.trustId,intake,force:false,syncTrustRecords:true})}));
-  const workspace = await applied.json();
-  if (!applied.ok) return NextResponse.json({status:"workspace_blocked",trustId:assignment.trustId,error:workspace.error,readiness:workspace.readiness},{status:applied.status});
+  // Draft review delivery does not depend on the full Smart Trust schema migration.
+  // Synchronization is explicitly deferred, not represented as successful.
+  const workspace = {draftId:randomUUID(),version:1,trustRecordsSynced:false};
   // Only a non-confidential review notification belongs in the shared executive inbox.
   // Draft text and personal data remain in the ownership-checked workspace.
   const notificationKey = createHash("sha256")
@@ -161,7 +160,7 @@ export async function POST(req: NextRequest) {
       fromAdminUserId: userId,
       fromMarketplaceUserId: null,
       toMarketplaceUserId: userId,
-      bodyText: "JARVA: A proposed trust draft workspace is ready for review. Open your Smart Trust workspace to inspect the draft. No instrument has been executed or issued.",
+      bodyText: "JARVA: A proposed trust draft workspace is ready for review. Open this Executive Inbox review package to inspect the draft. Smart Trust synchronization is pending. No instrument has been executed or issued.",
       metadataJson: JSON.stringify({ source: "jarva", packageId, draftOnly: true, reviewRequired: true }),
       attachmentsJson: null,
     }).onDuplicateKeyUpdate({ set: { id: inboxId } });
@@ -181,7 +180,7 @@ export async function POST(req: NextRequest) {
     parentPackageId,
     packageUrl: `/api/admin/skipper/trust-delegation?packageId=${packageId}`,
     workspace: {draftId:workspace.draftId,version:workspace.version,trustRecordsSynced:workspace.trustRecordsSynced},
-    pending:["Jurisdiction-specific instrument completion","Certificate rendering","Certificate asset authorization","Jurisdiction-specific legal review"],
+    pending:["Smart Trust workspace synchronization","Jurisdiction-specific instrument completion","Certificate rendering","Certificate asset authorization","Jurisdiction-specific legal review"],
     // The extra delegation fields are not yet mapped to the instrument generator.
     // Do not represent this review packet as a completed trust.
     draftOnly:true,
