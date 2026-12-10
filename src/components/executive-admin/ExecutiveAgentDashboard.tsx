@@ -3389,7 +3389,49 @@ export function ExecutiveAgentDashboard() {
 }
 
 
+function PrivateWorkspacePreview({trustId}:{trustId:string}) {
+  const [record,setRecord]=useState<{workspaceId:string;clientId:string|null;version:number;draft:unknown}|null>(null);
+  const [error,setError]=useState("");
+  const [busy,setBusy]=useState(false);
+  const request=useRef<AbortController|null>(null);
+  const lock=useCallback(()=>{
+    request.current?.abort(); request.current=null;
+    setRecord(null);setBusy(false);setError("");
+  },[]);
+  useEffect(()=>{
+    const hide=()=>{if(document.hidden)lock();};
+    document.addEventListener("visibilitychange",hide);
+    window.addEventListener("pagehide",lock);
+    return ()=>{document.removeEventListener("visibilitychange",hide);window.removeEventListener("pagehide",lock);request.current?.abort();};
+  },[lock]);
+  useEffect(()=>{
+    if(!record)return;
+    let timer:ReturnType<typeof setTimeout>;
+    const reset=()=>{clearTimeout(timer);timer=setTimeout(lock,120000);};
+    reset();
+    window.addEventListener("pointerdown",reset);window.addEventListener("keydown",reset);
+    return ()=>{clearTimeout(timer);window.removeEventListener("pointerdown",reset);window.removeEventListener("keydown",reset);};
+  },[record,lock]);
+  async function open(){
+    lock();const controller=new AbortController();request.current=controller;setBusy(true);
+    try{
+      const r=await fetch("/api/admin/skipper/privacy-vault/workspace?trustId="+encodeURIComponent(trustId),{credentials:"include",cache:"no-store",signal:controller.signal});
+      if(!r.ok)throw new Error("Private workspace unavailable or access denied.");
+      const data=await r.json();
+      if(!controller.signal.aborted && data.workspaceId===trustId && data.draftOnly===true)setRecord(data);
+    }catch{if(!controller.signal.aborted)setError("Private workspace unavailable or access denied.");}
+    finally{if(!controller.signal.aborted)setBusy(false);}
+  }
+  return <section className="mt-3 rounded border border-cyan-700 p-3">
+    <p className="text-sm text-cyan-200">Privacy Vault · {record?"Open":"Locked"}</p>
+    <button type="button" className="mt-2 rounded border border-cyan-500 px-3 py-1" onClick={()=>record||busy?lock():void open()}>{record||busy?"Lock workspace":"Open private workspace"}</button>
+    {error&&<p role="alert">{error}</p>}
+    {record&&<div className="mt-2"><p>Workspace ID: {record.workspaceId}</p><p>Client ID: {record.clientId??"Unassigned"}</p><p>Draft version: {record.version}</p><pre className="whitespace-pre-wrap break-words text-xs">{JSON.stringify(record.draft,null,2)}</pre><p className="text-xs">Locks after two minutes of inactivity or when this tab is hidden.</p></div>}
+  </section>;
+}
+
 function JarvaInboxReview({ metadata }: { metadata: unknown }) {
+  const [privateTrustId,setPrivateTrustId]=useState<string|null>(null);
   const [documents, setDocuments] = useState<Array<{title:string;text:string}> | null>(null);
   const [library,setLibrary] = useState<Array<{ref:string;createdAt:string;hasSeal:boolean;hasWatermark:boolean}>>([]);
   const [sealRef,setSealRef] = useState("");
@@ -3418,6 +3460,7 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
       const docs = data.proposedDocuments?.documents;
       if (data.draftOnly !== true || !Array.isArray(docs) || !docs.every((d: unknown) => d !== null && typeof d === "object" && "title" in d && typeof d.title === "string" && "text" in d && typeof d.text === "string")) throw new Error("Invalid draft package.");
       setDocuments(docs);
+      setPrivateTrustId(typeof data.workspaceId==="string"?data.workspaceId:null);
       const assets = data.certificateAssets;
       const safeImage = (v:unknown): string | undefined => typeof v === "string" && v.length <= 1400000 && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(v) ? v : undefined;
       setCertificateAssets({seal:safeImage(assets?.seal),watermark:safeImage(assets?.watermark)});
@@ -3565,6 +3608,7 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
     <p className="text-xs text-cyan-200">JARVA · Draft for review only</p>
     <button type="button" disabled={busy} className="mt-2 rounded border border-cyan-500 px-3 py-1 text-cyan-200" onClick={() => documents ? setDocuments(null) : void openPackage()}>{busy ? "Loading…" : documents ? "Close package" : "Preview package"}</button>
     {error && <p role="alert" className="mt-2 text-amber-300">{error}</p>}
+    {documents && privateTrustId && <PrivateWorkspacePreview trustId={privateTrustId}/>}
     {documents?.map((doc,index) => <details key={index} className="mt-3 border-t border-slate-700 pt-2"><summary className="cursor-pointer text-sm text-slate-200">{doc.title}</summary><pre className="mt-2 whitespace-pre-wrap break-words font-sans text-xs text-slate-300">{doc.text}</pre></details>)}
     {documents && design && <details className="mt-3 rounded border border-cyan-800 p-3">
       <summary className="cursor-pointer text-cyan-200">Certificate asset selection</summary>
