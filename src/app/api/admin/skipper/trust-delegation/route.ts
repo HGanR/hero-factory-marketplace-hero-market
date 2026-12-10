@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { trusts, executiveDepartmentMessages } from "@/lib/db/schema";
+import { trusts, trustDrafts, executiveDepartmentMessages } from "@/lib/db/schema";
 import { createHash } from "node:crypto";
 import { getAuthedUserId } from "@/lib/api/auth";
 import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id";
@@ -10,6 +10,22 @@ import { TrustDelegationSchema } from "@/lib/skipper/trust-delegation";
 import { POST as applyIntake } from "@/app/api/jarva/trust-intake/apply/route";
 import { POST as createTrust } from "@/app/api/trusts/route";
 import { POST as buildReviewPacket } from "@/app/api/jarva/trust-intake/review-packet/route";
+
+// Owner-scoped retrieval of an immutable proposed document package.
+export async function GET(req: NextRequest) {
+  const userId = await getAuthedUserId();
+  if (!userId || await getExecutiveAdminUserId(req) !== userId)
+    return NextResponse.json({error:"Forbidden"},{status:403});
+  const packageId = req.nextUrl.searchParams.get("packageId");
+  if (!packageId || !/^[0-9a-f-]{36}$/i.test(packageId))
+    return NextResponse.json({error:"Invalid package ID"},{status:400});
+  const db = await getDb();
+  const [row] = await db.select({payload:trustDrafts.payloadJson})
+    .from(trustDrafts).innerJoin(trusts,eq(trustDrafts.trustId,trusts.id))
+    .where(and(eq(trustDrafts.id,packageId),eq(trustDrafts.draftType,"skipper-jarva-review-package"),eq(trusts.userId,userId))).limit(1);
+  if (!row) return NextResponse.json({error:"Package not found"},{status:404});
+  return NextResponse.json(JSON.parse(row.payload),{headers:{"Cache-Control":"private, no-store"}});
+}
 
 export async function POST(req: NextRequest) {
   const userId = await getAuthedUserId();
@@ -50,6 +66,19 @@ export async function POST(req: NextRequest) {
     .update(JSON.stringify([userId, assignment.trustId, workspace.draftId, workspace.version]))
     .digest("hex").slice(0, 32);
   const inboxId = notificationKey.replace(/^(........)(....)(....)(....)(............)$/, "$1-$2-$3-$4-$5");
+  const proposedDocuments = assembleSkipperDraftInstruments(assignment);
+  const packageId = createHash("sha256").update("package:"+inboxId).digest("hex").slice(0,32)
+    .replace(/^(........)(....)(....)(....)(............)$/, "$1-$2-$3-$4-$5");
+  const payload = JSON.stringify({packageId,trustId:assignment.trustId,draftId:workspace.draftId,version:workspace.version,draftOnly:true,reviewRequired:true,review,proposedDocuments});
+  // Existing MySQL TEXT column is limited to 65,535 bytes.
+  if (Buffer.byteLength(payload,"utf8") > 60000)
+    return NextResponse.json({status:"package_too_large",trustId:assignment.trustId,draftId:workspace.draftId},{status:413});
+  try {
+    await db.insert(trustDrafts).values({id:packageId,trustId:assignment.trustId,draftType:"skipper-jarva-review-package",schemaVersion:1,version:workspace.version,payloadJson:payload})
+      .onDuplicateKeyUpdate({set:{id:packageId}});
+  } catch {
+    return NextResponse.json({status:"package_persistence_failed",trustId:assignment.trustId,draftId:workspace.draftId},{status:503});
+  }
   let inboxDelivered = false;
   try {
     await db.insert(executiveDepartmentMessages).values({
@@ -73,7 +102,9 @@ export async function POST(req: NextRequest) {
     department:"JARVA",
     trustId:assignment.trustId,
     review,
-    proposedDocuments: assembleSkipperDraftInstruments(assignment),
+    proposedDocuments,
+    packageId,
+    packageUrl: `/api/admin/skipper/trust-delegation?packageId=${packageId}`,
     workspace: {draftId:workspace.draftId,version:workspace.version,trustRecordsSynced:workspace.trustRecordsSynced},
     pending:["Jurisdiction-specific instrument completion","Certificate rendering","Certificate asset authorization","Jurisdiction-specific legal review"],
     // The extra delegation fields are not yet mapped to the instrument generator.
