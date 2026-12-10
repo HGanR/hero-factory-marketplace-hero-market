@@ -8,6 +8,7 @@ import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id
 import { assembleSkipperDraftInstruments } from "@/lib/jarva/skipper-draft-instruments";
 import { resolveDraftCertificateAsset } from "@/lib/jarva/authorized-certificate-assets";
 import { mergeIntakeIntoSmartTrustDraft } from "@/lib/jarva/jarva-trust-orchestrator";
+import { assertVaultReady, sealPrivatePackage, openPrivatePackage } from "@/lib/skipper/privacy-vault";
 import { TrustDelegationSchema } from "@/lib/skipper/trust-delegation";
 import { POST as buildReviewPacket } from "@/app/api/jarva/trust-intake/review-packet/route";
 
@@ -38,7 +39,7 @@ export async function GET(req: NextRequest) {
   const reviewHistory = decisions.flatMap(d => {
     try { const v = JSON.parse(d.payload); return v.packageId === packageId ? [v] : []; } catch { return []; }
   });
-  const {assignment: _privateAssignment, ...publicPackage} = JSON.parse(row.payload);
+  const {assignment: _privateAssignment, ...publicPackage} = openPrivatePackage(row.payload,userId,packageId);
   const design = publicPackage.proposedDocuments?.certificateDesign;
   const certificateAssets: {seal?:string;watermark?:string} = {};
   for (const kind of ["seal","watermark"] as const) {
@@ -56,6 +57,7 @@ export async function POST(req: NextRequest) {
   if (!userId) return NextResponse.json({error:"Unauthorized"}, {status:401});
   const adminId = await getExecutiveAdminUserId(req);
   if (!adminId || adminId !== userId) return NextResponse.json({error:"Forbidden"}, {status:403});
+  try { assertVaultReady(); } catch { return NextResponse.json({error:"Privacy vault unavailable; no trust data was stored"},{status:503}); }
   let raw = await req.json().catch(() => null);
   let parentPackageId: string | null = null;
   let revisionClaimId: string | null = null;
@@ -74,7 +76,7 @@ export async function POST(req: NextRequest) {
     const record = decision ? JSON.parse(decision.payload) : null;
     if (record?.decision !== "request_revision" || record.packageId !== parentId || record.reviewerUserId !== userId)
       return NextResponse.json({error:"Revision request required"},{status:409});
-    const previous = JSON.parse(parent.payload).assignment;
+    const previous = openPrivatePackage(parent.payload,userId,parentId).assignment;
     if (!previous) return NextResponse.json({error:"Legacy package requires a new assignment"},{status:409});
     const changes = raw.changes;
     // A conversational request is never silently converted into legal terms.
@@ -165,7 +167,7 @@ export async function POST(req: NextRequest) {
   const proposedDocuments = assembleSkipperDraftInstruments(assignment);
   const packageId = createHash("sha256").update("package:"+inboxId).digest("hex").slice(0,32)
     .replace(/^(........)(....)(....)(....)(............)$/, "$1-$2-$3-$4-$5");
-  const payload = JSON.stringify({packageId,clientId:assignment.clientId??null,workspaceId:assignment.trustId,trustId:assignment.trustId,draftId:workspace.draftId,version:workspace.version,draftOnly:true,reviewRequired:true,review,proposedDocuments,assignment,parentPackageId});
+  const payload = sealPrivatePackage({packageId,clientId:assignment.clientId??null,workspaceId:assignment.trustId,trustId:assignment.trustId,draftId:workspace.draftId,version:workspace.version,draftOnly:true,reviewRequired:true,review,proposedDocuments,assignment,parentPackageId},userId,packageId);
   // Existing MySQL TEXT column is limited to 65,535 bytes.
   if (Buffer.byteLength(payload,"utf8") > 60000)
     return NextResponse.json({status:"package_too_large",trustId:assignment.trustId,draftId:workspace.draftId},{status:413});
