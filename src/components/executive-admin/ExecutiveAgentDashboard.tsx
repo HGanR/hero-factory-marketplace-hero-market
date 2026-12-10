@@ -3388,6 +3388,49 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
     } catch(e) { setError(e instanceof Error ? e.message : "Review failed."); }
     finally { setBusy(false); }
   }
+  async function downloadReviewPdf() {
+    if (!documents?.length || !packageId) return;
+    setBusy(true); setError("");
+    try {
+      const { jsPDF } = await import("jspdf");
+      const pdf = new jsPDF({unit:"mm",format:"letter"});
+      // Standard PDF fonts do not support arbitrary Unicode. Fail rather than silently corrupt legal text.
+      const normalize = (value:string) => {
+        const text = value.replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,"-").replace(/…/g,"...");
+        if (/[^\x09\x0A\x0D\x20-\x7E]/.test(text)) throw new Error("This draft contains characters requiring an embedded Unicode font. PDF export is unavailable.");
+        return text;
+      };
+      let y = 0;
+      const startPage = (first:boolean) => {
+        if (!first) pdf.addPage();
+        pdf.setFont("helvetica","bold"); pdf.setFontSize(10);
+        pdf.text("DRAFT FOR REVIEW ONLY - NOT EXECUTED OR ISSUED",15,15);
+        pdf.setFont("helvetica","normal"); pdf.setFontSize(8);
+        pdf.text("Package: "+packageId,15,21);
+        y=30;
+      };
+      startPage(true);
+      for (const [index,doc] of documents.entries()) {
+        if(index>0) startPage(false);
+        pdf.setFont("helvetica","bold"); pdf.setFontSize(14);
+        for(const line of pdf.splitTextToSize(normalize(doc.title),185)) {
+          if(y>250) startPage(false);
+          pdf.text(line,15,y); y+=7;
+        }
+        pdf.setFont("helvetica","normal"); pdf.setFontSize(11);
+        for(const paragraph of normalize(doc.text).split("\n")) {
+          for(const line of pdf.splitTextToSize(paragraph || " ",185)) {
+            if(y>250) {startPage(false);pdf.setFontSize(11);}
+            pdf.text(line,15,y);y+=5.5;
+          }
+        }
+      }
+      const pages=pdf.getNumberOfPages();
+      for(let page=1;page<=pages;page++){pdf.setPage(page);pdf.setFontSize(9);pdf.text("Review copy | "+page+" / "+pages,15,266);}
+      pdf.save("JARVA-review-"+packageId+".pdf");
+    } catch(e) {setError(e instanceof Error ? e.message : "PDF export failed.");}
+    finally {setBusy(false);}
+  }
   async function generateRevision() {
     if (!revision || !packageId) return;
     setBusy(true); setError("");
@@ -3407,6 +3450,7 @@ function JarvaInboxReview({ metadata }: { metadata: unknown }) {
     {error && <p role="alert" className="mt-2 text-amber-300">{error}</p>}
     {documents?.map((doc,index) => <details key={index} className="mt-3 border-t border-slate-700 pt-2"><summary className="cursor-pointer text-sm text-slate-200">{doc.title}</summary><pre className="mt-2 whitespace-pre-wrap break-words font-sans text-xs text-slate-300">{doc.text}</pre></details>)}
     {documents && <div className="mt-3 space-y-2">
+      <button type="button" disabled={busy} onClick={()=>void downloadReviewPdf()} className="rounded border border-cyan-500 px-3 py-1 text-cyan-200">Download review PDF</button>
       <textarea aria-label="Review notes" maxLength={4000} value={note} onChange={e=>setNote(e.target.value)} placeholder="Review notes or requested revisions" className="w-full rounded border border-slate-700 bg-slate-950 p-2 text-slate-200" />
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={busy || !note.trim()} onClick={()=>void submitDecision("request_revision")} className="rounded border border-cyan-500 px-3 py-1 text-cyan-200 disabled:opacity-40">Request revision</button>
