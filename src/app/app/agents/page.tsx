@@ -2129,7 +2129,7 @@ function AgentsPageContent() {
                     </div>
                   </div>
 
-                  <AgentCharacterDraft key={selectedId || "new-agent"} />
+                  <AgentCharacterDraft key={selectedId || "new-agent"} agentId={selectedId || ""} />
 
                   {tab === "prompt" ? (
                     <div>
@@ -3001,12 +3001,19 @@ export default function AgentsPage() {
 }
 
 
-function AgentCharacterDraft() {
+function AgentCharacterDraft({agentId}: {agentId:string}) {
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState("");
+  const [busy,setBusy]=useState(false);
+  const [notice,setNotice]=useState("");
+  const endpoint="/api/app/agents/"+encodeURIComponent(agentId)+"/character";
+  async function restore(){setBusy(true);setError("");setNotice("");try{const res=await fetch(endpoint+"/model",{cache:"no-store"});if(!res.ok)throw new Error("No saved character available");const blob=await res.blob();const next=new File([blob],"saved-character.glb",{type:"model/gltf-binary"});setFile(next);setNotice("Saved character restored.");}catch(e){setError(e instanceof Error?e.message:"Restore failed");}finally{setBusy(false);}}
+  async function save(){if(!file||!agentId)return;setBusy(true);setError("");setNotice("");try{const {inspectCharacterGlb}=await import("@/lib/agents/character-glb");inspectCharacterGlb(await file.arrayBuffer());const {upload}=await import("@vercel/blob/client");const assetId=crypto.randomUUID();const {pathname}=await upload("agent-characters/"+scope+"/"+assetId+".glb",file,{access:"private",handleUploadUrl:endpoint+"-upload",contentType:"model/gltf-binary"});const res=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pathname,assetId})});if(!res.ok)throw new Error("Character could not be saved");setNotice("Character saved.");}catch(e){setError(e instanceof Error?e.message:"Save failed");}finally{setBusy(false);}}
+  const [scope,setScope]=useState("");
+  useEffect(()=>{if(!agentId)return;let active=true;fetch(endpoint+"-upload",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(v=>{if(active&&typeof v?.scope==="string")setScope(v.scope);}).catch(()=>{});return()=>{active=false;};},[agentId,endpoint]);
   return <section className="rounded-xl border border-cyan-400/30 bg-black/20 p-3 space-y-2">
     <label className="block text-sm font-semibold text-cyan-200">3D character preview</label>
-    <input type="file" accept=".glb,model/gltf-binary" aria-label="Select GLB character" onChange={async e => {
+    <input type="file" accept=".glb,model/gltf-binary" aria-label="Select GLB character" disabled={busy} onChange={async e => {
       const input = e.currentTarget;
       const next = input.files?.[0];
       input.value = "";
@@ -3015,10 +3022,10 @@ function AgentCharacterDraft() {
       if (!next.name.toLowerCase().endsWith(".glb") || next.size < 12 || next.size > 50 * 1024 * 1024) { setError("Choose a GLB file up to 50 MB."); return; }
       const header = new DataView(await next.slice(0, 12).arrayBuffer());
       if (header.getUint32(0, true) !== 0x46546c67 || header.getUint32(4, true) !== 2 || header.getUint32(8, true) !== next.size) { setError("Invalid GLB 2.0 header."); return; }
-      setFile(next);
+      try { const {inspectCharacterGlb}=await import("@/lib/agents/character-glb"); inspectCharacterGlb(await next.arrayBuffer()); setFile(next); } catch(e) {setError(e instanceof Error?e.message:"Invalid character");}
     }} className="block text-xs text-white/70" />
     {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
     {file && <><AgentGlbPreview file={file} heightClassName="h-80" /><button type="button" onClick={() => setFile(null)} className="text-xs text-cyan-200">Remove preview</button></>}
-    <p className="text-xs text-white/60">Local preview only. The model is not uploaded or saved to the agent yet.</p>
+    <div className="flex gap-2"><button type="button" disabled={busy||!file||!scope} onClick={save} className="rounded-lg bg-cyan-500 px-3 py-2 text-black disabled:opacity-40">Save character</button><button type="button" disabled={busy||!agentId||!scope} onClick={restore} className="rounded-lg border border-cyan-400 px-3 py-2 disabled:opacity-40">Restore character</button></div>{notice && <p role="status">{notice}</p>}<p className="text-xs text-white/60">{scope?"Private character storage enabled.": "Local preview only. Private storage is not enabled for this agent."}</p>
   </section>;
 }
