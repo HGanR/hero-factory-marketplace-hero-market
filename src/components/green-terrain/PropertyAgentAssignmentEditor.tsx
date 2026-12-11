@@ -4,7 +4,7 @@ type NPC = { npcId: string; name: string; isActive: boolean };
 type Placement = { elementKey: string; glbUrl: string };
 type Assignment = { agentId: string; status: "published" | "unlisted" } | null;
 /** Admin-only editor. Server rechecks all world, building and agent permissions. */
-export default function PropertyAgentAssignmentEditor({ worldId }: { worldId: string }) {
+export default function PropertyAgentAssignmentEditor({ worldId, embedded=false }: { worldId: string; embedded?:boolean }) {
   const [buildings, setBuildings] = useState<Placement[]>([]);
   const [agents, setAgents] = useState<NPC[]>([]);
   const [buildingId, setBuildingId] = useState("");
@@ -51,7 +51,7 @@ export default function PropertyAgentAssignmentEditor({ worldId }: { worldId: st
     } catch (e) { setNotice(e instanceof Error ? e.message : "Save failed"); }
     finally { setBusy(false); }
   }
-  return <details style={{ position: "absolute", top: 110, right: 18, zIndex: 80, background: "#0d1929", color: "#fff", padding: 12, borderRadius: 10, width: 290, maxWidth: "90vw" }}>
+  return <details className={embedded?"town-command-section":undefined} style={embedded?undefined:{ position: "absolute", top: 110, right: 18, zIndex: 80, background: "#0d1929", color: "#fff", padding: 12, borderRadius: 10, width: 290, maxWidth: "90vw" }}>
     <summary style={{ cursor: "pointer", fontWeight: 700 }}>Assign Property Agent</summary>
     <label style={{ display: "block", marginTop: 12 }}>Building
       <select aria-label="Building" value={buildingId} onChange={e => setBuildingId(e.target.value)} style={{ display: "block", width: "100%", color: "#f8fafc", background: "#17263d", border: "1px solid #64748b", borderRadius: 6, padding: 7, marginTop: 4 }}>
