@@ -664,6 +664,7 @@ interface SceneProps {
   meridianElevatorFloor: number;
   troothhertzElevatorFloor: number;
   isEditorMode: boolean;
+  busTestMode: boolean;
   onSelectTree: (id: number | null) => void;
   onMoveTree: (id: number, pos: [number,number,number], saveHistory?: boolean) => void;
   onSelectObject: (id: string | null) => void;
@@ -803,7 +804,7 @@ function Scene(props: SceneProps) {
       {props.oasisPreview && <><OasisPlatform /><MetropolisRim /></>}
       <TownIntersection/><AmbientTown layout={props.layout}/>
       {props.insideBuilding !== "stadium" && <Suspense fallback={null}><NeonBulletExpress width={props.layout.ambient.railWidth} depth={props.layout.ambient.railLength} x={props.layout.ambient.railX} z={props.layout.ambient.railZ} speed={props.layout.ambient.railSpeed}/></Suspense>}
-      <ImportedTownModels roads={props.layout.objects} onEnterBuilding={props.cameraState==="world"?props.onEnterOffice:undefined} selectedAirportKey={props.selectedAirportKey} selectedAirportPart={props.selectedAirportPart} onSelectAirport={props.onSelectAirport} editorMode={props.isEditorMode} placements={props.layout.imports.filter(p=>props.oasisPreview||p.position[1]<OASIS_HEIGHT)} onFocusAirport={props.onFocusAirport} canFocusAirport={props.cameraState==="world"}/>
+      <ImportedTownModels busTestMode={props.busTestMode} roads={props.layout.objects} onEnterBuilding={props.cameraState==="world"?props.onEnterOffice:undefined} selectedAirportKey={props.selectedAirportKey} selectedAirportPart={props.selectedAirportPart} onSelectAirport={props.onSelectAirport} editorMode={props.isEditorMode} placements={props.layout.imports.filter(p=>props.oasisPreview||p.position[1]<OASIS_HEIGHT)} onFocusAirport={props.onFocusAirport} canFocusAirport={props.cameraState==="world"}/>
       {Object.entries(props.layout.buildings).filter(([,frame])=>frame.visible).map(([id,frame])=><group key={'interior-'+id} position={frame.position} rotation={[0,frame.rotationY,0]} scale={frame.scale}><BuildingInteriorLayer value={frame.interior} allowPosition/>{props.isEditorMode&&(({'nexus-tower':props.nexusSelected,'meridian-tower':props.meridianSelected,'troothhertz-tower':props.troothhertzSelected,'stadium-elyseum':props.stadiumSelected,'veritas-school':props.veritasSelected} as Record<string,boolean>)[id])&&<mesh name={'Building selection ring '+id} position={[0,.12,0]} rotation={[-Math.PI/2,0,0]} raycast={()=>{}}><ringGeometry args={[id==='stadium-elyseum'?74:id==='veritas-school'?38:14,id==='stadium-elyseum'?74.5:id==='veritas-school'?38.5:14.3,96]}/><meshBasicMaterial color="#ffdd44" transparent opacity={.85} side={THREE.DoubleSide} depthWrite={false}/></mesh>}</group>)}
       {/* Bridges connecting TROO CENTER to N/S/E/W plains */}
       <Bridge start={[0, 0, 0]} end={[0, 0, -200]} />
@@ -1336,6 +1337,7 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
   const [troothhertzElevatorFloor, setTroothhertzElevatorFloor] = useState(0);
 
   const [isEditorMode, setIsEditorMode] = useState(false);
+  const [busTestMode,setBusTestMode]=useState(false);
   const [snapToPosition, setSnapToPosition] = useState<[number, number, number] | null>(null);
   const currentWorldId = GREEN_WORLD_ID;
 
@@ -1881,6 +1883,7 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
           meridianElevatorFloor={meridianElevatorFloor}
           troothhertzElevatorFloor={troothhertzElevatorFloor}
           isEditorMode={!readOnly&&isEditorMode}
+          busTestMode={!readOnly&&!!presenceView.profile?.admin&&busTestMode}
           onSelectTree={handleSelectTree}
           onMoveTree={handleMoveTree}
           onSelectObject={handleSelectObject}
@@ -2062,6 +2065,7 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
         onGridSizeChange={setGridSize}
       />}
 
+      {!readOnly&&presenceView.profile?.admin&&<button type="button" aria-pressed={busTestMode} onClick={()=>{setBusTestMode(v=>!v);setIsEditorMode(false);}} style={{position:'absolute',left:18,bottom:150,zIndex:95,background:'#102030',color:'white',border:'1px solid #13d9f5',padding:10,borderRadius:8}}>{busTestMode?'Stop Bus Test':'Start Bus Test'}</button>}
       {!readOnly&&<details aria-label="Town presentation settings" style={{position:"absolute",right:18,top:114,zIndex:30,background:"#102030ed",color:"white",padding:10,borderRadius:12,maxHeight:"min(55vh,440px)",overflow:"auto",width:"min(300px,calc(100vw - 36px))",boxSizing:"border-box",fontSize:12}}>
         <summary style={{cursor:"pointer",fontWeight:700,fontSize:13}}>Town presentation</summary><p>Saved revision {revision}. Switches take effect for visitors after Save World Layout.</p>
         <details><summary>Neon Bullet Express</summary>{([{key:'railWidth',label:'Route half-width',min:170,max:195,def:190},{key:'railLength',label:'Route half-length',min:170,max:195,def:190},{key:'railX',label:'East/west offset',min:-40,max:40,def:0},{key:'railZ',label:'North/south offset',min:-40,max:40,def:0},{key:'railSpeed',label:'Train speed',min:0,max:40,def:18}] as const).map(s=><label key={s.key} style={{display:'block'}}>{s.label}: {ambient[s.key]??s.def}<input aria-label={s.label} style={{width:'100%'}} type="range" min={s.min} max={s.max} value={ambient[s.key]??s.def} onPointerDown={()=>saveToHistory()} onChange={e=>setAmbient(v=>({...v,[s.key]:Number(e.target.value)}))}/></label>)}</details><label style={{display:'block'}}>Fog density {ambient.fogDensity??35}%<input aria-label="Fog density" style={{width:'100%'}} type="range" min={0} max={100} value={ambient.fogDensity??35} onPointerDown={()=>saveToHistory()} onChange={e=>setAmbient(v=>({...v,fogDensity:Number(e.target.value)}))}/></label><label><input type="checkbox" checked={ambient.sidewalks} onChange={e=>{saveToHistory();setAmbient(v=>({...v,sidewalks:e.target.checked,enabled:e.target.checked&&v.enabled}))}}/> Sidewalks alongside streets</label><br/>

@@ -8,7 +8,7 @@ import {trafficTime} from '@/lib/troo-world/traffic-signals';
 import {transitSettings} from '@/lib/troo-world/transit-settings';
 import {onRoad,roadsFor} from '@/lib/troo-world/ambient-town';
 import type {GreenLayout} from '@/lib/troo-world/green-terrain-layout';
-export default function TransitBusModel({placement,roads=[],editorMode,selected}:{placement:GreenLayout['imports'][number];roads?:GreenLayout['objects'];editorMode:boolean;selected:boolean}){
+export default function TransitBusModel({placement,roads=[],editorMode,selected,testMode=false}:{placement:GreenLayout['imports'][number];roads?:GreenLayout['objects'];editorMode:boolean;selected:boolean;testMode?:boolean}){
  const{scene,animations}=useGLTF(placement.glbUrl),motion=useRef<THREE.Group>(null),[reduced,setReduced]=useState(false),settings=transitSettings(placement);
  const model=useMemo(()=>{const object=scene.clone(true),materials:THREE.Material[]=[],bySource=new Map<THREE.Material,THREE.Material>(),signs:THREE.MeshStandardMaterial[]=[],textures=new Map<string,THREE.CanvasTexture>();
   object.userData.townSolid=true;
@@ -24,9 +24,9 @@ export default function TransitBusModel({placement,roads=[],editorMode,selected}
  const generations=useRef(new WeakMap<object,number>());
  useEffect(()=>{const n=(generations.current.get(model)??0)+1;generations.current.set(model,n);return()=>queueMicrotask(()=>{if(generations.current.get(model)===n)model.dispose();});},[model]);
  useEffect(()=>{const media=matchMedia('(prefers-reduced-motion: reduce)'),update=()=>setReduced(media.matches);update();media.addEventListener('change',update);return()=>media.removeEventListener('change',update)},[]);
- const service=useMemo(()=>createTransitService(placement,{objects:roads}),[placement,roads]);
+ const service=useMemo(()=>createTransitService(placement,{objects:roads},testMode?trafficTime():undefined),[placement,roads,testMode]);
  const local=useMemo(()=>new THREE.Vector3(),[]),road=useMemo(()=>transitCorridor(placement,{objects:roads}),[placement,roads]),parkOnRoad=useMemo(()=>onRoad(placement.position,roadsFor({objects:roads}),0),[placement,roads]);
- useFrame((_,delta)=>{const root=motion.current;if(!root)return;const pose=service(trafficTime()),running=!editorMode&&!reduced&&settings.enabled&&!!pose;
+ useFrame((_,delta)=>{const root=motion.current;if(!root)return;const pose=service(trafficTime()),running=!editorMode&&(testMode||(!reduced&&settings.enabled))&&!!pose;
   if(running&&pose){const dx=pose.position[0]-placement.position[0],dz=pose.position[2]-placement.position[2],c=Math.cos(placement.rotationY),s=Math.sin(placement.rotationY);local.set((dx*c-dz*s)/placement.scale,(pose.position[1]-placement.position[1])/placement.scale,(dx*s+dz*c)/placement.scale);root.position.copy(local);root.rotation.y=pose.yaw-placement.rotationY;root.visible=pose.visible;root.userData.destination=pose.destination;model.setDestination(pose.destination);if(!pose.stopped&&pose.visible)model.mixer.update(delta*settings.speed/(8*placement.scale));}
   else{root.visible=true;root.position.set(0,0,0);root.rotation.y=0;if(road&&parkOnRoad)root.position.y=(road.height+.01)/placement.scale;model.setDestination(transitPose(placement,{objects:roads},0,road)?.destination??'TROO NORTH');}
   root.userData.moving=running&&!!pose?.visible&&!pose.stopped;root.userData.running=running;root.userData.stopped=pose?.stopped;root.userData.onBreak=pose?.onBreak;

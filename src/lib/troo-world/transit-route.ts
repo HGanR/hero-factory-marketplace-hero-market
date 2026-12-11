@@ -30,7 +30,7 @@ type Placement=GreenLayout['imports'][number];
 type Corridor=NonNullable<ReturnType<typeof transitCorridor>>;
 export type TransitServicePose={position:Vec3;yaw:number;visible:boolean;destination:string;stopped:boolean;onBreak:boolean;breakRemaining:number;axis:TrafficAxis};
 /** Cache the exact timetable; no frame integration, drift or per-visitor route clock. */
-export function createTransitService(p:Placement,layout:Pick<GreenLayout,'objects'>){
+export function createTransitService(p:Placement,layout:Pick<GreenLayout,'objects'>,testStart?:number){
  const settings=transitSettings(p),both=settings.axis==='both';
  const corridors={
   'north-south':transitCorridor({...p,transit:{...settings,axis:'north-south'}},layout),
@@ -50,9 +50,9 @@ export function createTransitService(p:Placement,layout:Pick<GreenLayout,'object
   const first=leg(start,axis,sign);if(!first)return null;
   const second=both?leg(first.end+2,'east-west',-1):null;if(both&&!second)return null;
   const end=second?.end??first.end;
-  return{start,first,second,end,next:end+(both?TRANSIT_BREAK_SECONDS:2),returning};
+  return{start,first,second,end,next:end+(both&&testStart===undefined?TRANSIT_BREAK_SECONDS:2),returning};
  }
- let current=plan(0);
+ let current=plan(testStart??0);
  function pose(l:NonNullable<ReturnType<typeof leg>>,time:number):TransitServicePose{
   const {road,sign}=l,sin=Math.sin(road.yaw),cos=Math.cos(road.yaw);
   const stopped=time>=l.arrival&&time<l.entry;
@@ -61,7 +61,7 @@ export function createTransitService(p:Placement,layout:Pick<GreenLayout,'object
  }
  return(time:number):TransitServicePose|null=>{
   if(!Number.isFinite(time)||time<0)return null;
-  if(!current||time<current.start)current=plan(0);
+  if(!current||time<current.start)current=plan(testStart??0);
   while(current&&time>=current.next)current=plan(current.next,!both&&settings.mode==='shuttle'?!current.returning:false);
   if(!current)return null;
   if(time<current.first.end)return pose(current.first,time);
