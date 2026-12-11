@@ -1793,19 +1793,22 @@ function AgentsPageContent() {
   }, [consultantId]);
 
   return (
-    <div className="min-h-screen bg-black text-white">
-      <div className="pointer-events-none fixed inset-0 opacity-30">
-        <div className="absolute -top-24 -left-24 h-80 w-80 rounded-full bg-cyan-500 blur-[90px]" />
-        <div className="absolute top-40 -right-24 h-96 w-96 rounded-full bg-orange-500 blur-[110px]" />
+    <div className="min-h-screen bg-[#030812] text-white">
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_0%,#164e63_0%,#071426_40%,#030812_78%)]" />
+        <div className="absolute inset-x-0 bottom-0 h-[45vh] opacity-20 [background-image:linear-gradient(#22d3ee55_1px,transparent_1px),linear-gradient(90deg,#22d3ee55_1px,transparent_1px)] [background-size:64px_64px] [transform:perspective(400px)_rotateX(45deg)] origin-bottom" />
+        <div className="absolute inset-y-0 left-[4%] w-px bg-gradient-to-b from-transparent via-cyan-300/50 to-transparent" />
+        <div className="absolute inset-y-0 right-[4%] w-px bg-gradient-to-b from-transparent via-cyan-300/50 to-transparent" />
       </div>
 
       <div className="relative mx-auto max-w-[1400px] px-4 py-6">
         <div className="mb-4">
           <ActiveClientIndicator compact />
         </div>
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-cyan-300/30 bg-slate-950/75 p-5 shadow-[0_0_35px_#0891b225] backdrop-blur-xl">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">AI Agents</h1>
+            <p className="mb-2 text-xs font-medium tracking-[0.25em] text-cyan-300">HERO FACTORY / CREATION SYSTEM</p>
+            <h1 className="text-3xl font-semibold tracking-tight text-cyan-50">AI Agent Studio</h1>
             <p className="mt-1 text-sm text-white/60">
               Private-by-default agent builder • assign to your sites • deploy a widget
             </p>
@@ -1820,7 +1823,7 @@ function AgentsPageContent() {
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/app/agents/overview"
               className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm hover:bg-white/10"
@@ -1862,7 +1865,7 @@ function AgentsPageContent() {
 
         <div className="mt-6 grid grid-cols-12 gap-4">
           <div className="col-span-12 md:col-span-3">
-            <div className="rounded-2xl border border-white/10 bg-white/5 mb-4">
+            <div className="rounded-2xl border border-cyan-300/20 bg-slate-950/75 backdrop-blur-md mb-4">
               <div className="flex items-center justify-between border-b border-white/10 p-3">
                 <div className="text-sm font-semibold">Platform NPCs</div>
                 <span className="text-[10px] text-white/40">oasis / Troo / trust</span>
@@ -1934,7 +1937,7 @@ function AgentsPageContent() {
               </div>
             </div>
 
-            <div className="rounded-2xl border border-white/10 bg-white/5">
+            <div className="rounded-2xl border border-cyan-300/20 bg-slate-950/75 backdrop-blur-md">
               <div className="flex items-center justify-between border-b border-white/10 p-3">
                 <div className="text-sm font-semibold">Your Agents</div>
                 <button onClick={loadAgents} className="text-xs text-white/60 hover:text-white">
@@ -1991,7 +1994,7 @@ function AgentsPageContent() {
               </div>
             </div>
 
-            <div className="mt-4 rounded-2xl border border-white/10 bg-white/5">
+            <div className="mt-4 rounded-2xl border border-cyan-300/20 bg-slate-950/75 backdrop-blur-md">
               <div className="border-b border-white/10 p-3 text-sm font-semibold">
                 Templates
               </div>
@@ -2000,7 +2003,7 @@ function AgentsPageContent() {
                   <button
                     key={t.id}
                     onClick={() => createAgentFromTemplate(t.id)}
-                    className="w-full rounded-xl border border-orange-400/25 bg-orange-500/10 p-3 text-left hover:bg-orange-500/15"
+                    className="w-full rounded-xl border border-cyan-400/25 bg-cyan-500/5 p-3 text-left transition-colors hover:border-cyan-300/70 hover:bg-cyan-500/15"
                   >
                     <div className="text-sm font-semibold">{t.name}</div>
                     <div className="mt-1 text-xs text-white/60">{t.description}</div>
@@ -2011,7 +2014,7 @@ function AgentsPageContent() {
           </div>
 
           <div className="col-span-12 md:col-span-6">
-            <div className="rounded-2xl border border-white/10 bg-white/5">
+            <div className="rounded-2xl border border-cyan-300/20 bg-slate-950/75 backdrop-blur-md">
               <div className="border-b border-white/10 p-3">
                 <div className="flex flex-wrap items-center gap-2">
                   {(
@@ -2752,7 +2755,7 @@ function AgentsPageContent() {
           </div>
 
           <div className="col-span-12 md:col-span-3">
-            <div className="rounded-2xl border border-white/10 bg-white/5">
+            <div className="rounded-2xl border border-cyan-300/20 bg-slate-950/75 backdrop-blur-md">
               <div className="border-b border-white/10 p-3">
                 <div className="text-sm font-semibold">Test Chat</div>
                 <div className="mt-1 text-xs text-white/60">
@@ -2886,7 +2889,7 @@ function AgentsPageContent() {
               </div>
             </div>
 
-            <div className="mt-4 rounded-2xl border border-white/10 bg-white/5 p-3 text-xs text-white/60">
+            <div className="mt-4 rounded-2xl border border-cyan-300/20 bg-slate-950/75 backdrop-blur-md p-3 text-xs text-white/60">
               <div className="font-semibold text-white/80">Isolation guarantee</div>
               Every agent query filters by <span className="text-white/80">userId</span>{" "}
               and site bindings verify ownership.
