@@ -85,14 +85,21 @@ export function WorldAssetCatalogPanel({ onAssetPurchased }: WorldAssetCatalogPa
 
   return (
     <div
+      className="world-asset-catalog"
       style={{
         width: "min(340px, calc(100vw - 60px))",
+        padding: 12,
+        border: "1px solid #22d3ee55",
+        borderRadius: 16,
+        background: "linear-gradient(145deg,#102d40cc,#030812ee)",
+        boxShadow: "0 0 24px #0891b233",
         maxHeight: 360,
         fontFamily: "system-ui, sans-serif",
         display: "flex",
         flexDirection: "column",
       }}
     >
+      <style>{`.world-asset-catalog button{transition:box-shadow .18s,border-color .18s}.world-asset-catalog button:not(:disabled):hover{box-shadow:0 0 12px #22d3ee55}.world-asset-catalog button:focus-visible{outline:2px solid #67e8f9;outline-offset:2px}`}</style>
       <div style={{ fontWeight: 700, color: "#e0f4ff", marginBottom: 10, fontSize: 14 }}>
         📦 Asset Catalog
       </div>
@@ -104,12 +111,13 @@ export function WorldAssetCatalogPanel({ onAssetPurchased }: WorldAssetCatalogPa
           <button
             key={cat}
             type="button"
+            aria-pressed={catalogCategory === cat}
             onClick={() => setCatalogCategory(cat)}
             style={{
               padding: "4px 10px",
               fontSize: 11,
-              background: catalogCategory === cat ? "rgba(42,111,189,0.6)" : "rgba(20,40,80,0.5)",
-              border: "1px solid rgba(42,111,189,0.4)",
+              background: catalogCategory === cat ? "rgba(8,145,178,0.45)" : "rgba(3,12,26,0.78)",
+              border: "1px solid rgba(34,211,238,0.4)",
               borderRadius: 6,
               color: "#a0d4ff",
               cursor: "pointer",
@@ -147,8 +155,10 @@ export function WorldAssetCatalogPanel({ onAssetPurchased }: WorldAssetCatalogPa
             <div
               key={a.id}
               style={{
-                padding: "8px 10px",
-                background: "rgba(20,40,80,0.5)",
+                padding: "10px 12px",
+                border: "1px solid #22d3ee33",
+                gap: 8,
+                background: "rgba(3,12,26,0.78)",
                 borderRadius: 8,
                 fontSize: 12,
                 display: "flex",
