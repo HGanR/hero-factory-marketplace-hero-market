@@ -116,11 +116,14 @@ export default function WorldsPage() {
     <div
       style={{
         flex: 1,
-        background: "linear-gradient(135deg, #0a1628 0%, #1a2d4a 100%)",
+        minHeight: "100vh",
+        background: "radial-gradient(ellipse at top, #164e63 0%, #071426 42%, #030812 80%)",
         fontFamily: "system-ui, sans-serif",
       }}
     >
-      <div style={{ maxWidth: 1320, margin: "0 auto", padding: 24 }}>
+      <div className="world-explorer-shell" style={{ maxWidth: 1320, margin: "0 auto", padding: 24 }}>
+        <style>{`.world-explorer-shell a,.world-explorer-shell button{transition:box-shadow .18s,border-color .18s,filter .18s}.world-explorer-shell a:hover,.world-explorer-shell button:not(:disabled):hover{box-shadow:0 0 16px #22d3ee45;filter:brightness(1.12)}.world-explorer-shell a:focus-visible,.world-explorer-shell button:focus-visible{outline:2px solid #67e8f9;outline-offset:3px}`}</style>
+        <p className="mb-2 text-xs tracking-[0.25em] text-cyan-300">HERO FACTORY / WORLD SYSTEM</p>
         <h1 style={{ color: "#e0f4ff", fontSize: 28, fontWeight: 800, marginBottom: 8 }}>
           World Explorer
         </h1>
@@ -139,8 +142,8 @@ export default function WorldsPage() {
         ) : worlds.length === 0 && myWorlds.length === 0 ? (
           <div
             style={{
-              background: "rgba(10,30,60,0.6)",
-              border: "1px solid rgba(42,111,189,0.3)",
+              background: "rgba(3,12,26,0.78)",
+              border: "1px solid rgba(34,211,238,0.25)",
               borderRadius: 12,
               padding: 24,
               color: "rgba(224,244,255,0.8)",
@@ -155,7 +158,7 @@ export default function WorldsPage() {
               <button
                 onClick={handleCreate}
                 style={{
-                  background: "linear-gradient(135deg, #1a3a6b, #2a6fbd)",
+                  background: "linear-gradient(135deg, #164e63, #0e7490)",
                   color: "#fff",
                   border: "none",
                   padding: "10px 20px",
@@ -171,7 +174,7 @@ export default function WorldsPage() {
                 href="/dashboard"
                 style={{
                   display: "inline-block",
-                  background: "linear-gradient(135deg, #1a3a6b, #2a6fbd)",
+                  background: "linear-gradient(135deg, #164e63, #0e7490)",
                   color: "#fff",
                   padding: "10px 20px",
                   borderRadius: 8,
@@ -199,7 +202,7 @@ export default function WorldsPage() {
                   <button
                     onClick={handleCreate}
                     style={{
-                      background: "linear-gradient(135deg, #1a3a6b, #2a6fbd)",
+                      background: "linear-gradient(135deg, #164e63, #0e7490)",
                       color: "#fff",
                       border: "none",
                       borderRadius: 8,
@@ -216,8 +219,8 @@ export default function WorldsPage() {
                     <div
                       key={w.id}
                       style={{
-                        background: "rgba(20,50,90,0.6)",
-                        border: "1px solid rgba(42,111,189,0.5)",
+                        background: "rgba(3,12,26,0.78)",
+                        border: "1px solid rgba(34,211,238,0.45)",
                         borderRadius: 12,
                         padding: 16,
                         display: "flex",
@@ -240,8 +243,8 @@ export default function WorldsPage() {
                         <Link
                           href={`/worlds/${w.id}`}
                           style={{
-                            background: "rgba(42,111,189,0.8)",
-                            border: "1px solid rgba(42,111,189,0.5)",
+                            background: "rgba(8,145,178,0.22)",
+                            border: "1px solid rgba(34,211,238,0.45)",
                             borderRadius: 8,
                             padding: "8px 14px",
                             color: "#fff",
@@ -255,8 +258,8 @@ export default function WorldsPage() {
                         <Link
                           href={`/worlds/${w.id}/edit`}
                           style={{
-                            background: "rgba(42,111,189,0.8)",
-                            border: "1px solid rgba(42,111,189,0.5)",
+                            background: "rgba(8,145,178,0.22)",
+                            border: "1px solid rgba(34,211,238,0.45)",
                             borderRadius: 8,
                             padding: "8px 14px",
                             color: "#fff",
@@ -303,8 +306,8 @@ export default function WorldsPage() {
                 key={w.id}
                 href={`/worlds/${w.id}`}
                 style={{
-                  background: "rgba(10,30,60,0.6)",
-                  border: "1px solid rgba(42,111,189,0.3)",
+                  background: "rgba(3,12,26,0.78)",
+                  border: "1px solid rgba(34,211,238,0.25)",
                   borderRadius: 12,
                   padding: 16,
                   color: "#e0f4ff",
@@ -343,8 +346,8 @@ export default function WorldsPage() {
         >
           <div
             style={{
-              background: "linear-gradient(135deg, #0a1628 0%, #1a2d4a 100%)",
-              border: "1px solid rgba(42,111,189,0.5)",
+              background: "radial-gradient(ellipse at top, #164e63 0%, #071426 42%, #030812 80%)",
+              border: "1px solid rgba(34,211,238,0.45)",
               borderRadius: 12,
               padding: 24,
               maxWidth: 420,
@@ -373,7 +376,7 @@ export default function WorldsPage() {
                   flex: 1,
                   padding: "10px 12px",
                   background: "rgba(10,30,60,0.8)",
-                  border: "1px solid rgba(42,111,189,0.5)",
+                  border: "1px solid rgba(34,211,238,0.45)",
                   borderRadius: 8,
                   color: "#e0f4ff",
                   fontSize: 13,
@@ -384,7 +387,7 @@ export default function WorldsPage() {
                 onClick={() => copyShareLink(publishResult.shareUrl)}
                 style={{
                   padding: "10px 16px",
-                  background: "linear-gradient(135deg, #1a3a6b, #2a6fbd)",
+                  background: "linear-gradient(135deg, #164e63, #0e7490)",
                   border: "none",
                   borderRadius: 8,
                   color: "#fff",
@@ -419,7 +422,7 @@ export default function WorldsPage() {
                 style={{
                   padding: "8px 16px",
                   background: "rgba(60,80,100,0.5)",
-                  border: "1px solid rgba(42,111,189,0.5)",
+                  border: "1px solid rgba(34,211,238,0.45)",
                   borderRadius: 8,
                   color: "#e0f4ff",
                   fontSize: 13,
