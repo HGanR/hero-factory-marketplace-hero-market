@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import BuildingPicker from '@/components/world-editor/BuildingPicker';
 import Link from "next/link";
+import WorldAgentCarousel from "@/components/world-explorer/WorldAgentCarousel";
 
 interface WorldSummary {
   id: string;
@@ -132,6 +133,7 @@ export default function WorldsPage() {
 
         {worldsError && <div role="alert" style={{color:"#ffb8b8",marginBottom:16}}>{worldsError} <button onClick={load}>Retry</button></div>}
         <BuildingPicker authenticated={!loading && isAuthenticated}/>
+        {!loading && isAuthenticated && <WorldAgentCarousel />}
         {loading ? (
           <div style={{ color: "rgba(224,244,255,0.6)", fontSize: 14 }}>Loading...</div>
         ) : worlds.length === 0 && myWorlds.length === 0 ? (
