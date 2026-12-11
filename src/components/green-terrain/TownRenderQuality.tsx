@@ -26,6 +26,6 @@ export default function TownRenderQuality(){
   return()=>{pipeline.current=null;scene.environment=previous;scene.environmentIntensity=intensity;reflection.dispose();bloom.dispose();output.dispose();composer.dispose()};
  },[gl,scene,camera]);
  useEffect(()=>{pipeline.current?.setPixelRatio(Math.min(gl.getPixelRatio(),1.5));pipeline.current?.setSize(size.width,size.height)},[gl,size.width,size.height,camera,scene]);
- useFrame(()=>{if(pipeline.current)pipeline.current.render();else gl.render(scene,camera)},1);
+ useFrame(()=>{if(pipeline.current && new URLSearchParams(window.location.search).get("render")!=="direct")pipeline.current.render();else gl.render(scene,camera)},1);
  return null;
 }
