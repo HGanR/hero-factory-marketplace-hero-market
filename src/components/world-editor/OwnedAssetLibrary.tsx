@@ -36,7 +36,7 @@ function TownPlacement({asset}:{asset:OwnedAsset}) {
   }catch(e){setNotice(e instanceof Error?e.message:"Request failed")}finally{setBusy(false)}
  }
  return <div style={{padding:"4px 8px",fontSize:11,color:"#a0d4ff"}}>
- {status?<p role="status">TROO-TOWN request: {status}</p>:<button type="button" disabled={!ready||busy} onClick={()=>void submit()} style={{width:"100%",padding:8,border:"1px solid #38a4d5",borderRadius:6,color:"#a0d4ff",background:"rgba(42,111,189,0.2)"}}>{busy?"Submitting…":"Request TROO-TOWN Placement"}</button>}
+ {status?<p role="status">TROO-TOWN request: {status}</p>:<button type="button" disabled={!ready||busy} onClick={()=>void submit()} style={{width:"100%",padding:8,border:"1px solid #38a4d5",borderRadius:6,color:"#a0d4ff",background:"rgba(34,211,238,0.2)"}}>{busy?"Submitting…":"Request TROO-TOWN Placement"}</button>}
  {notice&&<p role="status">{notice}</p>}
  </div>;
 }
@@ -133,16 +133,17 @@ export function OwnedAssetLibrary({
   }
 
   const wrapperStyle: React.CSSProperties = embedded
-    ? { width: 280, fontFamily: "system-ui, sans-serif" }
+    ? { width: "min(280px, calc(100vw - 48px))", fontFamily: "system-ui, sans-serif" }
     : {
         position: "absolute",
         top: 60,
         left: 12,
         width: 200,
         maxHeight: "calc(100vh - 140px)",
-        background: "rgba(10,20,40,0.92)",
+        background: "linear-gradient(145deg,#102d40ee,#030812f5)",
+        boxShadow: "0 0 24px #0891b233",
         backdropFilter: "blur(10px)",
-        border: "1px solid rgba(42,111,189,0.5)",
+        border: "1px solid rgba(34,211,238,0.5)",
         borderRadius: 12,
         padding: 12,
         overflowY: "auto",
@@ -151,7 +152,8 @@ export function OwnedAssetLibrary({
       };
 
   return (
-    <div style={wrapperStyle}>
+    <div className="owned-asset-library" style={wrapperStyle}>
+      <style>{`.owned-asset-library button{transition:box-shadow .18s,border-color .18s}.owned-asset-library button:not(:disabled):hover{box-shadow:0 0 12px #22d3ee55}.owned-asset-library button:focus-visible{outline:2px solid #67e8f9;outline-offset:2px}.owned-asset-library button:disabled{opacity:.6}`}</style>
       {!embedded && (
         <div style={{ fontWeight: 700, color: "#e0f4ff", marginBottom: 8, fontSize: 13 }}>
           📦 Owned Assets
@@ -162,11 +164,12 @@ export function OwnedAssetLibrary({
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <button
+            aria-expanded={showCatalog}
             onClick={() => setShowCatalog(!showCatalog)}
             style={{
               padding: "6px 10px",
-              background: showCatalog ? "rgba(16,185,129,0.3)" : "rgba(42,111,189,0.2)",
-              border: `1px solid ${showCatalog ? "#10b981" : "rgba(42,111,189,0.5)"}`,
+              background: showCatalog ? "rgba(16,185,129,0.3)" : "rgba(34,211,238,0.2)",
+              border: `1px solid ${showCatalog ? "#10b981" : "rgba(34,211,238,0.5)"}`,
               borderRadius: 6,
               color: showCatalog ? "#6ee7b7" : "#a0d4ff",
               fontSize: 11,
@@ -187,12 +190,13 @@ export function OwnedAssetLibrary({
                   <button
                     key={cat}
                     type="button"
+                    aria-pressed={catalogCategory === cat}
                     onClick={() => setCatalogCategory(cat)}
                     style={{
                       padding: "2px 6px",
                       fontSize: 10,
-                      background: catalogCategory === cat ? "rgba(42,111,189,0.6)" : "rgba(20,40,80,0.5)",
-                      border: "1px solid rgba(42,111,189,0.4)",
+                      background: catalogCategory === cat ? "rgba(34,211,238,0.6)" : "rgba(3,12,26,0.5)",
+                      border: "1px solid rgba(34,211,238,0.4)",
                       borderRadius: 4,
                       color: "#a0d4ff",
                       cursor: "pointer",
@@ -221,7 +225,7 @@ export function OwnedAssetLibrary({
                       key={a.id}
                       style={{
                         padding: "6px 8px",
-                        background: "rgba(20,40,80,0.5)",
+                        background: "rgba(3,12,26,0.5)",
                         borderRadius: 6,
                         fontSize: 11,
                         display: "flex",
@@ -263,11 +267,12 @@ export function OwnedAssetLibrary({
             </div>
           )}
           <button
+            aria-pressed={!selectedAssetId}
             onClick={() => onSelectAsset(null)}
             style={{
               padding: "6px 10px",
-              background: selectedAssetId ? "rgba(42,111,189,0.2)" : "rgba(42,111,189,0.5)",
-              border: "1px solid rgba(42,111,189,0.5)",
+              background: selectedAssetId ? "rgba(34,211,238,0.2)" : "rgba(34,211,238,0.5)",
+              border: "1px solid rgba(34,211,238,0.5)",
               borderRadius: 6,
               color: "#a0d4ff",
               fontSize: 11,
@@ -280,11 +285,12 @@ export function OwnedAssetLibrary({
           {!checkoutAssetId && assets.map((a) => (
             <div key={a.id}>
             <button
+              aria-pressed={selectedAssetId === a.id}
               onClick={() => onSelectAsset(a.id)}
               style={{
                 padding: "8px 10px",
-                background: selectedAssetId === a.id ? "rgba(42,111,189,0.5)" : "rgba(20,40,80,0.6)",
-                border: `1px solid ${selectedAssetId === a.id ? "#5a9fd4" : "rgba(42,111,189,0.3)"}`,
+                background: selectedAssetId === a.id ? "rgba(34,211,238,0.5)" : "rgba(3,12,26,0.6)",
+                border: `1px solid ${selectedAssetId === a.id ? "#67e8f9" : "rgba(34,211,238,0.3)"}`,
                 borderRadius: 8,
                 color: "#e0f4ff",
                 fontSize: 12,
@@ -296,16 +302,17 @@ export function OwnedAssetLibrary({
                 gap: 8,
               }}
             >
-              <span
+              {a.previewImageUrl ? <img src={a.previewImageUrl} alt="" loading="lazy" style={{width:48,height:48,objectFit:"contain",border:"1px solid #22d3ee66",borderRadius:8,background:"#030812",flexShrink:0}} /> : <span
                 style={{
                   width: 24,
                   height: 24,
-                  background: "#2a6fbd",
+                  background: "radial-gradient(ellipse at center,#22d3ee,#164e63)",
+                  boxShadow: "0 0 8px #22d3ee55",
                   borderRadius: 4,
                   flexShrink: 0,
                 }}
-              />
-              <span style={{ fontWeight: 600 }}>{a.name}</span>
+              />}
+              <span style={{ fontWeight: 600, overflowWrap:"anywhere" }}>{a.name}</span>
             </button>
             {a.category==="building" && /^[0-9a-f-]{36}$/i.test(a.id) && <TownPlacement asset={a}/>}
             </div>
