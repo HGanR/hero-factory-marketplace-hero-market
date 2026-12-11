@@ -1797,6 +1797,11 @@ function AgentsPageContent() {
     <div className="studio-glass min-h-screen bg-[#030812] text-white">
       <style>{`
         .studio-glass .studio-stage { border:1px solid rgba(103,232,249,.24); border-radius:18px; overflow:hidden; background:linear-gradient(135deg,rgba(125,211,252,.13),rgba(7,16,35,.65) 50%,rgba(139,92,246,.12)); backdrop-filter:blur(20px) saturate(145%); box-shadow:inset 0 1px 0 rgba(224,242,254,.22),0 8px 24px rgba(0,0,0,.25); }
+        .studio-glass .studio-stage { border-color:rgba(34,211,238,.68); transition:border-color .2s,box-shadow .2s; }
+        .studio-glass .studio-stage:hover, .studio-glass .studio-stage:focus-within { border-color:#67e8f9; box-shadow:0 0 20px #22d3ee66,inset 0 0 12px #22d3ee22; }
+        .studio-glass .character-studio article { max-width:none; border-color:#22d3ee; }
+        .studio-glass .character-studio article > div:first-of-type { border-color:#67e8f9; }
+        .studio-glass .character-studio article > div:first-of-type > .aspect-\\[3\\/4\\] { aspect-ratio:auto; height:clamp(420px,60vh,680px); max-height:none; }
         .studio-glass .studio-stage-open { border-color:rgba(103,232,249,.75); box-shadow:0 0 22px rgba(34,211,238,.16),inset 0 1px 0 rgba(224,242,254,.3); }
         .studio-glass .studio-stage-trigger { display:flex; width:100%; min-height:64px; align-items:center; gap:12px; padding:12px 16px; font-size:15px; font-weight:600; color:#e0faff; }
         .studio-glass .studio-stage-number { font-size:20px; font-weight:300; color:#67e8f9; font-variant-numeric:tabular-nums; }
@@ -3023,8 +3028,8 @@ function AgentCharacterDraft({agentId,avatarUrl,agentName,agentDescription,agent
   async function save(){if(!file||!agentId)return;setBusy(true);setError("");setNotice("");try{const {inspectCharacterGlb}=await import("@/lib/agents/character-glb");inspectCharacterGlb(await file.arrayBuffer());const {upload}=await import("@vercel/blob/client");const assetId=crypto.randomUUID();const {pathname}=await upload("agent-characters/"+scope+"/"+assetId+".glb",file,{access:"private",handleUploadUrl:endpoint+"-upload",contentType:"model/gltf-binary"});const res=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pathname,assetId,defaultClip})});if(!res.ok)throw new Error("Character could not be saved");setNotice("Character saved.");}catch(e){setError(e instanceof Error?e.message:"Save failed");}finally{setBusy(false);}}
   const [scope,setScope]=useState("");
   useEffect(()=>{if(!agentId)return;let active=true;fetch(endpoint+"-upload",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(v=>{if(active&&typeof v?.scope==="string")setScope(v.scope);}).catch(()=>{});return()=>{active=false;};},[agentId,endpoint]);
-  return <section className="relative overflow-hidden rounded-3xl border border-cyan-300/60 bg-[radial-gradient(ellipse_at_top,#164e63_0%,#071525_45%,#020617_80%)] p-5 space-y-4 shadow-[0_0_35px_#0891b240,inset_0_0_25px_#22d3ee20]">
-    <AgentIdentityCard name={agentName} description={agentDescription} status={agentStatus} avatarUrl={avatarUrl} model={file ? <AgentGlbPreview file={file} heightClassName="h-96" /> : undefined} />
+  return <section className="character-studio relative overflow-hidden rounded-2xl border border-cyan-300/80 bg-[radial-gradient(ellipse_at_top,#164e63_0%,#071525_45%,#020617_80%)] p-5 space-y-4 shadow-[0_0_35px_#0891b240,inset_0_0_25px_#22d3ee20]">
+    <AgentIdentityCard name={agentName} description={agentDescription} status={agentStatus} avatarUrl={avatarUrl} model={file ? <AgentGlbPreview file={file} heightClassName="h-[clamp(420px,60vh,680px)]" /> : undefined} />
     <label className="block text-sm font-semibold text-cyan-200">01 / Import 3D character</label>
     <input type="file" accept=".glb,model/gltf-binary" aria-label="Select GLB character" disabled={busy} onChange={async e => {
       const input = e.currentTarget;
