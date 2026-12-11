@@ -1,6 +1,4 @@
 "use client";
-import {Canvas as JarvaCanvas} from "@react-three/fiber";
-import JarvaPrimitive from "@/components/green-terrain/JarvaPrimitive";
 import { createPortal } from "react-dom";
 
 import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -3056,7 +3054,7 @@ function WorldDeploymentPanel({agentId}:{agentId:string}){
  async function assign(assetId:string){setBusy(true);setMessage("");try{const r=await fetch("/api/world-assets/property-agent",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({assetId,agentId})});const j=await r.json();if(!r.ok)throw Error(j.error||"Assignment failed");await load();setMessage("Property assignment saved.");}catch(e){setMessage(e instanceof Error?e.message:"Assignment failed");}finally{setBusy(false);}}
  return <details className="agency-glass-panel" onToggle={e=>{if(e.currentTarget.open&&agentId){setBusy(true);load().catch(e=>setMessage(String(e.message))).finally(()=>setBusy(false));}}}><summary>World Deployment & Permissions</summary><div className="space-y-3 text-sm"><p>Which owned properties should this agent operate in?</p>{!agentId?<p>Save your agent first.</p>:<>{items.map(item=><div key={item.assetId} className="flex items-center justify-between gap-2"><span>{item.sign||item.assetName}</span><button type="button" disabled={busy||!!item.agentId} onClick={()=>void assign(item.assetId)}>{item.agentId===agentId?"Assigned":item.agentId?"Another agent assigned":"Assign"}</button></div>)}{!items.length&&!busy&&<p>No saved owned properties. Save a property in World Explorer first.</p>}<p className="text-xs text-cyan-200">Private property assignment only. Public deployment consent is not granted.</p></>}{message&&<p role="status">{message}</p>}</div></details>;
 }
-function AgentCharacterDraft({agentId,avatarUrl,agentName,agentDescription,agentStatus}: {agentId:string;avatarUrl:string;agentName:string;agentDescription:string;agentStatus:string}) {
+function AgentCharacterDraft({agentId,agentName,agentDescription,agentStatus}: {agentId:string;avatarUrl:string;agentName:string;agentDescription:string;agentStatus:string}) {
   const [rail,setRail]=useState<HTMLElement|null>(null);
   useEffect(()=>{setRail(document.getElementById("agency-left-controls"));},[]);
   const [file, setFile] = useState<File | null>(null);
@@ -3071,7 +3069,7 @@ function AgentCharacterDraft({agentId,avatarUrl,agentName,agentDescription,agent
   const [scope,setScope]=useState("");
   useEffect(()=>{if(!agentId)return;let active=true;fetch(endpoint+"-upload",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(v=>{if(active&&typeof v?.scope==="string")setScope(v.scope);}).catch(()=>{});return()=>{active=false;};},[agentId,endpoint]);
   return <section className="character-studio relative overflow-hidden rounded-2xl border border-cyan-300/80 bg-[radial-gradient(ellipse_at_top,#164e63_0%,#071525_45%,#020617_80%)] p-5 space-y-4 shadow-[0_0_35px_#0891b240,inset_0_0_25px_#22d3ee20]">
-    <AgentIdentityCard name={agentName} description={agentDescription} status={agentStatus} avatarUrl={avatarUrl} model={file ? <AgentGlbPreview animationImport file={file} heightClassName="h-[clamp(420px,60vh,680px)]" /> : agentId==="platform-jarva-trust-advisor" ? <div className="h-[420px]"><JarvaCanvas camera={{position:[2,1.5,3],fov:38}} onCreated={({camera})=>camera.lookAt(0,.85,0)}><ambientLight intensity={1.5}/><directionalLight position={[3,5,4]} intensity={2}/><JarvaPrimitive/></JarvaCanvas></div> : undefined} />
+    <AgentIdentityCard name={agentName} description={agentDescription} status={agentStatus} model={file ? <AgentGlbPreview animationImport file={file} heightClassName="h-[clamp(420px,60vh,680px)]" /> : <div className="h-[clamp(420px,60vh,680px)]" aria-label="Empty character canvas" />} />
     {rail && createPortal(<div className="space-y-3 agency-left-content"><WorldDeploymentPanel key={agentId} agentId={agentId}/>
     <details className="agency-glass-panel"><summary>Character import & storage</summary><div className="space-y-3"><label className="block text-sm font-semibold text-cyan-200">01 / Import 3D character</label>
     <input type="file" accept=".glb,model/gltf-binary" aria-label="Select GLB character" disabled={busy} onChange={async e => {
