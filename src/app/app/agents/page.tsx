@@ -2325,7 +2325,7 @@ function AgentsPageContent() {
               <button type="button" className="studio-stage-trigger" aria-expanded={tab === "industry"} aria-controls="stage-industry" onClick={() => setTab(tab === "industry" ? null : "industry")}>
                 <span className="studio-stage-number">02</span><span aria-hidden="true" className="studio-stage-icon">◇</span><span className="flex-1 text-left">Industry</span><ChevronDown className={cx("h-5 w-5 transition-transform", tab === "industry" && "rotate-180")} />
               </button>
-              {tab === "industry" ? <div id="stage-industry" className="grid gap-3 border-t border-cyan-200/15 p-4">
+              {tab === "industry" ? <div id="stage-industry" className="grid gap-3 border-t border-cyan-200/15 p-4">{selectedId==="platform-jarva-trust-advisor"&&<div className="rounded-xl border border-cyan-300/30 p-3"><strong>Trust Administration &amp; Education</strong><p className="text-xs text-white/70">Trust fundamentals · fiduciary responsibilities · Digital Trust orientation · consultation referrals</p></div>}
                     <div className="rounded-xl border border-white/10 bg-black/20 p-4">
                       <div className="flex items-center gap-2 mb-4">
                         <MapPin className="h-5 w-5 text-cyan-400" />
@@ -2427,7 +2427,7 @@ function AgentsPageContent() {
               <button type="button" className="studio-stage-trigger" aria-expanded={tab === "knowledge"} aria-controls="stage-knowledge" onClick={() => setTab(tab === "knowledge" ? null : "knowledge")}>
                 <span className="studio-stage-number">04</span><span aria-hidden="true" className="studio-stage-icon">▤</span><span className="flex-1 text-left">Knowledge</span><ChevronDown className={cx("h-5 w-5 transition-transform", tab === "knowledge" && "rotate-180")} />
               </button>
-              {tab === "knowledge" ? <div id="stage-knowledge" className="grid gap-3 border-t border-cyan-200/15 p-4">
+              {tab === "knowledge" ? <div id="stage-knowledge" className="grid gap-3 border-t border-cyan-200/15 p-4">{selectedId==="platform-jarva-trust-advisor"&&<div className="rounded-xl border border-cyan-300/30 p-3"><strong>Existing JARVA knowledge repository</strong><p className="text-xs text-white/70">Platform NPC: trust-advisor. Manage the original knowledge and PDFs without duplicating documents. Visitor access remains restricted to approved educational content.</p><Link href="/admin/npc/knowledge?npcId=trust-advisor" className="mt-2 inline-block text-cyan-200 underline">Manage JARVA knowledge / PDFs</Link></div>}
                     <div className="rounded-xl border border-white/10 bg-black/20 p-3 space-y-3">
                       <div className="text-sm font-semibold">Knowledge Base (MVP)</div>
                       <div className="text-xs text-white/60">
