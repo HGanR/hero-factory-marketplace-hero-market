@@ -1820,11 +1820,11 @@ function AgentsPageContent() {
         <div className="mb-4">
           <ActiveClientIndicator compact />
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-cyan-300/30 bg-slate-950/75 p-5 shadow-[0_0_35px_#0891b225] backdrop-blur-xl">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-cyan-200/50 p-5 backdrop-blur-xl backdrop-saturate-150" style={{ background: "linear-gradient(135deg, rgba(186,230,253,.20), rgba(8,47,73,.38) 45%, rgba(15,23,42,.45))", boxShadow: "inset 0 1px 0 rgba(224,242,254,.55), inset 0 0 22px rgba(125,211,252,.08), 0 0 24px rgba(34,211,238,.20), 0 12px 32px rgba(0,0,0,.24)" }}>
           <div>
             <p className="mb-2 text-xs font-medium tracking-[0.25em] text-cyan-300">HERO FACTORY / CREATION SYSTEM</p>
             <h1 className="text-3xl font-semibold tracking-tight text-cyan-50">AI Agent Studio</h1>
-            <p className="mt-1 text-sm text-white/60">
+            <p className="mt-1 text-sm text-white/90">
               Private-by-default agent builder • assign to your sites • deploy a widget
             </p>
             {workspaceId ? (
