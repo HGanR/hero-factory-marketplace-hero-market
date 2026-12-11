@@ -1817,6 +1817,21 @@ function AgentsPageContent() {
         .studio-glass button:not(:disabled):hover,.studio-glass a:hover,.studio-glass summary:hover { animation:studio-neon 1.5s ease-in-out infinite alternate; }
         .studio-glass :is(button,a,summary,select,input,textarea):focus-visible { outline:2px solid #a5f3fc; outline-offset:2px; }
         @keyframes studio-neon { from {box-shadow:0 0 8px #22d3ee55,inset 0 0 8px #22d3ee22} to {box-shadow:0 0 18px #22d3ee88,0 0 28px #8b5cf644,inset 0 0 12px #a78bfa33} }
+        .studio-glass .studio-stage,.studio-glass .studio-disclosure {background:linear-gradient(135deg,rgba(125,211,252,.07),rgba(3,12,24,.18));backdrop-filter:blur(2px) saturate(115%);}
+        .studio-glass .character-studio,.studio-glass .character-studio article,.studio-glass .character-studio article > div:first-of-type {background:linear-gradient(145deg,rgba(103,232,249,.055),rgba(3,12,24,.12));backdrop-filter:none;}
+        .studio-glass .character-studio article > div:last-of-type {background:rgba(3,12,24,.15);}
+        .studio-glass .agency-viewport-layout {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:10px;}
+        .studio-glass .agency-control-rail {grid-row:2;}
+        @media(min-width:1100px){.studio-glass .agency-viewport-layout {grid-template-columns:minmax(250px, .85fr) minmax(0,1.4fr);align-items:start;}.studio-glass .agency-control-rail {grid-column:1;grid-row:1;}.studio-glass .agency-avatar-viewport {grid-column:2;grid-row:1;}}
+        .studio-glass .agency-glass-panel {border:1px solid #67e8f980;border-radius:12px;background:linear-gradient(145deg,#67e8f90b,#03101c26);box-shadow:inset 0 1px 0 #e0faff40,0 0 10px #22d3ee20;overflow:hidden;}
+        .studio-glass .agency-glass-panel > summary {cursor:pointer;padding:12px;color:#d7faff;font-weight:600;font-size:13px;list-style:none;display:flex;justify-content:space-between;}
+        .studio-glass .agency-glass-panel > summary::after {content:"+";color:#67e8f9;}
+        .studio-glass .agency-glass-panel[open] > summary::after {content:"−";}
+        .studio-glass .agency-glass-panel > section,.studio-glass .agency-glass-panel > div {border:0;padding:10px;}
+        .studio-glass .character-studio button {min-height:36px;border:1px solid #67e8f980;border-radius:8px;padding:6px 10px;background:linear-gradient(145deg,#67e8f91a,#07152526);color:#d7faff;box-shadow:inset 0 1px 0 #e0faff38;transition:box-shadow .2s,background .2s;}
+        .studio-glass .character-studio button[aria-pressed="true"] {border-color:#a5f3fc;background:#22d3ee33;box-shadow:0 0 12px #22d3ee88,inset 0 0 10px #67e8f955;}
+        .studio-glass .character-studio button:disabled {opacity:.4;}
+        .studio-glass .character-studio select,.studio-glass .character-studio input:not([type=range]) {background:#03101c40;border:1px solid #67e8f955;border-radius:8px;color:#e0faff;max-width:100%;}
         @media(prefers-reduced-motion:reduce){.studio-glass *{animation:none!important;transition:none!important}}
       `}</style>
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
@@ -2036,8 +2051,8 @@ function AgentsPageContent() {
             </details></div>
           </div>
 
-          <div className="col-span-12 min-w-0 lg:col-span-5 lg:sticky lg:top-4"><AgentCharacterDraft key={selectedId || "new-agent"} agentId={selectedId || ""} avatarUrl={agentAvatarImageUrl || ""} agentName={name} agentDescription={description} agentStatus={status} /></div>
-          <div className="col-span-12 min-w-0 lg:col-span-5 space-y-3">
+          <div className="col-span-12 min-w-0 lg:col-span-10"><AgentCharacterDraft key={selectedId || "new-agent"} agentId={selectedId || ""} avatarUrl={agentAvatarImageUrl || ""} agentName={name} agentDescription={description} agentStatus={status} /></div>
+          <div className="col-span-12 min-w-0 lg:col-span-10 lg:col-start-3 space-y-3">
             <section className={cx("studio-stage", tab === "prompt" && "studio-stage-open")}>
               <button type="button" className="studio-stage-trigger" aria-expanded={tab === "prompt"} aria-controls="stage-prompt" onClick={() => setTab(tab === "prompt" ? null : "prompt")}>
                 <span className="studio-stage-number">01</span><span aria-hidden="true" className="studio-stage-icon">◎</span><span className="flex-1 text-left">Identity & prompt</span><ChevronDown className={cx("h-5 w-5 transition-transform", tab === "prompt" && "rotate-180")} />
@@ -3033,7 +3048,7 @@ function AgentCharacterDraft({agentId,avatarUrl,agentName,agentDescription,agent
   useEffect(()=>{if(!agentId)return;let active=true;fetch(endpoint+"-upload",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(v=>{if(active&&typeof v?.scope==="string")setScope(v.scope);}).catch(()=>{});return()=>{active=false;};},[agentId,endpoint]);
   return <section className="character-studio relative overflow-hidden rounded-2xl border border-cyan-300/80 bg-[radial-gradient(ellipse_at_top,#164e63_0%,#071525_45%,#020617_80%)] p-5 space-y-4 shadow-[0_0_35px_#0891b240,inset_0_0_25px_#22d3ee20]">
     <AgentIdentityCard name={agentName} description={agentDescription} status={agentStatus} avatarUrl={avatarUrl} model={file ? <AgentGlbPreview animationImport file={file} heightClassName="h-[clamp(420px,60vh,680px)]" /> : undefined} />
-    <label className="block text-sm font-semibold text-cyan-200">01 / Import 3D character</label>
+    <details className="agency-glass-panel"><summary>Character import & storage</summary><div className="space-y-3"><label className="block text-sm font-semibold text-cyan-200">01 / Import 3D character</label>
     <input type="file" accept=".glb,model/gltf-binary" aria-label="Select GLB character" disabled={busy} onChange={async e => {
       const input = e.currentTarget;
       const next = input.files?.[0];
@@ -3048,6 +3063,6 @@ function AgentCharacterDraft({agentId,avatarUrl,agentName,agentDescription,agent
     {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
     {file && <><button type="button" onClick={() => setFile(null)} className="text-xs text-cyan-200">Remove preview</button></>}
     {file && animationNames.length>0 && <label className="block text-sm text-cyan-200">02 / Default animation <select disabled={busy} className="ml-2 rounded bg-slate-900 p-2 text-white" value={defaultClip??""} onChange={e=>setDefaultClip(e.target.value===""?null:Number(e.target.value))}><option value="">None</option>{animationNames.map((name,index)=><option key={index} value={index}>{name}</option>)}</select></label>}
-    <div className="flex gap-2"><button type="button" disabled={busy||!file||!scope} onClick={save} className="rounded-lg bg-cyan-500 px-3 py-2 text-black disabled:opacity-40">Save character</button><button type="button" disabled={busy||!agentId||!scope} onClick={restore} className="rounded-lg border border-cyan-400 px-3 py-2 disabled:opacity-40">Restore character</button></div>{notice && <p role="status">{notice}</p>}<p className="text-xs text-white/60">{scope?"Private character storage enabled.": "Local preview only. Private storage is not enabled for this agent."}</p>
+    <div className="flex gap-2"><button type="button" disabled={busy||!file||!scope} onClick={save} className="rounded-lg bg-cyan-500 px-3 py-2 text-black disabled:opacity-40">Save character</button><button type="button" disabled={busy||!agentId||!scope} onClick={restore} className="rounded-lg border border-cyan-400 px-3 py-2 disabled:opacity-40">Restore character</button></div>{notice && <p role="status">{notice}</p>}<p className="text-xs text-white/60">{scope?"Private character storage enabled.": "Local preview only. Private storage is not enabled for this agent."}</p></div></details>
   </section>;
 }

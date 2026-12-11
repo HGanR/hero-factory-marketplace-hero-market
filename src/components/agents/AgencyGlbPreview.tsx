@@ -132,11 +132,11 @@ export function AgentGlbPreview({
   const canRender = useMemo(() => !!file && !!objectUrl, [file, objectUrl]);
 
   return (
-    <div className="space-y-2">
+    <div className="agency-viewport-layout">
     <div
       className={[
         heightClassName,
-        "w-full rounded-lg border border-slate-700 bg-slate-900/50 overflow-hidden",
+        "agency-avatar-viewport w-full rounded-lg border border-cyan-300/50 bg-transparent overflow-hidden",
         className,
       ].join(" ")}
     >
@@ -180,15 +180,16 @@ export function AgentGlbPreview({
         </PreviewErrorBoundary>
       ) : null}
     </div>
-    {canRender && <div className="flex flex-wrap items-center gap-2 rounded-lg border border-cyan-400/50 bg-slate-950/80 p-2">
+    <aside className="agency-control-rail space-y-2 min-w-0">
+    {canRender && <details open className="agency-glass-panel"><summary>Viewport & skeletal controls</summary><div className="flex flex-wrap items-center gap-2 p-3">
       {(["view","translate","rotate","scale"] as const).map(m => <button key={m} type="button" aria-pressed={mode===m} onClick={()=>{setPlaying(false);setMode(m)}} className={`rounded border px-2 py-1 text-xs ${mode===m?"border-cyan-300 bg-cyan-500/30":"border-cyan-800"}`}>{m==="translate"?"Move":m[0].toUpperCase()+m.slice(1)}</button>)}
       <button type="button" aria-pressed={skeleton} disabled={!bones.length} onClick={()=>{setPlaying(false);setSkeleton(v=>!v);setMode("rotate")}} className="rounded border border-cyan-400 px-2 py-1 text-xs disabled:opacity-40">Skeleton</button>
       {skeleton && <button type="button" aria-pressed={skeletonOnly} onClick={()=>setSkeletonOnly(v=>!v)} className="rounded border border-cyan-400 px-2 py-1 text-xs">{skeletonOnly?"Show avatar":"Skeleton only"}</button>}
-      {skeleton && <select aria-label="Select bone" className="max-w-full rounded bg-slate-900 p-1 text-xs" value={boneIndex} onChange={e=>setBoneIndex(Number(e.target.value))}>{bones.map((b,i)=><option key={i} value={i}>{b}</option>)}</select>}
+      {skeleton && <select aria-label="Select bone" className="max-w-full rounded bg-cyan-950/20 p-1 text-xs" value={boneIndex} onChange={e=>setBoneIndex(Number(e.target.value))}>{bones.map((b,i)=><option key={i} value={i}>{b}</option>)}</select>}
       {!bones.length && <span className="text-xs text-slate-400">No skeletal bones detected.</span>}
-    </div>}
-    {canRender && bones.length>0 && <section className="space-y-3 rounded-lg border border-cyan-400 bg-slate-950/80 p-3 text-cyan-100">
-      <h3 className="font-semibold">Keyframe Animation Editor</h3>
+    </div></details>}
+    {canRender && bones.length>0 && <details open className="agency-glass-panel"><summary>Keyframe Animation Editor</summary><section className="space-y-3 rounded-lg border border-cyan-400 bg-transparent p-3 text-cyan-100">
+
       <button type="button" className="rounded border border-cyan-400 px-3 py-2" onClick={()=>{setPreview(false);setPlaying(false);setEditing(!editing);setRecord(false);if(!editing){setSkeleton(true);setMode("rotate");}}}>{editing?"Exit keyframe editor":"Start keyframe editor"}</button>
       {editing && <>
         <p className="text-xs">Select a bone, pose it, then insert a keyframe. Each key captures the full rig. Record automatically captures after a gizmo drag.</p>
@@ -200,9 +201,9 @@ export function AgentGlbPreview({
           <button type="button" disabled={keys.length<2} className="rounded border border-cyan-500 px-2" onClick={()=>setPreview(!preview)}>{preview?"Stop":"Preview animation"}</button>
         </div>
         <label className="block text-xs">Frame {frame} / 300 · 30 FPS<input aria-label="Animation timeline" type="range" min={0} max={300} step={1} value={frame} disabled={preview} onChange={e=>seek(Number(e.target.value))} className="block w-full accent-cyan-400"/></label>
-        <div className="relative h-8 rounded bg-slate-800">{keys.map(k=><button key={k.frame} type="button" disabled={preview} title={"Frame "+k.frame} aria-label={"Go to keyframe "+k.frame} onClick={()=>seek(k.frame)} className="absolute top-1 text-cyan-300" style={{left:(k.frame/300*96)+"%"}}>◆</button>)}</div>
+        <div className="relative h-8 rounded bg-cyan-950/30">{keys.map(k=><button key={k.frame} type="button" disabled={preview} title={"Frame "+k.frame} aria-label={"Go to keyframe "+k.frame} onClick={()=>seek(k.frame)} className="absolute top-1 text-cyan-300" style={{left:(k.frame/300*96)+"%"}}>◆</button>)}</div>
         <p className="text-xs">{keys.length} keyframes · {keys.map(k=>k.frame).join(", ")}</p>
-        <input aria-label="Animation name" placeholder="Animation name" value={name} onChange={e=>setName(e.target.value)} className="w-full rounded border border-cyan-700 bg-slate-900 p-2"/>
+        <input aria-label="Animation name" placeholder="Animation name" value={name} onChange={e=>setName(e.target.value)} className="w-full rounded border border-cyan-700 bg-cyan-950/20 p-2"/>
         <button type="button" disabled={preview || keys.length<2 || !name.trim()} className="rounded border border-cyan-400 px-3 py-2 disabled:opacity-40" onClick={()=>{
           if(new Set(bones).size!==bones.length || bones.some(n=>!n || /^Bone \\d+$/.test(n))){setNotice("Export requires unique named bones.");return;}
           const times=keys.map(k=>k.frame/30);
@@ -214,9 +215,9 @@ export function AgentGlbPreview({
         }}>Save animation (export JSON)</button>
         {notice && <p role="status" className="text-xs">{notice}</p>}
       </>}
-    </section>}
-    {animationImport && <section className="space-y-2 rounded-lg border border-cyan-500/60 bg-slate-950/80 p-3">
-      <h3 className="text-sm font-semibold text-cyan-100">Animation Presets / Import</h3>
+    </section></details>}
+    {animationImport && <details className="agency-glass-panel"><summary>Animation Presets / Import</summary><section className="space-y-2 rounded-lg border border-cyan-500/60 bg-transparent p-3">
+
       <p className="text-xs text-slate-300">Download licensed GLB motion packs, then import a self-contained GLB. Only clips with matching bone names and supported transform tracks appear in the animation selector. Retargeting is not yet supported.</p>
       <div className="flex flex-wrap gap-3 text-xs text-cyan-300">
         <a href="https://quaternius.com/packs/universalanimationlibrary.html" target="_blank" rel="noreferrer">Quaternius Library 1</a>
@@ -239,11 +240,12 @@ export function AgentGlbPreview({
       }} />
       {importMessage && <p role="status" className="text-xs text-cyan-200">{importMessage}</p>}
       <button type="button" onClick={()=>{setPlaying(false);setClip(0);setImported([]);setImportMessage("");}} className="text-xs text-cyan-300">Clear imported clips</button>
-    </section>}
-    {clips.length > 0 ? <div className="flex flex-wrap items-center gap-2">
-      <label className="text-sm text-slate-200">Animation <select className="ml-2 bg-slate-900 text-white rounded p-2" value={clip} onChange={e => setClip(Number(e.target.value))}>{clips.map((name, i) => <option key={i} value={i}>{name}</option>)}</select></label>
+    </section></details>}
+    {clips.length > 0 ? <details className="agency-glass-panel"><summary>Animation playback</summary><div className="flex flex-wrap items-center gap-2">
+      <label className="text-sm text-slate-200">Animation <select className="ml-2 bg-cyan-950/20 text-white rounded p-2" value={clip} onChange={e => setClip(Number(e.target.value))}>{clips.map((name, i) => <option key={i} value={i}>{name}</option>)}</select></label>
       <button type="button" className="rounded border border-cyan-500 px-3 py-2 text-cyan-200" disabled={editing} onClick={() => setPlaying(p => !p)}>{playing ? "Pause" : "Play"}</button>
-    </div> : file && <p className="text-xs text-slate-400">Animation controls appear when embedded clips are detected.</p>}
+    </div></details> : file && <p className="text-xs text-slate-400">Animation controls appear when embedded clips are detected.</p>}
+    </aside>
     </div>
   );
 }
