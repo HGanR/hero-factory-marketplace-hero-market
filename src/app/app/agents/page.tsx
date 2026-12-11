@@ -2016,23 +2016,23 @@ function AgentsPageContent() {
                 <div className="flex flex-wrap items-center gap-2">
                   {(
                     [
-                      ["prompt", "Prompt"],
-                      ["knowledge", "Knowledge"],
-                      ["tools", "Tools"],
-                      ["capabilities", "Capabilities"],
-                      ["industry", "Industry"],
-                      ["voice", "Voice"],
-                      ["deploy", "Deploy"],
+                      ["prompt", "01 · Identity & prompt"],
+                      ["industry", "02 · Industry"],
+                      ["voice", "03 · Voice"],
+                      ["knowledge", "04 · Knowledge"],
+                      ["capabilities", "05 · Capabilities"],
+                      ["tools", "06 · Tools"],
+                      ["deploy", "07 · Deploy"],
                     ] as const
                   ).map(([k, label]) => (
                     <button
                       key={k}
                       onClick={() => setTab(k)}
                       className={cx(
-                        "rounded-xl px-3 py-2 text-sm",
+                        "rounded-xl px-3 py-2 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200",
                         tab === k
-                          ? "border border-cyan-400/30 bg-cyan-500/20"
-                          : "border border-white/10 bg-black/20 hover:bg-white/5"
+                          ? "border border-cyan-300/70 bg-cyan-500/20 text-cyan-50 shadow-[0_0_18px_#22d3ee40]"
+                          : "border border-cyan-400/20 bg-slate-950/50 text-white/85 hover:border-cyan-300/60 hover:bg-cyan-500/10"
                       )}
                     >
                       {label}
@@ -2129,7 +2129,7 @@ function AgentsPageContent() {
                     </div>
                   </div>
 
-                  <AgentCharacterDraft key={selectedId || "new-agent"} agentId={selectedId || ""} avatarUrl={agentAvatarImageUrl || ""} />
+                  <AgentCharacterDraft key={selectedId || "new-agent"} agentId={selectedId || ""} avatarUrl={agentAvatarImageUrl || ""} agentName={name} agentDescription={description} agentStatus={status} />
 
                   {tab === "prompt" ? (
                     <div>
@@ -3001,7 +3001,7 @@ export default function AgentsPage() {
 }
 
 
-function AgentCharacterDraft({agentId,avatarUrl}: {agentId:string;avatarUrl:string}) {
+function AgentCharacterDraft({agentId,avatarUrl,agentName,agentDescription,agentStatus}: {agentId:string;avatarUrl:string;agentName:string;agentDescription:string;agentStatus:string}) {
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState("");
   const [busy,setBusy]=useState(false);
@@ -3014,8 +3014,9 @@ function AgentCharacterDraft({agentId,avatarUrl}: {agentId:string;avatarUrl:stri
   const [scope,setScope]=useState("");
   useEffect(()=>{if(!agentId)return;let active=true;fetch(endpoint+"-upload",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(v=>{if(active&&typeof v?.scope==="string")setScope(v.scope);}).catch(()=>{});return()=>{active=false;};},[agentId,endpoint]);
   return <section className="relative overflow-hidden rounded-3xl border border-cyan-300/60 bg-[radial-gradient(ellipse_at_top,#164e63_0%,#071525_45%,#020617_80%)] p-5 space-y-4 shadow-[0_0_35px_#0891b240,inset_0_0_25px_#22d3ee20]">
-    <div className="flex items-center justify-between border-b border-cyan-300/30 pb-3"><div><p className="text-[10px] tracking-[0.3em] text-cyan-300">HERO FACTORY / CHARACTER LAB</p><h3 className="text-xl font-semibold text-white">Agent identity card</h3></div><span className="rounded-full border border-cyan-300/50 px-3 py-1 text-xs text-cyan-100">{file ? "3D MODEL" : "IDENTITY"}</span></div>
+    <div className="flex items-center justify-between border-b border-cyan-300/30 pb-3"><div><p className="text-[10px] tracking-[0.3em] text-cyan-300">HERO FACTORY / CHARACTER LAB</p><h3 className="text-xl font-semibold text-white">{agentName.trim() || "Unnamed agent"}</h3></div><span className="rounded-full border border-cyan-300/50 px-3 py-1 text-xs text-cyan-100">{file ? "3D MODEL" : "IDENTITY"}</span></div>
     {!file && <div className="relative mx-auto grid aspect-[3/4] max-w-64 place-items-center overflow-hidden rounded-2xl border border-cyan-200/60 bg-[radial-gradient(ellipse_at_center,#155e75_0%,#020617_75%)] shadow-[0_0_25px_#22d3ee40]">{avatarUrl ? <img src={avatarUrl} alt="Agent identity preview" className="h-full w-full object-contain" /> : <Bot className="h-24 w-24 text-cyan-200/70" />}<div className="absolute inset-x-0 bottom-0 bg-slate-950/80 p-3 text-center text-xs tracking-widest text-cyan-100">{avatarUrl ? "AVATAR PREVIEW" : "AWAITING CHARACTER"}</div></div>}
+    <div className="rounded-xl border border-cyan-300/25 bg-slate-950/60 p-3"><div className="flex items-center justify-between gap-2"><span className="text-xs tracking-widest text-cyan-200">AGENT IDENTITY</span><span className="text-xs uppercase text-white/80">{agentStatus}</span></div><p className="mt-2 break-words text-sm text-white/80">{agentDescription.trim() || "Define your agent’s purpose to complete its identity."}</p></div>
     <label className="block text-sm font-semibold text-cyan-200">01 / Import 3D character</label>
     <input type="file" accept=".glb,model/gltf-binary" aria-label="Select GLB character" disabled={busy} onChange={async e => {
       const input = e.currentTarget;
