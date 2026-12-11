@@ -46,6 +46,8 @@ function GlbModel({placement,selected,onEnter,onSelect}:{placement:ImportedPlace
  if(!(node instanceof THREE.Mesh))return;
  const original=node.material;
  const upgrade=(m:THREE.Material)=>{
+ if(/\/NFT_STUDIO_V4\.glb$/i.test(placement.glbUrl.split(/[?#]/)[0])&&m instanceof THREE.MeshStandardMaterial&&/sign|letter|text|logo|title|branding/i.test(node.name+' '+m.name)&&(m.emissive.getHex()!==0||m.emissiveMap)){const next=m.clone();next.emissiveIntensity*=.5;owned.push(next);return next;}
+
  if(!(m instanceof THREE.MeshStandardMaterial))return m;
  const name=node.name+' '+m.name;
  if(!node.visible||/collision|placeholder|slot_|sign|logo|screen|interior|furniture|desk|chair|floor|carpet/i.test(name))return m;
