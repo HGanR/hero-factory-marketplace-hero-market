@@ -797,7 +797,7 @@ function Scene(props: SceneProps) {
         orbitRef={orbitRef}
       />
       <TownEnvironment interior={props.insideBuilding === "stadium"} fogDensity={props.layout.ambient.fogDensity??35}/>
-      <Clouds/>
+      {!new URLSearchParams(window.location.search).has("noClouds")&&<Clouds/>}
       <DistantHills/>
       <Terrain stadiumPos={props.stadiumPos} />
       {props.oasisPreview && <><OasisPlatform /><MetropolisRim /></>}
@@ -1848,7 +1848,7 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
     <div style={{ width: "100vw", height: "100dvh", background: "#6ab8d4", position: "relative", overflow: "hidden" }}>
       {layoutError&&<div role="status" style={{position:'absolute',top:12,left:12,right:12,zIndex:400,padding:12,background:'#102030',color:'white'}}>Could not refresh the saved town. The last loaded layout remains visible. <button type="button" onClick={retryLayout}>Retry refresh</button></div>}
       <Canvas
-        shadows
+        shadows={!new URLSearchParams(window.location.search).has("noShadows")}
         onPointerMissed={()=>{if(cameraState!=="world" || isEditorMode)return;setNexusSelected(false);setMeridianSelected(false);setTroothhertzSelected(false);setStadiumSelected(false);setVeritasSelected(false);setSelectedAirportKey(null);}}
         camera={{ position: [0, 28, 65], fov: 55, near: 0.1, far: 1200 }}
         gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.85 }}
