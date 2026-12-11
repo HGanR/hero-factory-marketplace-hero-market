@@ -1127,7 +1127,7 @@ function Scene(props: SceneProps) {
         enableDamping={false}
       />
       <TownPresenceLayer active={!props.isEditorMode} trackCamera={(props.worldFirstPerson&&props.cameraState==='world')||props.cameraState==='inside'} cameraEyeHeight={props.cameraState==='world'?2:props.insideBuilding==='office'&&insideOffice?1.7*insideOffice.scale:1.7} selfPortraitUrl={props.presenceView.profile?.portraitUrl} avatar={props.eventIdentity?.avatar??props.presenceView.profile?.avatar} pose={props.presenceView.pose} peers={props.presenceView.peers} fixed={presenceLocked(props.eventIdentity)?props.eventIdentity:undefined} onSelectPeer={props.eventIdentity?.role==='host'?props.presenceView.selectPeer:undefined} zone={props.eventIdentity?.pose.zone??(props.cameraState==='inside'?(props.insideBuilding==='office'?'office:'+(props.insideOfficeKey??'office').replace(/[^a-zA-Z0-9_-]/g,'_'):props.insideBuilding??'world'):'world')}/>
-      <TownCameraCollision active={props.cameraState === "world" && !props.isEditorMode} walking={props.worldFirstPerson} revision={props.layout} orbitRef={orbitRef}/>
+      <TownCameraCollision active={props.cameraState === "world"} walking={props.worldFirstPerson && !props.isEditorMode} revision={props.layout} orbitRef={orbitRef}/>
     </>
   );
 }
