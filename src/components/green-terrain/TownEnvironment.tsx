@@ -16,9 +16,9 @@ export default function TownEnvironment({interior=false,at,fogDensity=35}:{inter
  sky.uniforms.horizon.value.copy(horizon);sky.uniforms.zenith.value.copy(zenith);
  const stars=useMemo(()=>{const a=[];for(let i=0;i<350;i++){const yaw=i*2.399963,up=.08+((i*73)%350)/390,r=Math.sqrt(1-up*up);a.push(Math.cos(yaw)*r*350,up*350,Math.sin(yaw)*r*350)}return new Float32Array(a)},[]);
  return <>{fogDensity>0&&<fog attach="fog" args={[horizon,Math.max(2,100-(fogDensity-35)*1.5),Math.max(20,300-(fogDensity-35)*4.2)]}/>}<group name="Town day and night" userData={{daylight:d,clockHour:phase.hour}}>
-  <ambientLight intensity={levels.ambient} color={d>.5?'#d4e8c0':'#9dbbe6'}/>
+  <ambientLight intensity={levels.ambient*(interior?1:.45+.55*d)} color={d>.5?'#d4e8c0':'#9dbbe6'}/>
   <directionalLight position={d>.05?phase.sun:[-60,90,40]} intensity={levels.directional} color={d>.5?'#fff4d0':'#aec8ff'} castShadow shadow-mapSize-width={1024} shadow-mapSize-height={1024} shadow-camera-near={.5} shadow-camera-far={400} shadow-camera-left={-120} shadow-camera-right={120} shadow-camera-top={120} shadow-camera-bottom={-120} shadow-bias={-.0001}/>
-  <hemisphereLight intensity={levels.hemisphere} color={horizon} groundColor="#28342b"/>
+  <hemisphereLight intensity={levels.hemisphere*(interior?1:.5+.5*d)} color={horizon} groundColor="#28342b"/>
   <group ref={skyRef} name="Camera-relative town sky">
   <mesh name="Town sky" renderOrder={-100} raycast={()=>{}}><sphereGeometry args={[390,32,16]}/><shaderMaterial args={[sky]}/></mesh>
   <points name="Night stars" raycast={()=>{}}><bufferGeometry><bufferAttribute attach="attributes-position" args={[stars,3]}/></bufferGeometry><pointsMaterial color="#d4e9ff" size={.8} transparent opacity={(1-d)*.8} depthWrite={false} sizeAttenuation fog={false}/></points>

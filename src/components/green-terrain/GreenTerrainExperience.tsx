@@ -1851,7 +1851,7 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
         shadows
         onPointerMissed={()=>{if(cameraState!=="world" || isEditorMode)return;setNexusSelected(false);setMeridianSelected(false);setTroothhertzSelected(false);setStadiumSelected(false);setVeritasSelected(false);setSelectedAirportKey(null);}}
         camera={{ position: [0, 28, 65], fov: 55, near: 0.1, far: 1200 }}
-        gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.1 }}
+        gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.85 }}
         scene={{ background: new THREE.Color("#6ab8d4") }}
         dpr={[1, 1.5]}
         style={{ position: "absolute", inset: 0, touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}

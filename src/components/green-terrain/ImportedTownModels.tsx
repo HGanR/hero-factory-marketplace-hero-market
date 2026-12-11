@@ -34,7 +34,7 @@ function StudioReception({object}:{object:THREE.Object3D}){
 }
 function GlbModel({placement,selected,onEnter,onSelect}:{placement:ImportedPlacement;selected:boolean;onEnter?:()=>void;onSelect?:()=>void}){
  const {scene}=useGLTF(placement.glbUrl);
- const object=useMemo(()=>{const copy=scene.clone(true);if(placement.glbUrl.split(/[?#]/)[0]==='/models/world-assets/TROO-Studio-V9-Materials.glb'){const lights:THREE.Light[]=[];copy.traverse(node=>{if(node instanceof THREE.Light)lights.push(node)});const kept:THREE.Light[]=[];const counts=new Map<string,number>();for(const light of lights){const name=light.name.replace(/(?:[._]\d+)+$/,'');const cap=/FacadeAccent/i.test(name)?2:4;const count=counts.get(name)??0;if(light instanceof THREE.PointLight&&kept.length<14&&count<cap){light.castShadow=false;counts.set(name,count+1);kept.push(light)}else{light.visible=false;light.removeFromParent()}}}copy.traverse(node=>{if(/^(COL_|COLLISION$|SLOT_.*_placeholder$|AUDIO_|TRIGGER_|INTERACT_|SPAWN_)/.test(node.name))node.visible=false});if(placement.glbUrl.split(/[?#]/)[0]==='/models/world-assets/troo_town_recording_studio.glb'){copy.traverse(node=>{if(node.name==='HUD_EnterStudio')node.visible=false});}copy.userData.sidewalkFootprint=measureModelFootprint(copy);return copy},[scene,placement.glbUrl]);
+ const object=useMemo(()=>{const copy=scene.clone(true);if(placement.glbUrl.split(/[?#]/)[0]==='/models/world-assets/TROO-Studio-V9-Materials.glb'){const lights:THREE.Light[]=[];copy.traverse(node=>{if(node instanceof THREE.Light)lights.push(node)});const kept:THREE.Light[]=[];const counts=new Map<string,number>();for(const light of lights){const name=light.name.replace(/(?:[._]\d+)+$/,'');const cap=/FacadeAccent/i.test(name)?2:4;const count=counts.get(name)??0;if(light instanceof THREE.PointLight&&kept.length<14&&count<cap){light.castShadow=false;counts.set(name,count+1);kept.push(light)}else{light.visible=false;light.removeFromParent()}}}copy.traverse(node=>{if(/^(COL_|COLLISION$|SLOT_.*_placeholder$|AUDIO_|TRIGGER_|INTERACT_|SPAWN_)/.test(node.name))node.visible=false});if(placement.glbUrl.split(/[?#]/)[0]==='/models/world-assets/troo_town_recording_studio.glb'){copy.traverse(node=>{if(node.name==='HUD_EnterStudio')node.visible=false});}copy.traverse(node=>{if(node instanceof THREE.Mesh&&node.visible&&!/glass|window|neon|led|collision|placeholder/i.test(node.name)){const mats=Array.isArray(node.material)?node.material:[node.material];if(mats.every(m=>!m.transparent&&m.opacity>=.99)){node.castShadow=true;node.receiveShadow=true;}}});copy.userData.sidewalkFootprint=measureModelFootprint(copy);return copy},[scene,placement.glbUrl]);
  const colored=useMemo(()=>{const materials:THREE.Material[]=[];if(!placement.exterior)return {object,materials};const copy=object.clone(true);copy.traverse(node=>{if(!(node instanceof THREE.Mesh))return;const tint=(m:THREE.Material)=>{const name=node.name+' '+m.name;const color=/frame|trim|canopy/i.test(name)?placement.exterior!.trim:/cladding|wall/i.test(name)?placement.exterior!.wall:null;if(!color||!(m instanceof THREE.MeshStandardMaterial))return m;const c=m.clone();c.color.set(color);materials.push(c);return c;};node.material=Array.isArray(node.material)?node.material.map(tint):tint(node.material);});return {object:copy,materials};},[object,placement.exterior?.wall,placement.exterior?.trim]);
  useEffect(()=>()=>colored.materials.forEach(m=>m.dispose()),[colored]);
  useEffect(()=>{
@@ -46,12 +46,12 @@ function GlbModel({placement,selected,onEnter,onSelect}:{placement:ImportedPlace
  const profile=placement.lighting;const palette={cobalt:'#387aff',cyan:'#52d9ff',violet:'#a46aff',neutral:'#e2edff'};
  const restore:Array<()=>void>=[],owned:THREE.Material[]=[];
  colored.object.traverse(node=>{
- if((nft||recording)&&node instanceof THREE.Light){const intensity=node.intensity;node.intensity*=nft ? .18 : .25;restore.push(()=>{node.intensity=intensity});}
+ if((nft||recording)&&node instanceof THREE.Light){const intensity=node.intensity;node.intensity*=nft ? .18 : .12;restore.push(()=>{node.intensity=intensity});}
  if(!(node instanceof THREE.Mesh))return;
  const original=node.material;
  const upgrade=(m:THREE.Material)=>{
  if(m instanceof THREE.MeshStandardMaterial&&(nft||recording)&&(m.emissive.getHex()!==0||m.emissiveMap)){
- const next=m.clone();next.emissiveIntensity*=nft ? .18 : .35;owned.push(next);return next;
+ const next=m.clone();next.emissiveIntensity*=nft ? .18 : .18;owned.push(next);return next;
  }
 
  if(!(m instanceof THREE.MeshStandardMaterial))return m;
@@ -72,7 +72,7 @@ function GlbModel({placement,selected,onEnter,onSelect}:{placement:ImportedPlace
  if(placement.glbUrl.split(/[?#]/)[0]!==STOREFRONT.modelUrl||placement.lighting?.enabled===false)return;
  const intensity=(placement.lighting?.pipe??75)/75;if(intensity<=0)return;
  const palette={cobalt:'#387aff',cyan:'#72edff',violet:'#a46aff',neutral:'#e2edff'};
- const material=new THREE.MeshBasicMaterial({color:palette[placement.lighting?.theme??'cyan'],toneMapped:false,transparent:intensity<1,opacity:Math.min(1,intensity)});
+ const material=new THREE.MeshBasicMaterial({color:new THREE.Color(palette[placement.lighting?.theme??'cyan']).multiplyScalar(1.8),toneMapped:false,transparent:intensity<1,opacity:Math.min(1,intensity)});
  const fixtures:THREE.Mesh[]=[],sources:THREE.Mesh[]=[];
  colored.object.traverse(node=>{if(node instanceof THREE.Mesh&&node.visible)sources.push(node)});
  for(const node of sources){
