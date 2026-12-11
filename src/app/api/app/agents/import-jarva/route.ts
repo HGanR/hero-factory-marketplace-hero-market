@@ -1,16 +1,22 @@
 import {NextRequest,NextResponse} from "next/server";
 import {eq} from "drizzle-orm";
 import {getDb} from "@/lib/db";
-import {requireUserId,verifyToken} from "@/lib/auth";
+import {requireUserId,verifyToken,marketplaceUserIdFromJwtPayload} from "@/lib/auth";
 import {ensureAgentTables} from "@/lib/db/agents-ensure";
 import {aiAgents,oasisNpcs} from "@/lib/db/schema";
 import {JARVA_SOUL_POLICY} from "@/lib/jarva/jarva-soul";
 const id="platform-jarva-trust-advisor";
 function authorized(req:NextRequest){
- const token=req.cookies.get("auth-token")?.value;
+ if(!process.env.JWT_SECRET)return null;
+ try{
+ const owner=requireUserId(req);
+ for(const key of ["admin-token","auth-token"]){
+ const token=req.cookies.get(key)?.value;
  const p=token?verifyToken(token):null;
- if(!p?.isAdmin)return null;
- try{return requireUserId(req)===p.userId?p.userId:null}catch{return null}
+ if(p?.isAdmin===true&&marketplaceUserIdFromJwtPayload(p)===owner)return owner;
+ }
+ return null;
+ }catch{return null}
 }
 export async function GET(req:NextRequest){
  return NextResponse.json({allowed:!!authorized(req)},{headers:{"Cache-Control":"private, no-store"}});
