@@ -17,6 +17,11 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import dynamic from "next/dynamic";
@@ -394,6 +399,21 @@ function WorldView({
     camera.lookAt(0, 15, 0);
     cameraRef.current = camera;
 
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const room = new RoomEnvironment();
+    const reflection = pmrem.fromScene(room, 0.04);
+    room.dispose();
+    pmrem.dispose();
+    scene.environment = reflection.texture;
+    scene.environmentIntensity = 0.65;
+    const composer = new EffectComposer(renderer);
+    const renderPass = new RenderPass(scene, camera);
+    const bloom = new UnrealBloomPass(new THREE.Vector2(mount.clientWidth, mount.clientHeight), 0.45, 0.35, 1.2);
+    const output = new OutputPass();
+    composer.addPass(renderPass);
+    composer.addPass(bloom);
+    composer.addPass(output);
+
     // Time-of-day: use user's local hour for sun/moon
     const getTimeOfDay = () => {
       const h = new Date().getHours();
@@ -533,29 +553,7 @@ function WorldView({
             mesh.castShadow = true;
             mesh.receiveShadow = true;
             if (building) mesh.userData = { ...mesh.userData, building };
-            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-            const processed = mats.map((m) => {
-              const old = m as THREE.Material;
-              let mat: THREE.MeshStandardMaterial;
-              if ("emissive" in old && "metalness" in old) {
-                mat = old.clone() as THREE.MeshStandardMaterial;
-                mat.emissive = (mat.color as THREE.Color).clone();
-                mat.emissiveIntensity = 0.2;
-              } else {
-                const c = "color" in old && old.color ? (old.color as THREE.Color).clone() : new THREE.Color(0x4a7a9a);
-                mat = new THREE.MeshStandardMaterial({
-                  color: c,
-                  roughness: 0.6,
-                  metalness: 0.2,
-                  emissive: c.clone(),
-                  emissiveIntensity: 0.15,
-                  map: "map" in old ? old.map : undefined,
-                });
-              }
-              mat.side = THREE.DoubleSide;
-              return mat;
-            });
-            mesh.material = processed.length === 1 ? processed[0] : processed;
+            // Preserve authored glTF PBR, transmission, textures and emission.
             clickables.push(obj);
           }
         });
@@ -868,7 +866,7 @@ function WorldView({
         camera.position.set(x, y, z);
         camera.lookAt(0, 15, 0);
       }
-      renderer.render(scene, camera);
+      composer.render();
     };
     animate();
 
@@ -877,6 +875,7 @@ function WorldView({
       camera.aspect = mount.clientWidth / mount.clientHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(mount.clientWidth, mount.clientHeight);
+      composer.setSize(mount.clientWidth, mount.clientHeight);
     };
     window.addEventListener("resize", onResize);
 
@@ -896,6 +895,11 @@ function WorldView({
       renderer.domElement.removeEventListener("click", onClick);
       renderer.domElement.removeEventListener("wheel", onWheel);
       window.removeEventListener("resize", onResize);
+      scene.environment = null;
+      reflection.dispose();
+      bloom.dispose();
+      output.dispose();
+      composer.dispose();
       renderer.dispose();
       if (mount.contains(renderer.domElement)) mount.removeChild(renderer.domElement);
     };
