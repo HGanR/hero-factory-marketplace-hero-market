@@ -2027,7 +2027,7 @@ function AgentsPageContent() {
 
           <div className="col-span-12 min-w-0 lg:col-span-5 lg:sticky lg:top-4"><AgentCharacterDraft key={selectedId || "new-agent"} agentId={selectedId || ""} avatarUrl={agentAvatarImageUrl || ""} agentName={name} agentDescription={description} agentStatus={status} /></div>
           <div className="col-span-12 min-w-0 lg:col-span-5">
-            <div className="rounded-2xl border border-cyan-300/20 bg-slate-950/75 backdrop-blur-md"><details className="studio-disclosure"><summary>Test Chat & diagnostics<ChevronDown className="h-4 w-4" /></summary>
+            <div className="rounded-2xl border border-cyan-300/20 bg-slate-950/75 backdrop-blur-md">
               <div className="border-b border-white/10 p-3">
                 <div className="flex flex-wrap items-center gap-2">
                   {(
@@ -2768,7 +2768,7 @@ function AgentsPageContent() {
           </div>
 
           <div className="col-span-12 lg:col-start-8 lg:col-span-5">
-            <div className="rounded-2xl border border-cyan-300/20 bg-slate-950/75 backdrop-blur-md">
+            <div className="rounded-2xl border border-cyan-300/20 bg-slate-950/75 backdrop-blur-md"><details className="studio-disclosure"><summary>Test Chat & diagnostics<ChevronDown className="h-4 w-4" /></summary>
               <div className="border-b border-white/10 p-3">
                 <div className="text-sm font-semibold">Test Chat</div>
                 <div className="mt-1 text-xs text-white/60">
