@@ -1,4 +1,5 @@
 "use client";
+import { createPortal } from "react-dom";
 
 import React, { Suspense, useEffect, useMemo, useState, useRef } from "react";
 import { Canvas } from "@react-three/fiber";
@@ -82,6 +83,8 @@ export function AgentGlbPreview({
   className?: string;
   animationImport?: boolean;
 }) {
+  const [rail,setRail]=useState<HTMLElement|null>(null);
+  useEffect(()=>{setRail(document.getElementById("agency-left-controls"));},[]);
   const rigRef = useRef<Rig | null>(null);
   const [editing,setEditing] = useState(false);
   const [record,setRecord] = useState(false);
@@ -180,7 +183,7 @@ export function AgentGlbPreview({
         </PreviewErrorBoundary>
       ) : null}
     </div>
-    <aside className="agency-control-rail space-y-2 min-w-0">
+    {rail && createPortal(<aside className="agency-control-rail space-y-2 min-w-0">
     {canRender && <details open className="agency-glass-panel"><summary>Viewport & skeletal controls</summary><div className="flex flex-wrap items-center gap-2 p-3">
       {(["view","translate","rotate","scale"] as const).map(m => <button key={m} type="button" aria-pressed={mode===m} onClick={()=>{setPlaying(false);setMode(m)}} className={`rounded border px-2 py-1 text-xs ${mode===m?"border-cyan-300 bg-cyan-500/30":"border-cyan-800"}`}>{m==="translate"?"Move":m[0].toUpperCase()+m.slice(1)}</button>)}
       <button type="button" aria-pressed={skeleton} disabled={!bones.length} onClick={()=>{setPlaying(false);setSkeleton(v=>!v);setMode("rotate")}} className="rounded border border-cyan-400 px-2 py-1 text-xs disabled:opacity-40">Skeleton</button>
@@ -245,7 +248,7 @@ export function AgentGlbPreview({
       <label className="text-sm text-slate-200">Animation <select className="ml-2 bg-cyan-950/20 text-white rounded p-2" value={clip} onChange={e => setClip(Number(e.target.value))}>{clips.map((name, i) => <option key={i} value={i}>{name}</option>)}</select></label>
       <button type="button" className="rounded border border-cyan-500 px-3 py-2 text-cyan-200" disabled={editing} onClick={() => setPlaying(p => !p)}>{playing ? "Pause" : "Play"}</button>
     </div></details> : file && <p className="text-xs text-slate-400">Animation controls appear when embedded clips are detected.</p>}
-    </aside>
+    </aside>,rail)}
     </div>
   );
 }
