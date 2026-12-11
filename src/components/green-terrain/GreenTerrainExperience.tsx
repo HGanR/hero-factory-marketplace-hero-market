@@ -32,6 +32,7 @@ import SelectionRotationControls from "./SelectionRotationControls";
 import {rotateTownSelection,INTERSECTION_SPAWN,type TownSelection} from "@/lib/troo-world/town-placement";
 import TownPresenceLayer from './TownPresenceLayer';
 import TownEnvironment from "./TownEnvironment";
+import TownRenderQuality from "./TownRenderQuality";
 import TownVoicePanel from './TownVoicePanel';
 import {useTownPresence,type EventConnection} from './useTownPresence';
 import {eyeHeightFor,presenceLocked,presencePlacementKey,type PresenceIdentity,type PresencePose} from '@/lib/troo-world/presence-model';
@@ -1855,6 +1856,7 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
         dpr={[1, 1.5]}
         style={{ position: "absolute", inset: 0, touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}
       >
+        <TownRenderQuality />
         <Scene
           oasisPreview={oasisPreview}
           activeTier={activeTier}
