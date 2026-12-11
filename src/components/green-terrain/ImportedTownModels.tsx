@@ -40,13 +40,19 @@ function GlbModel({placement,selected,onEnter,onSelect}:{placement:ImportedPlace
  useEffect(()=>{
  const building=storefrontForModel(placement.glbUrl)||isOffice(placement)||placement.elementKey.startsWith('member-')||/building|store|studio|center|tower|office|hotel|shop|market|satoshi/i.test(placement.glbUrl+' '+placement.elementKey);
  if(placement.lighting?.enabled===false||(!building&&!placement.lighting?.enabled))return;
+ const assetPath=placement.glbUrl.split(/[?#]/)[0];
+ const nft=/\/NFT_STUDIO_V4\.glb$/i.test(assetPath);
+ const recording=/\/(TROO-Studio-V9-Materials|troo_town_recording_studio)\.glb$/i.test(assetPath);
  const profile=placement.lighting;const palette={cobalt:'#387aff',cyan:'#52d9ff',violet:'#a46aff',neutral:'#e2edff'};
  const restore:Array<()=>void>=[],owned:THREE.Material[]=[];
  colored.object.traverse(node=>{
+ if((nft||recording)&&node instanceof THREE.Light){const intensity=node.intensity;node.intensity*=nft ? .18 : .25;restore.push(()=>{node.intensity=intensity});}
  if(!(node instanceof THREE.Mesh))return;
  const original=node.material;
  const upgrade=(m:THREE.Material)=>{
- if(/\/NFT_STUDIO_V4\.glb$/i.test(placement.glbUrl.split(/[?#]/)[0])&&m instanceof THREE.MeshStandardMaterial&&/sign|letter|text|logo|title|branding/i.test(node.name+' '+m.name)&&(m.emissive.getHex()!==0||m.emissiveMap)){const next=m.clone();next.emissiveIntensity*=.5;owned.push(next);return next;}
+ if(m instanceof THREE.MeshStandardMaterial&&(nft||recording)&&(m.emissive.getHex()!==0||m.emissiveMap)){
+ const next=m.clone();next.emissiveIntensity*=nft ? .18 : .35;owned.push(next);return next;
+ }
 
  if(!(m instanceof THREE.MeshStandardMaterial))return m;
  const name=node.name+' '+m.name;
@@ -55,7 +61,7 @@ function GlbModel({placement,selected,onEnter,onSelect}:{placement:ImportedPlace
  const trim=/neon|led|trim|mullion|window.frame|roof.edge|fascia|banding/i.test(name);
  if(!glass&&!trim)return m;
  if(m.emissiveIntensity>0&&m.emissive.getHex()!==0)return m;
- const next=m.clone();next.emissive.set(glass?'#72b8ec':profile?palette[profile.theme]:/roof|fascia|banding/i.test(name)?'#8866ff':'#52d9ff');next.emissiveIntensity=glass ? .55*(profile?.glass??60)/60 : 1.25*(profile?.pipe??75)/75;owned.push(next);return next;
+ const next=m.clone();next.emissive.set(glass?'#72b8ec':profile?palette[profile.theme]:/roof|fascia|banding/i.test(name)?'#8866ff':'#52d9ff');next.emissiveIntensity=glass ? .55*(profile?.glass??60)/60 : 1.25*(profile?.pipe??75)/75;if(nft)next.emissiveIntensity*=.25;owned.push(next);return next;
  };
  node.material=Array.isArray(original)?original.map(upgrade):upgrade(original);
  restore.push(()=>{node.material=original});
