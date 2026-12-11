@@ -1159,8 +1159,8 @@ function AgentsPageContent() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const [tab, setTab] = useState<
-    "prompt" | "knowledge" | "tools" | "capabilities" | "industry" | "voice" | "deploy"
-  >("prompt");
+    "prompt" | "knowledge" | "tools" | "capabilities" | "industry" | "voice" | "deploy" | null
+  >(null);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [systemPrompt, setSystemPrompt] = useState("");
@@ -1796,6 +1796,11 @@ function AgentsPageContent() {
   return (
     <div className="studio-glass min-h-screen bg-[#030812] text-white">
       <style>{`
+        .studio-glass .studio-stage { border:1px solid rgba(103,232,249,.24); border-radius:18px; overflow:hidden; background:linear-gradient(135deg,rgba(125,211,252,.13),rgba(7,16,35,.65) 50%,rgba(139,92,246,.12)); backdrop-filter:blur(20px) saturate(145%); box-shadow:inset 0 1px 0 rgba(224,242,254,.22),0 8px 24px rgba(0,0,0,.25); }
+        .studio-glass .studio-stage-open { border-color:rgba(103,232,249,.75); box-shadow:0 0 22px rgba(34,211,238,.16),inset 0 1px 0 rgba(224,242,254,.3); }
+        .studio-glass .studio-stage-trigger { display:flex; width:100%; min-height:64px; align-items:center; gap:12px; padding:12px 16px; font-size:15px; font-weight:600; color:#e0faff; }
+        .studio-glass .studio-stage-number { font-size:20px; font-weight:300; color:#67e8f9; font-variant-numeric:tabular-nums; }
+        .studio-glass .studio-stage-icon { font-size:20px; color:#a5f3fc; }
         .studio-glass .studio-disclosure > summary { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:12px; cursor:pointer; list-style:none; color:#d7faff; font-size:13px; font-weight:600; }
         .studio-glass summary::-webkit-details-marker { display:none; }
         .studio-glass details[open] > summary svg { transform:rotate(180deg); }
@@ -2026,35 +2031,12 @@ function AgentsPageContent() {
           </div>
 
           <div className="col-span-12 min-w-0 lg:col-span-5 lg:sticky lg:top-4"><AgentCharacterDraft key={selectedId || "new-agent"} agentId={selectedId || ""} avatarUrl={agentAvatarImageUrl || ""} agentName={name} agentDescription={description} agentStatus={status} /></div>
-          <div className="col-span-12 min-w-0 lg:col-span-5">
-            <div className="rounded-2xl border border-cyan-300/20 bg-slate-950/75 backdrop-blur-md">
-              <div className="border-b border-white/10 p-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  {(
-                    [
-                      ["prompt", "01 · Identity & prompt"],
-                      ["industry", "02 · Industry"],
-                      ["voice", "03 · Voice"],
-                      ["knowledge", "04 · Knowledge"],
-                      ["capabilities", "05 · Capabilities"],
-                      ["tools", "06 · Tools"],
-                      ["deploy", "07 · Deploy"],
-                    ] as const
-                  ).map(([k, label]) => (
-                    <button
-                      key={k}
-                      onClick={() => setTab(k)}
-                      className={cx(
-                        "rounded-xl px-3 py-2 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200",
-                        tab === k
-                          ? "border border-cyan-300/70 bg-cyan-500/20 text-cyan-50 shadow-[0_0_18px_#22d3ee40]"
-                          : "border border-cyan-400/20 bg-slate-950/50 text-white/85 hover:border-cyan-300/60 hover:bg-cyan-500/10"
-                      )}
-                    >
-                      {label}
-                    </button>
-                  ))}
-
+          <div className="col-span-12 min-w-0 lg:col-span-5 space-y-3">
+            <section className={cx("studio-stage", tab === "prompt" && "studio-stage-open")}>
+              <button type="button" className="studio-stage-trigger" aria-expanded={tab === "prompt"} aria-controls="stage-prompt" onClick={() => setTab(tab === "prompt" ? null : "prompt")}>
+                <span className="studio-stage-number">01</span><span aria-hidden="true" className="studio-stage-icon">◎</span><span className="flex-1 text-left">Identity & prompt</span><ChevronDown className={cx("h-5 w-5 transition-transform", tab === "prompt" && "rotate-180")} />
+              </button>
+              {tab === "prompt" ? <div id="stage-prompt" className="grid gap-3 border-t border-cyan-200/15 p-4">
                   <div className="ml-auto flex items-center gap-2">
                     <select
                       value={status}
@@ -2068,11 +2050,6 @@ function AgentsPageContent() {
                       <option value="paused">Paused</option>
                     </select>
                   </div>
-                </div>
-              </div>
-
-              <div className="p-4">
-                <div className="grid gap-3">
                   <div>
                     <label className="text-xs text-white/60">Name</label>
                     <input
@@ -2147,7 +2124,6 @@ function AgentsPageContent() {
 
                   
 
-                  {tab === "prompt" ? (
                     <div>
                       <div className="mb-4">
                         <label className="text-xs text-white/60">Response Language</label>
@@ -2308,9 +2284,115 @@ function AgentsPageContent() {
                         and what &quot;done&quot; looks like.
                       </div>
                     </div>
-                  ) : null}
-
-                  {tab === "knowledge" ? (
+              </div> : null}
+            </section>
+            <section className={cx("studio-stage", tab === "industry" && "studio-stage-open")}>
+              <button type="button" className="studio-stage-trigger" aria-expanded={tab === "industry"} aria-controls="stage-industry" onClick={() => setTab(tab === "industry" ? null : "industry")}>
+                <span className="studio-stage-number">02</span><span aria-hidden="true" className="studio-stage-icon">◇</span><span className="flex-1 text-left">Industry</span><ChevronDown className={cx("h-5 w-5 transition-transform", tab === "industry" && "rotate-180")} />
+              </button>
+              {tab === "industry" ? <div id="stage-industry" className="grid gap-3 border-t border-cyan-200/15 p-4">
+                    <div className="rounded-xl border border-white/10 bg-black/20 p-4">
+                      <div className="flex items-center gap-2 mb-4">
+                        <MapPin className="h-5 w-5 text-cyan-400" />
+                        <div>
+                          <div className="text-sm font-semibold">Industry Mapper</div>
+                          <div className="text-xs text-white/60">
+                            Map this agent to industries. Improves responses with vertical-specific context.
+                          </div>
+                        </div>
+                      </div>
+                      {industriesSelected.length > 0 && (
+                        <div className="flex flex-wrap gap-2 mb-4">
+                          {industriesSelected.map((key) => {
+                            const opt = INDUSTRY_MAPPER_GROUPS.flatMap((g) => g.industries).find((i) => i.value === key);
+                            return (
+                              <span
+                                key={key}
+                                className="inline-flex items-center gap-1 rounded-full border border-cyan-400/40 bg-cyan-500/20 px-3 py-1 text-xs"
+                              >
+                                {opt?.label ?? key}
+                                <button
+                                  type="button"
+                                  onClick={() => setIndustriesSelected((prev) => prev.filter((k) => k !== key))}
+                                  className="text-cyan-300 hover:text-white"
+                                  aria-label="Remove"
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
+                      <div className="space-y-4 max-h-[400px] overflow-y-auto pr-2">
+                        {INDUSTRY_MAPPER_GROUPS.map((group) => (
+                          <div key={group.id}>
+                            <div className="text-xs font-medium text-white/70 uppercase tracking-wider mb-2">
+                              {group.label}
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                              {group.industries.map((ind) => {
+                                const isSelected = industriesSelected.includes(ind.value);
+                                return (
+                                  <button
+                                    key={ind.value}
+                                    type="button"
+                                    onClick={() => {
+                                      setIndustriesSelected((prev) =>
+                                        isSelected
+                                          ? prev.filter((k) => k !== ind.value)
+                                          : [...prev, ind.value]
+                                      );
+                                    }}
+                                    className={cx(
+                                      "rounded-lg border px-3 py-2.5 text-left text-sm transition-all",
+                                      isSelected
+                                        ? "border-cyan-400/60 bg-cyan-500/20 text-white"
+                                        : "border-white/15 bg-black/30 text-white/90 hover:border-white/25 hover:bg-white/5"
+                                    )}
+                                  >
+                                    {ind.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <p className="mt-3 text-xs text-white/50">
+                        Selected industries will be saved with the agent and can inform system prompts.
+                      </p>
+                    </div>
+              </div> : null}
+            </section>
+            <section className={cx("studio-stage", tab === "voice" && "studio-stage-open")}>
+              <button type="button" className="studio-stage-trigger" aria-expanded={tab === "voice"} aria-controls="stage-voice" onClick={() => setTab(tab === "voice" ? null : "voice")}>
+                <span className="studio-stage-number">03</span><span aria-hidden="true" className="studio-stage-icon">◉</span><span className="flex-1 text-left">Voice</span><ChevronDown className={cx("h-5 w-5 transition-transform", tab === "voice" && "rotate-180")} />
+              </button>
+              {tab === "voice" ? <div id="stage-voice" className="grid gap-3 border-t border-cyan-200/15 p-4">
+                    <VoiceTab
+                      selectedVoiceId={voiceId}
+                      selectedVoiceProvider={voiceProvider}
+                      agentDisplayName={selectedAgent?.name ?? null}
+                      onSelect={(id, provider) => {
+                        setVoiceId(id);
+                        setVoiceProvider(provider);
+                      }}
+                      onSave={async () => {
+                        if (voiceId && voiceProvider && selectedId) {
+                          return saveAgent({ context: "voice" });
+                        }
+                        return false;
+                      }}
+                      hasSelection={!!voiceId}
+                    />
+              </div> : null}
+            </section>
+            <section className={cx("studio-stage", tab === "knowledge" && "studio-stage-open")}>
+              <button type="button" className="studio-stage-trigger" aria-expanded={tab === "knowledge"} aria-controls="stage-knowledge" onClick={() => setTab(tab === "knowledge" ? null : "knowledge")}>
+                <span className="studio-stage-number">04</span><span aria-hidden="true" className="studio-stage-icon">▤</span><span className="flex-1 text-left">Knowledge</span><ChevronDown className={cx("h-5 w-5 transition-transform", tab === "knowledge" && "rotate-180")} />
+              </button>
+              {tab === "knowledge" ? <div id="stage-knowledge" className="grid gap-3 border-t border-cyan-200/15 p-4">
                     <div className="rounded-xl border border-white/10 bg-black/20 p-3 space-y-3">
                       <div className="text-sm font-semibold">Knowledge Base (MVP)</div>
                       <div className="text-xs text-white/60">
@@ -2395,9 +2477,23 @@ function AgentsPageContent() {
                         </div>
                       )}
                     </div>
-                  ) : null}
-
-                  {tab === "tools" ? (
+              </div> : null}
+            </section>
+            <section className={cx("studio-stage", tab === "capabilities" && "studio-stage-open")}>
+              <button type="button" className="studio-stage-trigger" aria-expanded={tab === "capabilities"} aria-controls="stage-capabilities" onClick={() => setTab(tab === "capabilities" ? null : "capabilities")}>
+                <span className="studio-stage-number">05</span><span aria-hidden="true" className="studio-stage-icon">✧</span><span className="flex-1 text-left">Capabilities</span><ChevronDown className={cx("h-5 w-5 transition-transform", tab === "capabilities" && "rotate-180")} />
+              </button>
+              {tab === "capabilities" ? <div id="stage-capabilities" className="grid gap-3 border-t border-cyan-200/15 p-4">
+                    <div className="rounded-xl border border-cyan-400/20 bg-cyan-500/5 p-4">
+                      <AgentCapabilitiesPanel agentId={selectedId} />
+                    </div>
+              </div> : null}
+            </section>
+            <section className={cx("studio-stage", tab === "tools" && "studio-stage-open")}>
+              <button type="button" className="studio-stage-trigger" aria-expanded={tab === "tools"} aria-controls="stage-tools" onClick={() => setTab(tab === "tools" ? null : "tools")}>
+                <span className="studio-stage-number">06</span><span aria-hidden="true" className="studio-stage-icon">⚙</span><span className="flex-1 text-left">Tools</span><ChevronDown className={cx("h-5 w-5 transition-transform", tab === "tools" && "rotate-180")} />
+              </button>
+              {tab === "tools" ? <div id="stage-tools" className="grid gap-3 border-t border-cyan-200/15 p-4">
                     <div className="grid gap-3">
                       <div className="text-sm font-semibold">Tools</div>
                       <label className="flex items-center justify-between rounded-xl border border-white/10 bg-black/20 p-3">
@@ -2456,109 +2552,13 @@ function AgentsPageContent() {
                         />
                       </label>
                     </div>
-                  ) : null}
-
-                  {tab === "capabilities" ? (
-                    <div className="rounded-xl border border-cyan-400/20 bg-cyan-500/5 p-4">
-                      <AgentCapabilitiesPanel agentId={selectedId} />
-                    </div>
-                  ) : null}
-
-                  {tab === "industry" ? (
-                    <div className="rounded-xl border border-white/10 bg-black/20 p-4">
-                      <div className="flex items-center gap-2 mb-4">
-                        <MapPin className="h-5 w-5 text-cyan-400" />
-                        <div>
-                          <div className="text-sm font-semibold">Industry Mapper</div>
-                          <div className="text-xs text-white/60">
-                            Map this agent to industries. Improves responses with vertical-specific context.
-                          </div>
-                        </div>
-                      </div>
-                      {industriesSelected.length > 0 && (
-                        <div className="flex flex-wrap gap-2 mb-4">
-                          {industriesSelected.map((key) => {
-                            const opt = INDUSTRY_MAPPER_GROUPS.flatMap((g) => g.industries).find((i) => i.value === key);
-                            return (
-                              <span
-                                key={key}
-                                className="inline-flex items-center gap-1 rounded-full border border-cyan-400/40 bg-cyan-500/20 px-3 py-1 text-xs"
-                              >
-                                {opt?.label ?? key}
-                                <button
-                                  type="button"
-                                  onClick={() => setIndustriesSelected((prev) => prev.filter((k) => k !== key))}
-                                  className="text-cyan-300 hover:text-white"
-                                  aria-label="Remove"
-                                >
-                                  ×
-                                </button>
-                              </span>
-                            );
-                          })}
-                        </div>
-                      )}
-                      <div className="space-y-4 max-h-[400px] overflow-y-auto pr-2">
-                        {INDUSTRY_MAPPER_GROUPS.map((group) => (
-                          <div key={group.id}>
-                            <div className="text-xs font-medium text-white/70 uppercase tracking-wider mb-2">
-                              {group.label}
-                            </div>
-                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                              {group.industries.map((ind) => {
-                                const isSelected = industriesSelected.includes(ind.value);
-                                return (
-                                  <button
-                                    key={ind.value}
-                                    type="button"
-                                    onClick={() => {
-                                      setIndustriesSelected((prev) =>
-                                        isSelected
-                                          ? prev.filter((k) => k !== ind.value)
-                                          : [...prev, ind.value]
-                                      );
-                                    }}
-                                    className={cx(
-                                      "rounded-lg border px-3 py-2.5 text-left text-sm transition-all",
-                                      isSelected
-                                        ? "border-cyan-400/60 bg-cyan-500/20 text-white"
-                                        : "border-white/15 bg-black/30 text-white/90 hover:border-white/25 hover:bg-white/5"
-                                    )}
-                                  >
-                                    {ind.label}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                      <p className="mt-3 text-xs text-white/50">
-                        Selected industries will be saved with the agent and can inform system prompts.
-                      </p>
-                    </div>
-                  ) : null}
-
-                  {tab === "voice" ? (
-                    <VoiceTab
-                      selectedVoiceId={voiceId}
-                      selectedVoiceProvider={voiceProvider}
-                      agentDisplayName={selectedAgent?.name ?? null}
-                      onSelect={(id, provider) => {
-                        setVoiceId(id);
-                        setVoiceProvider(provider);
-                      }}
-                      onSave={async () => {
-                        if (voiceId && voiceProvider && selectedId) {
-                          return saveAgent({ context: "voice" });
-                        }
-                        return false;
-                      }}
-                      hasSelection={!!voiceId}
-                    />
-                  ) : null}
-
-                  {tab === "deploy" ? (
+              </div> : null}
+            </section>
+            <section className={cx("studio-stage", tab === "deploy" && "studio-stage-open")}>
+              <button type="button" className="studio-stage-trigger" aria-expanded={tab === "deploy"} aria-controls="stage-deploy" onClick={() => setTab(tab === "deploy" ? null : "deploy")}>
+                <span className="studio-stage-number">07</span><span aria-hidden="true" className="studio-stage-icon">↗</span><span className="flex-1 text-left">Deploy</span><ChevronDown className={cx("h-5 w-5 transition-transform", tab === "deploy" && "rotate-180")} />
+              </button>
+              {tab === "deploy" ? <div id="stage-deploy" className="grid gap-3 border-t border-cyan-200/15 p-4">
                     <div className="grid gap-3">
                       <div className="text-sm font-semibold">Deploy to a Site</div>
 
@@ -2761,10 +2761,8 @@ function AgentsPageContent() {
                         </div>
                       </div>
                     </div>
-                  ) : null}
-                </div>
-              </div>
-            </div>
+              </div> : null}
+            </section>
           </div>
 
           <div className="col-span-12 lg:col-start-8 lg:col-span-5">
@@ -2903,9 +2901,7 @@ function AgentsPageContent() {
             </details></div>
 
             <div className="mt-4 rounded-2xl border border-cyan-300/20 bg-slate-950/75 backdrop-blur-md p-3 text-xs text-white/60">
-              <div className="font-semibold text-white/80">Isolation guarantee</div>
-              Every agent query filters by <span className="text-white/80">userId</span>{" "}
-              and site bindings verify ownership.
+              <details className="studio-disclosure"><summary>Isolation guarantee<ChevronDown className="h-4 w-4" /></summary><div className="p-3">Every agent query filters by <span className="text-white/80">userId</span>{" "}and site bindings verify ownership.</div></details>
             </div>
           </div>
         </div>
