@@ -1,4 +1,6 @@
 "use client";
+import {Canvas as JarvaCanvas} from "@react-three/fiber";
+import JarvaPrimitive from "@/components/green-terrain/JarvaPrimitive";
 import { createPortal } from "react-dom";
 
 import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -1954,6 +1956,7 @@ function AgentsPageContent() {
                             <MessageSquare className="h-3 w-3" />
                             Chat
                           </Link>
+                          {key === "trust-advisor" && jarvaImportAllowed && <button type="button" disabled={jarvaImportBusy} onClick={()=>void importJarva()} className="rounded-lg border border-cyan-400/40 px-2 py-1 text-xs text-cyan-100">Select in Your Agents</button>}
                           {key === "trust-advisor" && (
                             <Link
                               href="/admin/npc/knowledge?npcId=trust-advisor"
@@ -3068,7 +3071,7 @@ function AgentCharacterDraft({agentId,avatarUrl,agentName,agentDescription,agent
   const [scope,setScope]=useState("");
   useEffect(()=>{if(!agentId)return;let active=true;fetch(endpoint+"-upload",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(v=>{if(active&&typeof v?.scope==="string")setScope(v.scope);}).catch(()=>{});return()=>{active=false;};},[agentId,endpoint]);
   return <section className="character-studio relative overflow-hidden rounded-2xl border border-cyan-300/80 bg-[radial-gradient(ellipse_at_top,#164e63_0%,#071525_45%,#020617_80%)] p-5 space-y-4 shadow-[0_0_35px_#0891b240,inset_0_0_25px_#22d3ee20]">
-    <AgentIdentityCard name={agentName} description={agentDescription} status={agentStatus} avatarUrl={avatarUrl} model={file ? <AgentGlbPreview animationImport file={file} heightClassName="h-[clamp(420px,60vh,680px)]" /> : undefined} />
+    <AgentIdentityCard name={agentName} description={agentDescription} status={agentStatus} avatarUrl={avatarUrl} model={file ? <AgentGlbPreview animationImport file={file} heightClassName="h-[clamp(420px,60vh,680px)]" /> : agentId==="platform-jarva-trust-advisor" ? <div className="h-[420px]"><JarvaCanvas camera={{position:[2,1.5,3],fov:38}} onCreated={({camera})=>camera.lookAt(0,.85,0)}><ambientLight intensity={1.5}/><directionalLight position={[3,5,4]} intensity={2}/><JarvaPrimitive/></JarvaCanvas></div> : undefined} />
     {rail && createPortal(<div className="space-y-3 agency-left-content"><WorldDeploymentPanel key={agentId} agentId={agentId}/>
     <details className="agency-glass-panel"><summary>Character import & storage</summary><div className="space-y-3"><label className="block text-sm font-semibold text-cyan-200">01 / Import 3D character</label>
     <input type="file" accept=".glb,model/gltf-binary" aria-label="Select GLB character" disabled={busy} onChange={async e => {
