@@ -3064,10 +3064,27 @@ function AgentCharacterDraft({agentId,agentName,agentDescription,agentStatus}: {
   const [defaultClip,setDefaultClip]=useState<number|null>(null);
   const [animationNames,setAnimationNames]=useState<string[]>([]);
   const endpoint="/api/app/agents/"+encodeURIComponent(agentId)+"/character";
-  async function restore(){setBusy(true);setError("");setNotice("");try{const res=await fetch(endpoint+"/model",{cache:"no-store"});if(!res.ok)throw new Error("No saved character available");const blob=await res.blob();const next=new File([blob],"saved-character.glb",{type:"model/gltf-binary"});const info=(await import("@/lib/agents/character-glb")).inspectCharacterGlb(await next.arrayBuffer());setAnimationNames(info.animationNames);const meta=await fetch(endpoint,{cache:"no-store"});if(!meta.ok)throw new Error("Character metadata unavailable");const {result}=await meta.json();const rows=Array.isArray(result?.[0])?result[0]:result?.rows??result;const saved=rows?.[0]?.defaultClip;setDefaultClip(Number.isInteger(saved)&&saved>=0&&saved<info.animationNames.length?saved:null);setFile(next);setNotice("Saved character restored.");}catch(e){setError(e instanceof Error?e.message:"Restore failed");}finally{setBusy(false);}}
+  async function restore(signal?:AbortSignal, automatic=false){
+    setBusy(true);setError("");setNotice("");
+    try {
+      const res=await fetch(endpoint+"/model",{cache:"no-store",signal});
+      if(!res.ok){const detail=await res.json().catch(()=>null);if(automatic&&res.status===404&&detail?.stage==="record-missing")return;throw new Error("Character restore failed ("+res.status+(detail?.stage?": "+detail.stage:"")+")");}
+      const next=new File([await res.blob()],"saved-character.glb",{type:"model/gltf-binary"});
+      const info=(await import("@/lib/agents/character-glb")).inspectCharacterGlb(await next.arrayBuffer());
+      const meta=await fetch(endpoint,{cache:"no-store",signal});
+      if(!meta.ok)throw new Error("Character metadata unavailable");
+      const {result}=await meta.json();
+      const rows=Array.isArray(result?.[0])?result[0]:result?.rows??result;
+      const saved=rows?.[0]?.defaultClip;
+      if(signal?.aborted)return;
+      setAnimationNames(info.animationNames);setDefaultClip(Number.isInteger(saved)&&saved>=0&&saved<info.animationNames.length?saved:null);setFile(next);setNotice("Saved character restored.");
+    }catch(e){if(!signal?.aborted)setError(e instanceof Error?e.message:"Restore failed");}
+    finally{if(!signal?.aborted)setBusy(false);}
+  }
   async function save(){if(!file||!agentId)return;setBusy(true);setError("");setNotice("");try{const {inspectCharacterGlb}=await import("@/lib/agents/character-glb");inspectCharacterGlb(await file.arrayBuffer());const {upload}=await import("@vercel/blob/client");const assetId=crypto.randomUUID();const {pathname}=await upload("agent-characters/"+scope+"/"+assetId+".glb",file,{access:"private",handleUploadUrl:endpoint+"-upload",contentType:"model/gltf-binary"});const res=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pathname,assetId,defaultClip})});if(!res.ok)throw new Error("Character could not be saved");setNotice("Character saved.");}catch(e){setError(e instanceof Error?e.message:"Save failed");}finally{setBusy(false);}}
   const [scope,setScope]=useState("");
   useEffect(()=>{if(!agentId)return;let active=true;fetch(endpoint+"-upload",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(v=>{if(active&&typeof v?.scope==="string")setScope(v.scope);}).catch(()=>{});return()=>{active=false;};},[agentId,endpoint]);
+  useEffect(()=>{if(!agentId||!scope)return;const controller=new AbortController();void restore(controller.signal,true);return()=>controller.abort();},[agentId,scope]);
   return <section className="character-studio relative overflow-hidden rounded-2xl border border-cyan-300/80 bg-[radial-gradient(ellipse_at_top,#164e63_0%,#071525_45%,#020617_80%)] p-5 space-y-4 shadow-[0_0_35px_#0891b240,inset_0_0_25px_#22d3ee20]">
     <AgentIdentityCard name={agentName} description={agentDescription} status={agentStatus} model={file ? <AgentGlbPreview animationImport file={file} heightClassName="h-[clamp(420px,60vh,680px)]" /> : <div className="h-[clamp(420px,60vh,680px)]" aria-label="Empty character canvas" />} />
     {rail && createPortal(<div className="space-y-3 agency-left-content"><WorldDeploymentPanel key={agentId} agentId={agentId}/>
@@ -3086,6 +3103,6 @@ function AgentCharacterDraft({agentId,agentName,agentDescription,agentStatus}: {
     {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
     {file && <><button type="button" onClick={() => setFile(null)} className="text-xs text-cyan-200">Remove preview</button></>}
     {file && animationNames.length>0 && <label className="block text-sm text-cyan-200">02 / Default animation <select disabled={busy} className="ml-2 rounded bg-slate-900 p-2 text-white" value={defaultClip??""} onChange={e=>setDefaultClip(e.target.value===""?null:Number(e.target.value))}><option value="">None</option>{animationNames.map((name,index)=><option key={index} value={index}>{name}</option>)}</select></label>}
-    <div className="flex gap-2"><button type="button" disabled={busy||!file||!scope} onClick={save} className="rounded-lg bg-cyan-500 px-3 py-2 text-black disabled:opacity-40">Save character</button><button type="button" disabled={busy||!agentId||!scope} onClick={restore} className="rounded-lg border border-cyan-400 px-3 py-2 disabled:opacity-40">Restore character</button></div>{notice && <p role="status">{notice}</p>}<p className="text-xs text-white/60">{scope?"Private character storage enabled.": "Local preview only. Private storage is not enabled for this agent."}</p></div></details></div>,rail)}
+    <div className="flex gap-2"><button type="button" disabled={busy||!file||!scope} onClick={save} className="rounded-lg bg-cyan-500 px-3 py-2 text-black disabled:opacity-40">Save character</button><button type="button" disabled={busy||!agentId||!scope} onClick={()=>void restore()} className="rounded-lg border border-cyan-400 px-3 py-2 disabled:opacity-40">Restore character</button></div>{notice && <p role="status">{notice}</p>}<p className="text-xs text-white/60">{scope?"Private character storage enabled.": "Local preview only. Private storage is not enabled for this agent."}</p></div></details></div>,rail)}
   </section>;
 }
