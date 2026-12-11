@@ -72,6 +72,7 @@ interface LibraryItem {
 
 
 interface WorldManagementUIProps {
+  managementPanel?:React.ReactNode;
   previewMode?:boolean;
   stadiumSettings?:StadiumSettings;
   onStadiumSettingsChange?:(value:StadiumSettings)=>void;
@@ -119,7 +120,7 @@ interface WorldManagementUIProps {
 }
 
 export default function WorldManagementUI({
-  previewMode=false,stadiumSettings,onStadiumSettingsChange,
+  managementPanel,previewMode=false,stadiumSettings,onStadiumSettingsChange,
   interiorPanel,onOpenInterior,
   onSaveSnapshot,saveReady=true,onPlaceGlbAsset,onStageMemberProperty,airportPlaced=false,
   isEditorMode,
@@ -480,6 +481,7 @@ export default function WorldManagementUI({
 
   return (
     <>
+      <style>{`.town-command-center .town-command-section{border:1px solid #36576e;border-radius:8px;background:rgba(13,30,46,.76);padding:8px;margin:6px 0;color:#e2edff}.town-command-center summary{cursor:pointer;color:#b7efff;font-weight:600;text-shadow:0 0 8px #52d9ff55}.town-command-center button:not(:disabled){box-shadow:0 0 7px #52d9ff22}.town-command-center button:focus-visible,.town-command-center summary:focus-visible{outline:2px solid #52d9ff}.town-command-center input:not([type=checkbox]):not([type=range]),.town-command-center select{max-width:100%;background:#142638;color:#e2edff;border:1px solid #42657c;border-radius:5px}.town-command-center fieldset{min-width:0;border:1px solid #36576e;border-radius:6px;margin:8px 0}.town-command-center label{overflow-wrap:anywhere}.town-command-center a{color:#9deaff}`}</style>
       {/* Toggle button */}
       <button
         onClick={() => setIsOpen(o => !o)}
@@ -502,15 +504,15 @@ export default function WorldManagementUI({
       >{isOpen ? "◀ Hide" : "▶ World"}</button>
 
       {/* Sidebar */}
-      <div style={{
+      <div className="town-command-center" style={{
         position: "fixed",
         top: 0,
         left: isOpen ? 0 : -sidebarW - 2,
         width: sidebarW,
         boxSizing: "border-box",
         height: "100vh",
-        background: "rgba(8,14,26,0.96)",
-        borderRight: "1px solid rgba(42,111,189,0.25)",
+        background: "linear-gradient(155deg,rgba(18,39,58,.94),rgba(7,14,26,.94))",
+        borderRight: "1px solid rgba(82,217,255,.55)", boxShadow:"0 0 22px rgba(82,217,255,.12)",
         backdropFilter: "blur(12px)",
         display: "flex",
         flexDirection: "column",
@@ -526,8 +528,8 @@ export default function WorldManagementUI({
           style={{position:'absolute',right:0,top:0,bottom:0,width:10,cursor:'ew-resize',touchAction:'none',background:'rgba(99,180,255,.13)',zIndex:2}}/>
         {/* Header */}
         <div style={{ padding: "16px 16px 10px", borderBottom: "1px solid rgba(255,255,255,0.07)" }}>
-          <div style={{ color: "#c8a96e", fontSize: 10, letterSpacing: 2, textTransform: "uppercase", marginBottom: 4 }}>Green Terrain</div>
-          <div style={{ color: "#fff", fontSize: 15, fontWeight: 700 }}>World Manager{previewMode?" · Preview":""}</div>
+          <div style={{ color: "#9deaff", fontSize: 10, letterSpacing: 2, textTransform: "uppercase", marginBottom: 4 }}>Green Terrain</div>
+          <div style={{ color: "#fff", fontSize: 15, fontWeight: 700 }}>World Command Center{previewMode?" · Preview":""}</div>
           <div style={{ color: "rgba(255,255,255,0.4)", fontSize: 11, marginTop: 2 }}>
             Active: {worlds.find(w => w.id === currentWorldId)?.name ?? currentWorldId}
           </div>
@@ -556,6 +558,7 @@ export default function WorldManagementUI({
             {isEditorMode ? "✏️ Editor Mode ON" : "👁️ View Mode"}
           </button>
 
+          <details className="town-command-section"><summary>Placement tools</summary>
           {/* Undo/Redo buttons - only show in editor mode */}
           {isEditorMode && (
             <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
@@ -682,6 +685,7 @@ export default function WorldManagementUI({
               )}
             </div>
           )}
+        </details>
         </div>
 
         {/* Tabs */}
@@ -708,6 +712,7 @@ export default function WorldManagementUI({
         {previewMode&&<p role="status" style={{padding:'8px 14px',margin:0,fontSize:12,color:'#89d9ff'}}>Preview saves stay separate from the live town.</p>}
         {/* Tab content */}
         <div style={{ flex: 1, overflowY: "auto", overflowX: "hidden", minWidth: 0, overflowWrap: "anywhere", overscrollBehavior: "contain", minHeight: 0, padding: "12px 18px 12px 14px", display: "flex", flexDirection: "column", alignItems: "stretch", gap: 8 }}>
+          {managementPanel&&<details className="town-command-section"><summary>World settings &amp; agents</summary>{managementPanel}</details>}
 
           {/* ── Worlds tab ── */}
           {activeTab === "worlds" && (
