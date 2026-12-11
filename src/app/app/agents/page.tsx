@@ -19,6 +19,8 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
+const AgentGlbPreview = dynamic(() => import("@/components/oasis/AgentGlbPreview"), { ssr: false });
 import { toast } from "sonner";
 import { COMMON_LANGUAGES } from "@/lib/i18n/common-languages";
 import {
@@ -2127,6 +2129,8 @@ function AgentsPageContent() {
                     </div>
                   </div>
 
+                  <AgentCharacterDraft key={selectedId || "new-agent"} />
+
                   {tab === "prompt" ? (
                     <div>
                       <div className="mb-4">
@@ -2994,4 +2998,27 @@ export default function AgentsPage() {
       <AgentsPageContent />
     </Suspense>
   );
+}
+
+
+function AgentCharacterDraft() {
+  const [file, setFile] = useState<File | null>(null);
+  const [error, setError] = useState("");
+  return <section className="rounded-xl border border-cyan-400/30 bg-black/20 p-3 space-y-2">
+    <label className="block text-sm font-semibold text-cyan-200">3D character preview</label>
+    <input type="file" accept=".glb,model/gltf-binary" aria-label="Select GLB character" onChange={async e => {
+      const input = e.currentTarget;
+      const next = input.files?.[0];
+      input.value = "";
+      if (!next) return;
+      setFile(null); setError("");
+      if (!next.name.toLowerCase().endsWith(".glb") || next.size < 12 || next.size > 50 * 1024 * 1024) { setError("Choose a GLB file up to 50 MB."); return; }
+      const header = new DataView(await next.slice(0, 12).arrayBuffer());
+      if (header.getUint32(0, true) !== 0x46546c67 || header.getUint32(4, true) !== 2 || header.getUint32(8, true) !== next.size) { setError("Invalid GLB 2.0 header."); return; }
+      setFile(next);
+    }} className="block text-xs text-white/70" />
+    {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
+    {file && <><AgentGlbPreview file={file} heightClassName="h-80" /><button type="button" onClick={() => setFile(null)} className="text-xs text-cyan-200">Remove preview</button></>}
+    <p className="text-xs text-white/60">Local preview only. The model is not uploaded or saved to the agent yet.</p>
+  </section>;
 }
