@@ -1794,7 +1794,18 @@ function AgentsPageContent() {
   }, [consultantId]);
 
   return (
-    <div className="min-h-screen bg-[#030812] text-white">
+    <div className="studio-glass min-h-screen bg-[#030812] text-white">
+      <style>{`
+        .studio-glass .studio-disclosure > summary { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:12px; cursor:pointer; list-style:none; color:#d7faff; font-size:13px; font-weight:600; }
+        .studio-glass summary::-webkit-details-marker { display:none; }
+        .studio-glass details[open] > summary svg { transform:rotate(180deg); }
+        .studio-glass .studio-disclosure { border-radius:16px; background:linear-gradient(145deg,rgba(125,211,252,.12),rgba(15,23,42,.25) 48%,rgba(139,92,246,.09)); box-shadow:inset 0 1px 0 rgba(224,242,254,.2),0 12px 32px rgba(0,0,0,.22); backdrop-filter:blur(18px) saturate(135%); }
+        .studio-glass button:not(:disabled), .studio-glass a, .studio-glass summary { transition:box-shadow .25s,border-color .25s,background-color .25s; }
+        .studio-glass button:not(:disabled):hover,.studio-glass a:hover,.studio-glass summary:hover { animation:studio-neon 1.5s ease-in-out infinite alternate; }
+        .studio-glass :is(button,a,summary,select,input,textarea):focus-visible { outline:2px solid #a5f3fc; outline-offset:2px; }
+        @keyframes studio-neon { from {box-shadow:0 0 8px #22d3ee55,inset 0 0 8px #22d3ee22} to {box-shadow:0 0 18px #22d3ee88,0 0 28px #8b5cf644,inset 0 0 12px #a78bfa33} }
+        @media(prefers-reduced-motion:reduce){.studio-glass *{animation:none!important;transition:none!important}}
+      `}</style>
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_0%,#164e63_0%,#071426_40%,#030812_78%)]" />
         <div className="absolute inset-x-0 bottom-0 h-[45vh] opacity-20 [background-image:linear-gradient(#22d3ee55_1px,transparent_1px),linear-gradient(90deg,#22d3ee55_1px,transparent_1px)] [background-size:64px_64px] [transform:perspective(400px)_rotateX(45deg)] origin-bottom" />
@@ -1864,9 +1875,9 @@ function AgentsPageContent() {
           </div>
         </div>
 
-        <div className="mt-6 grid grid-cols-12 gap-4">
-          <div className="col-span-12 md:col-span-3">
-            <div className="rounded-2xl border border-cyan-300/20 bg-slate-950/75 backdrop-blur-md mb-4">
+        <div className="mt-4 grid grid-cols-12 items-start gap-3">
+          <div className="col-span-12 space-y-3 lg:col-span-2">
+            <div className="rounded-2xl border border-cyan-300/20 bg-slate-950/75 backdrop-blur-md mb-4"><details className="studio-disclosure"><summary>Platform NPCs<ChevronDown className="h-4 w-4" /></summary>
               <div className="flex items-center justify-between border-b border-white/10 p-3">
                 <div className="text-sm font-semibold">Platform NPCs</div>
                 <span className="text-[10px] text-white/40">oasis / Troo / trust</span>
@@ -1936,9 +1947,9 @@ function AgentsPageContent() {
                   })
                 )}
               </div>
-            </div>
+            </details></div>
 
-            <div className="rounded-2xl border border-cyan-300/20 bg-slate-950/75 backdrop-blur-md">
+            <div className="rounded-2xl border border-cyan-300/20 bg-slate-950/75 backdrop-blur-md"><details className="studio-disclosure"><summary>Your Agents<ChevronDown className="h-4 w-4" /></summary>
               <div className="flex items-center justify-between border-b border-white/10 p-3">
                 <div className="text-sm font-semibold">Your Agents</div>
                 <button onClick={loadAgents} className="text-xs text-white/60 hover:text-white">
@@ -1993,9 +2004,9 @@ function AgentsPageContent() {
                   Delete Agent
                 </button>
               </div>
-            </div>
+            </details></div>
 
-            <div className="mt-4 rounded-2xl border border-cyan-300/20 bg-slate-950/75 backdrop-blur-md">
+            <div className="mt-4 rounded-2xl border border-cyan-300/20 bg-slate-950/75 backdrop-blur-md"><details className="studio-disclosure"><summary>Templates<ChevronDown className="h-4 w-4" /></summary>
               <div className="border-b border-white/10 p-3 text-sm font-semibold">
                 Templates
               </div>
@@ -2011,11 +2022,12 @@ function AgentsPageContent() {
                   </button>
                 ))}
               </div>
-            </div>
+            </details></div>
           </div>
 
-          <div className="col-span-12 md:col-span-6">
-            <div className="rounded-2xl border border-cyan-300/20 bg-slate-950/75 backdrop-blur-md">
+          <div className="col-span-12 min-w-0 lg:col-span-5 lg:sticky lg:top-4"><AgentCharacterDraft key={selectedId || "new-agent"} agentId={selectedId || ""} avatarUrl={agentAvatarImageUrl || ""} agentName={name} agentDescription={description} agentStatus={status} /></div>
+          <div className="col-span-12 min-w-0 lg:col-span-5">
+            <div className="rounded-2xl border border-cyan-300/20 bg-slate-950/75 backdrop-blur-md"><details className="studio-disclosure"><summary>Test Chat & diagnostics<ChevronDown className="h-4 w-4" /></summary>
               <div className="border-b border-white/10 p-3">
                 <div className="flex flex-wrap items-center gap-2">
                   {(
@@ -2133,7 +2145,7 @@ function AgentsPageContent() {
                     </div>
                   </div>
 
-                  <AgentCharacterDraft key={selectedId || "new-agent"} agentId={selectedId || ""} avatarUrl={agentAvatarImageUrl || ""} agentName={name} agentDescription={description} agentStatus={status} />
+                  
 
                   {tab === "prompt" ? (
                     <div>
@@ -2755,7 +2767,7 @@ function AgentsPageContent() {
             </div>
           </div>
 
-          <div className="col-span-12 md:col-span-3">
+          <div className="col-span-12 lg:col-start-8 lg:col-span-5">
             <div className="rounded-2xl border border-cyan-300/20 bg-slate-950/75 backdrop-blur-md">
               <div className="border-b border-white/10 p-3">
                 <div className="text-sm font-semibold">Test Chat</div>
@@ -2888,7 +2900,7 @@ function AgentsPageContent() {
                   </div>
                 ) : null}
               </div>
-            </div>
+            </details></div>
 
             <div className="mt-4 rounded-2xl border border-cyan-300/20 bg-slate-950/75 backdrop-blur-md p-3 text-xs text-white/60">
               <div className="font-semibold text-white/80">Isolation guarantee</div>
