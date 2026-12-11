@@ -2098,7 +2098,7 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
         onGridSizeChange={setGridSize}
       />}
 
-      <TownVoicePanel value={presenceView} active={!isEditorMode&&((worldFirstPerson&&cameraState==="world")||cameraState==="inside")}/>
+      <TownVoicePanel value={presenceView} active={!isEditorMode} readinessOnly={!((worldFirstPerson&&cameraState==="world")||cameraState==="inside")}/>
       <TouchWalkControls input={touchInput} active={(!eventConnection||!presenceLocked(presenceView.identity))&&!isEditorMode&&((worldFirstPerson&&cameraState==="world")||cameraState==="inside")}/>
       {readOnly&&oasisPreview&&<div style={{position:"absolute",left:14,top:128,zIndex:90,background:"#081a2de8",border:"1px solid #13d9f5",borderRadius:12,padding:8,color:"#fff",maxWidth:225}}>
         {!readOnly&&<label style={{display:"grid",gap:5,fontSize:12}}>Terrain style<select value={oasisPreview?"oasis":"square"} onChange={e=>{setOasisPreview(e.target.value==="oasis");setActiveTier("metropolis");setCameraState("world");setWorldFirstPerson(false);}}><option value="square">Square Terrain</option><option value="oasis">Circular Oasis</option></select></label>}
