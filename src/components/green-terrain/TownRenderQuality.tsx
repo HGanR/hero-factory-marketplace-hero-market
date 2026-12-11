@@ -16,7 +16,7 @@ export default function TownRenderQuality(){
   const generator=new THREE.PMREMGenerator(gl), room=new RoomEnvironment();
   const reflection=generator.fromScene(room,.04);
   room.dispose();generator.dispose();
-  scene.environment=reflection.texture;scene.environmentIntensity=.40;
+  if(!new URLSearchParams(window.location.search).has("noReflections")){scene.environment=reflection.texture;scene.environmentIntensity=.40;}
   const composer=new EffectComposer(gl);
   const render=new RenderPass(scene,camera);
   const bloom=new UnrealBloomPass(new THREE.Vector2(1,1),.45,.35,1.2);
