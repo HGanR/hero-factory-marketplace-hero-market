@@ -1,10 +1,14 @@
 'use client';
+import {useEffect,useState} from 'react';
 import type {useTownPresence} from './useTownPresence';
 import {stageSpeaker} from '@/lib/troo-world/presence-model';
 type Presence=ReturnType<typeof useTownPresence>;
 export default function TownVoicePanel({value,active}:{value:Presence;active:boolean}){
+ const [xr,setXr]=useState('Checking headset browser…');
+ useEffect(()=>{if(!active)return;let cancelled=false;const api=(navigator as Navigator & {xr?:{isSessionSupported:(mode:string)=>Promise<boolean>}}).xr;if(!api){setXr('Immersive WebXR unavailable in this browser');return;}api.isSessionSupported('immersive-vr').then(ok=>{if(!cancelled)setXr(ok?'Immersive VR supported by browser; TROOVERSE tracking not yet enabled':'Immersive VR not available on this device')}).catch(()=>{if(!cancelled)setXr('Headset capability could not be checked')});return()=>{cancelled=true};},[active]);
  if(!active)return null;const me=value.identity,selected=value.selectedPeer,invitation=me?.invitation&&me.invitation.expiresAt>Date.now()?me.invitation:null;
  return <><style>{'.town-voice-panel button{min-height:36px;padding:6px 10px;border:1px solid #42c6e5;border-radius:8px;background:#102e46;color:white;margin:3px 3px 3px 0}.town-voice-panel p{margin:8px 0}@media(max-width:600px){.town-voice-panel{bottom:calc(132px + env(safe-area-inset-bottom, 0px))!important;width:min(290px, calc(100vw - 24px))!important;max-height:min(42dvh, calc(100dvh - 220px))!important}}'}</style><section className="town-voice-panel" aria-label="Avatar and nearby voice" style={{position:'fixed',right:'max(12px, env(safe-area-inset-right))',bottom:'calc(24px + env(safe-area-inset-bottom, 0px))',zIndex:130,width:'min(290px, calc(100vw - 190px))',boxSizing:'border-box',maxHeight:'calc(100dvh - 120px)',overflowY:'auto',padding:12,borderRadius:12,background:'#071b2def',border:'1px solid #42c6e5',color:'white',font:'13px system-ui'}}>
+ <details style={{border:'1px solid #36576e',borderRadius:8,padding:8,marginBottom:10,background:'rgba(20,38,56,.85)'}}><summary style={{cursor:'pointer',color:'#b7efff',textShadow:'0 0 8px #52d9ff55'}}>TROOVERSE VR · headset readiness</summary><p role="status">{xr}</p><p>Voice configuration: {value.profile?.voiceConfigured?'configured':value.profile?'not configured':'sign in to check'}. Session: {value.connected?'connected':'not connected'}.</p><p>Use the Quest browser to join a scheduled stadium event as administrator host. Enable event audio and microphone below. Personal Meta avatars and immersive tracking are not yet integrated.</p></details>
  <strong>{me?.role==='host'?'Host · stadium profile image':'Stadium profile & nearby voice'}</strong>
  {!value.profile&&!value.connected&&<p>Sign in to use your avatar and nearby chat.</p>}
  {value.profile?.setupRequired&&<p>Avatar and seating storage needs setup.</p>}
