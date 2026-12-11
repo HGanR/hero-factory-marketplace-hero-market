@@ -1799,7 +1799,10 @@ function AgentsPageContent() {
         .studio-glass .studio-stage { border:1px solid rgba(103,232,249,.24); border-radius:18px; overflow:hidden; background:linear-gradient(135deg,rgba(125,211,252,.13),rgba(7,16,35,.65) 50%,rgba(139,92,246,.12)); backdrop-filter:blur(20px) saturate(145%); box-shadow:inset 0 1px 0 rgba(224,242,254,.22),0 8px 24px rgba(0,0,0,.25); }
         .studio-glass .studio-stage { border-color:rgba(34,211,238,.68); transition:border-color .2s,box-shadow .2s; }
         .studio-glass .studio-stage:hover, .studio-glass .studio-stage:focus-within { border-color:#67e8f9; box-shadow:0 0 20px #22d3ee66,inset 0 0 12px #22d3ee22; }
-        .studio-glass .character-studio article { max-width:none; border-color:#22d3ee; }
+        .studio-glass .character-studio article { max-width:none; border-color:#22d3ee; box-shadow:0 0 18px #22d3ee44,inset 0 0 24px #22d3ee18; }
+        .studio-glass .character-studio article > div:first-of-type { background:radial-gradient(ellipse at 50% 65%,#155e75 0%,#081b30 42%,#020617 80%); box-shadow:inset 0 0 28px #22d3ee25,0 0 14px #22d3ee44; }
+        .studio-glass .studio-disclosure { border:1px solid #22d3ee66; }
+        .studio-glass .studio-disclosure:hover { border-color:#67e8f9; box-shadow:0 0 16px #22d3ee44; }
         .studio-glass .character-studio article > div:first-of-type { border-color:#67e8f9; }
         .studio-glass .character-studio article > div:first-of-type > .aspect-\\[3\\/4\\] { aspect-ratio:auto; height:clamp(420px,60vh,680px); max-height:none; }
         .studio-glass .studio-stage-open { border-color:rgba(103,232,249,.75); box-shadow:0 0 22px rgba(34,211,238,.16),inset 0 1px 0 rgba(224,242,254,.3); }
@@ -2766,9 +2769,8 @@ function AgentsPageContent() {
                     </div>
               </div> : null}
             </section>
-          </div>
 
-          <div className="col-span-12 lg:col-start-8 lg:col-span-5">
+          <div className="space-y-3">
             <div className="rounded-2xl border border-cyan-300/20 bg-slate-950/75 backdrop-blur-md"><details className="studio-disclosure"><summary>Test Chat & diagnostics<ChevronDown className="h-4 w-4" /></summary>
               <div className="border-b border-white/10 p-3">
                 <div className="text-sm font-semibold">Test Chat</div>
@@ -2903,9 +2905,10 @@ function AgentsPageContent() {
               </div>
             </details></div>
 
-            <div className="mt-4 rounded-2xl border border-cyan-300/20 bg-slate-950/75 backdrop-blur-md p-3 text-xs text-white/60">
+            <div className="rounded-2xl border border-cyan-300/60 bg-slate-950/75 backdrop-blur-md text-xs text-white/60">
               <details className="studio-disclosure"><summary>Isolation guarantee<ChevronDown className="h-4 w-4" /></summary><div className="p-3">Every agent query filters by <span className="text-white/80">userId</span>{" "}and site bindings verify ownership.</div></details>
             </div>
+          </div>
           </div>
         </div>
       </div>
