@@ -29,6 +29,7 @@ import {
   stringifyIndustries,
   type IndustryKey,
 } from "@/lib/agents/industry-mapper";
+import { AgentIdentityCard } from "@/components/agents/AgentIdentityCard";
 import { AgentCapabilitiesPanel } from "@/components/agents/AgentCapabilitiesPanel";
 import { ActiveClientIndicator } from "@/components/client-context/ActiveClientIndicator";
 import { AGENT_RUNTIME_TYPES, resolveAgentRuntimeType, type AgentRuntimeType } from "@/lib/agents/agent-runtime-types";
@@ -3017,9 +3018,7 @@ function AgentCharacterDraft({agentId,avatarUrl,agentName,agentDescription,agent
   const [scope,setScope]=useState("");
   useEffect(()=>{if(!agentId)return;let active=true;fetch(endpoint+"-upload",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(v=>{if(active&&typeof v?.scope==="string")setScope(v.scope);}).catch(()=>{});return()=>{active=false;};},[agentId,endpoint]);
   return <section className="relative overflow-hidden rounded-3xl border border-cyan-300/60 bg-[radial-gradient(ellipse_at_top,#164e63_0%,#071525_45%,#020617_80%)] p-5 space-y-4 shadow-[0_0_35px_#0891b240,inset_0_0_25px_#22d3ee20]">
-    <div className="flex items-center justify-between border-b border-cyan-300/30 pb-3"><div><p className="text-[10px] tracking-[0.3em] text-cyan-300">HERO FACTORY / CHARACTER LAB</p><h3 className="text-xl font-semibold text-white">{agentName.trim() || "Unnamed agent"}</h3></div><span className="rounded-full border border-cyan-300/50 px-3 py-1 text-xs text-cyan-100">{file ? "3D MODEL" : "IDENTITY"}</span></div>
-    {!file && <div className="relative mx-auto grid aspect-[3/4] max-w-64 place-items-center overflow-hidden rounded-2xl border border-cyan-200/60 bg-[radial-gradient(ellipse_at_center,#155e75_0%,#020617_75%)] shadow-[0_0_25px_#22d3ee40]">{avatarUrl ? <img src={avatarUrl} alt="Agent identity preview" className="h-full w-full object-contain" /> : <Bot className="h-24 w-24 text-cyan-200/70" />}<div className="absolute inset-x-0 bottom-0 bg-slate-950/80 p-3 text-center text-xs tracking-widest text-cyan-100">{avatarUrl ? "AVATAR PREVIEW" : "AWAITING CHARACTER"}</div></div>}
-    <div className="rounded-xl border border-cyan-300/25 bg-slate-950/60 p-3"><div className="flex items-center justify-between gap-2"><span className="text-xs tracking-widest text-cyan-200">AGENT IDENTITY</span><span className="text-xs uppercase text-white/80">{agentStatus}</span></div><p className="mt-2 break-words text-sm text-white/80">{agentDescription.trim() || "Define your agent’s purpose to complete its identity."}</p></div>
+    <AgentIdentityCard name={agentName} description={agentDescription} status={agentStatus} avatarUrl={avatarUrl} model={file ? <AgentGlbPreview file={file} heightClassName="h-96" /> : undefined} />
     <label className="block text-sm font-semibold text-cyan-200">01 / Import 3D character</label>
     <input type="file" accept=".glb,model/gltf-binary" aria-label="Select GLB character" disabled={busy} onChange={async e => {
       const input = e.currentTarget;
@@ -3033,7 +3032,7 @@ function AgentCharacterDraft({agentId,avatarUrl,agentName,agentDescription,agent
       try { const {inspectCharacterGlb}=await import("@/lib/agents/character-glb"); const info=inspectCharacterGlb(await next.arrayBuffer()); setAnimationNames(info.animationNames); setFile(next); } catch(e) {setError(e instanceof Error?e.message:"Invalid character");}
     }} className="block text-xs text-white/70" />
     {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
-    {file && <><div className="mx-auto max-w-md overflow-hidden rounded-2xl border border-cyan-200/60 bg-slate-950/70 shadow-[0_0_25px_#22d3ee40]"><AgentGlbPreview file={file} heightClassName="h-96" /></div><button type="button" onClick={() => setFile(null)} className="text-xs text-cyan-200">Remove preview</button></>}
+    {file && <><button type="button" onClick={() => setFile(null)} className="text-xs text-cyan-200">Remove preview</button></>}
     {file && animationNames.length>0 && <label className="block text-sm text-cyan-200">02 / Default animation <select disabled={busy} className="ml-2 rounded bg-slate-900 p-2 text-white" value={defaultClip??""} onChange={e=>setDefaultClip(e.target.value===""?null:Number(e.target.value))}><option value="">None</option>{animationNames.map((name,index)=><option key={index} value={index}>{name}</option>)}</select></label>}
     <div className="flex gap-2"><button type="button" disabled={busy||!file||!scope} onClick={save} className="rounded-lg bg-cyan-500 px-3 py-2 text-black disabled:opacity-40">Save character</button><button type="button" disabled={busy||!agentId||!scope} onClick={restore} className="rounded-lg border border-cyan-400 px-3 py-2 disabled:opacity-40">Restore character</button></div>{notice && <p role="status">{notice}</p>}<p className="text-xs text-white/60">{scope?"Private character storage enabled.": "Local preview only. Private storage is not enabled for this agent."}</p>
   </section>;
