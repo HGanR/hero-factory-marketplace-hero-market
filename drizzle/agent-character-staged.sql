@@ -13,6 +13,6 @@ CREATE TABLE IF NOT EXISTS ai_agent_characters (
   revision INT UNSIGNED NOT NULL DEFAULT 1,
   createdAt TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updatedAt TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY ai_agent_character_asset_uidx (assetId),
+  KEY ai_agent_character_asset_idx (assetId),
   KEY ai_agent_character_owner_idx (userId)
 );
