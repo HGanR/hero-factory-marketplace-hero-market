@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-const AgentGlbPreview = dynamic(() => import("@/components/oasis/AgentGlbPreview"), { ssr: false });
+const AgentGlbPreview = dynamic(() => import("@/components/agents/AgencyGlbPreview"), { ssr: false });
 import { toast } from "sonner";
 import { COMMON_LANGUAGES } from "@/lib/i18n/common-languages";
 import {
