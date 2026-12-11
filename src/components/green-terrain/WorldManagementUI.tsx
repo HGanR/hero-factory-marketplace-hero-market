@@ -72,6 +72,9 @@ interface LibraryItem {
 
 
 interface WorldManagementUIProps {
+  busAdmin?:'checking'|'allowed'|'denied';
+  busTestMode?:boolean;
+  onToggleBusTest?:()=>void;
   previewMode?:boolean;
   stadiumSettings?:StadiumSettings;
   onStadiumSettingsChange?:(value:StadiumSettings)=>void;
@@ -119,7 +122,7 @@ interface WorldManagementUIProps {
 }
 
 export default function WorldManagementUI({
-  previewMode=false,stadiumSettings,onStadiumSettingsChange,
+  previewMode=false,stadiumSettings,onStadiumSettingsChange,busAdmin,busTestMode,onToggleBusTest,
   interiorPanel,onOpenInterior,
   onSaveSnapshot,saveReady=true,onPlaceGlbAsset,onStageMemberProperty,airportPlaced=false,
   isEditorMode,
@@ -783,6 +786,7 @@ export default function WorldManagementUI({
                 ))}
               </div>
 
+              {selectedCategory==='Transport'&&onToggleBusTest&&<div style={{display:'grid',gap:6,padding:8,border:'1px solid #13d9f5',borderRadius:8}}><button type="button" disabled={busAdmin!=='allowed'} aria-pressed={!!busTestMode} onClick={onToggleBusTest}>{busTestMode?'Stop Bus Test':'Start Bus Test'}</button><span style={{fontSize:11}}>{busAdmin==='checking'?'Checking administrator session…':busAdmin==='denied'?'Administrator session required. Sign in as administrator.':busTestMode?'Test running — scheduled breaks bypassed.':'Local test only; saved schedule unchanged.'}</span></div>}
               <button type="button" aria-expanded={pricingOpen} onClick={()=>setPricingOpen(v=>!v)}>{pricingOpen?"▾":"▸"} Marketplace pricing (TROO)</button>
               {pricingOpen&&<div style={{color:'#b9e1ff',fontSize:12,display:'grid',gap:8}}>
                 {!visibilityReady&&<p>Carousel visibility settings unavailable.</p>}
