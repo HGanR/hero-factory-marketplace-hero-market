@@ -34,3 +34,15 @@ export async function POST(req: NextRequest, ctx: {params: Promise<{id:string}>}
     return NextResponse.json({error:"Character upload request rejected"},{status:400});
   }
 }
+
+export async function GET(_req: NextRequest, ctx: {params: Promise<{id:string}>}) {
+  const headers={"Cache-Control":"private, no-store"};
+  if (!process.env.MEMBER_WORLD_PRIVATE_BLOB_READ_WRITE_TOKEN || process.env.AGENT_CHARACTER_UPLOAD_ENABLED !== "true") return NextResponse.json({error:"Unavailable"},{status:503,headers});
+  const userId=await getAuthedUserId();
+  if (!userId) return NextResponse.json({error:"Unauthorized"},{status:401,headers});
+  const {id}=await ctx.params;
+  const db=await getDb();
+  const [owner]=await db.select({id:aiAgents.id}).from(aiAgents).where(and(eq(aiAgents.id,id),eq(aiAgents.userId,userId))).limit(1);
+  if (!owner) return NextResponse.json({error:"Not found"},{status:404,headers});
+  return NextResponse.json({scope:createHash("sha256").update(JSON.stringify([userId,id])).digest("hex")},{headers});
+}
