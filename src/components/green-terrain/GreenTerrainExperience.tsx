@@ -50,6 +50,7 @@ import WorldManagementUI from "@/components/green-terrain/WorldManagementUI";
 import BuildingInfoPanel from "@/components/green-terrain/BuildingInfoPanel";
 import TroothhertzInfoPanel from "@/components/green-terrain/TroothhertzInfoPanel";
 import PropertyVisitorChat from "./PropertyVisitorChat";
+import JarvaConsultationPanel from "@/components/green-terrain/JarvaConsultationPanel";
 import AgentChatPanel from "@/components/green-terrain/AgentChatPanel";
 import { TROOTHHERTZ_AGENTS, type TroothAgent } from "@/components/green-terrain/TroothhertzTower";
 import CameraController, { type CameraState, type BuildingTarget, type PlainTarget } from "@/components/green-terrain/CameraController";
@@ -1341,6 +1342,8 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
 
   const [visitorProperty,setVisitorProperty]=useState<string|null>(null);
   useEffect(()=>{const open=(event:Event)=>{const id=(event as CustomEvent).detail;if(typeof id==="string"&&/^[0-9a-f-]{36}$/i.test(id))setVisitorProperty(id)};window.addEventListener("green-terrain:property-chat",open);return()=>window.removeEventListener("green-terrain:property-chat",open)},[]);
+  const [jarvaOpen,setJarvaOpen]=useState(false);
+  useEffect(()=>{const open=()=>setJarvaOpen(true);window.addEventListener("green-terrain:jarva-consultation",open);return()=>window.removeEventListener("green-terrain:jarva-consultation",open)},[]);
   const [chatActiveAgent, setChatActiveAgent] = useState<AgentData | null>(null);
   const [wavingAgentId, setWavingAgentId] = useState<string | null>(null);
 
@@ -2455,7 +2458,8 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
 
       {visitorProperty&&<PropertyVisitorChat key={visitorProperty} propertyId={visitorProperty} onClose={()=>setVisitorProperty(null)}/>}
       {/* Agent chatbot */}
-      {chatActiveAgent && (
+      {jarvaOpen && <JarvaConsultationPanel onClose={()=>setJarvaOpen(false)}/>}
+       {chatActiveAgent && (
         <AgentChatPanel
           agent={chatActiveAgent}
           worldId={currentWorldId}
