@@ -1812,10 +1812,8 @@ function AgentsPageContent() {
         @media(prefers-reduced-motion:reduce){.studio-glass *{animation:none!important;transition:none!important}}
       `}</style>
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_0%,#164e63_0%,#071426_40%,#030812_78%)]" />
-        <div className="absolute inset-x-0 bottom-0 h-[45vh] opacity-20 [background-image:linear-gradient(#22d3ee55_1px,transparent_1px),linear-gradient(90deg,#22d3ee55_1px,transparent_1px)] [background-size:64px_64px] [transform:perspective(400px)_rotateX(45deg)] origin-bottom" />
-        <div className="absolute inset-y-0 left-[4%] w-px bg-gradient-to-b from-transparent via-cyan-300/50 to-transparent" />
-        <div className="absolute inset-y-0 right-[4%] w-px bg-gradient-to-b from-transparent via-cyan-300/50 to-transparent" />
+        <div className="absolute inset-0 bg-cover bg-center bg-no-repeat" style={{ backgroundImage: "url('/ai-agency-background.png')" }} />
+        <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(3,8,18,.60), rgba(3,8,18,.38) 48%, rgba(3,8,18,.72))" }} />
       </div>
 
       <div className="relative mx-auto max-w-[1400px] px-4 py-6">
