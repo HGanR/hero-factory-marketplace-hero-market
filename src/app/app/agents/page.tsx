@@ -1233,6 +1233,14 @@ function AgentsPageContent() {
     { id: "troothhertz-tower", name: "TroothHertz Tower" },
   ];
 
+  const [jarvaImportAllowed,setJarvaImportAllowed]=useState(false);
+  const [jarvaImportMessage,setJarvaImportMessage]=useState("");
+  const [jarvaImportBusy,setJarvaImportBusy]=useState(false);
+  useEffect(()=>{let active=true;fetch("/api/app/agents/import-jarva",{credentials:"include",cache:"no-store"}).then(r=>r.json()).then(j=>{if(active)setJarvaImportAllowed(j.allowed===true)}).catch(()=>{});return()=>{active=false}},[]);
+  async function importJarva(){
+    setJarvaImportBusy(true);setJarvaImportMessage("");
+    try{const r=await fetch("/api/app/agents/import-jarva",{method:"POST",credentials:"include"});const j=await r.json();if(!r.ok||!j.id)throw Error(j.error||"Registration failed");await loadAgents();setSelectedId(j.id);setTab("prompt");setJarvaImportMessage("JARVA card selected.");}catch(e){setJarvaImportMessage(e instanceof Error?e.message:"Registration failed")}finally{setJarvaImportBusy(false)}
+  }
   async function loadAgents() {
     const url = workspaceId
       ? `/api/app/agents?workspaceId=${encodeURIComponent(workspaceId)}`
@@ -1916,6 +1924,7 @@ function AgentsPageContent() {
                 </Link>
                 .
               </p>
+              {jarvaImportAllowed&&<div className="m-3 rounded-xl border border-cyan-300/30 bg-cyan-950/40 p-3"><div className="font-semibold text-cyan-200">JARVA · Digital Trust</div><p className="text-xs text-white/60">Register or select the administrator-owned consultation agent card.</p><button type="button" disabled={jarvaImportBusy} onClick={()=>void importJarva()} className="mt-2 rounded-lg border border-cyan-400/40 px-3 py-2 text-xs text-cyan-100 disabled:opacity-50">{jarvaImportBusy?"Working…":"Register / select JARVA"}</button>{jarvaImportMessage&&<p role="status" className="mt-2 text-xs text-white/80">{jarvaImportMessage}</p>}</div>}
               <div className="max-h-[280px] overflow-auto">
                 {platformNpcsLoading ? (
                   <div className="p-4 text-sm text-white/50">Loading NPCs…</div>
