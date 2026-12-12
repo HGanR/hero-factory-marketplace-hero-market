@@ -696,6 +696,16 @@ export default function DashboardPage() {
             ))}
           </div>
 
+          {(allowed("nft-studio") || allowed("sovereign-identification")) && (
+            <section className="mt-8 rounded-2xl border border-cyan-400/40 bg-slate-950/60 p-5 shadow-[0_0_20px_rgba(34,211,238,0.12)]" aria-label="Member studios">
+              <h2 className="mb-4 text-lg font-semibold text-cyan-100">Member Studios</h2>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {allowed("nft-studio") && <Link href="/dashboard/nft-studio" className="rounded-xl border border-cyan-400/40 bg-slate-900/60 p-4 text-cyan-100 transition hover:border-cyan-300 hover:bg-cyan-950/60">NFT Studio</Link>}
+                {allowed("sovereign-identification") && <Link href="/dashboard/sovereign-identification" className="rounded-xl border border-cyan-400/40 bg-slate-900/60 p-4 text-cyan-100 transition hover:border-cyan-300 hover:bg-cyan-950/60">Sovereign ID Studio</Link>}
+              </div>
+            </section>
+          )}
+
           {/* Mission Control HUD */}
           <nav className="mt-8 space-y-6" aria-label="Mission Control">
             {allowed("dashboard-mission") && allowed("dashboard-tools") && <DashboardMissionControl />}
