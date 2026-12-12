@@ -22,10 +22,12 @@ export async function extractFinancialDocument(input: {name:string;bytes:Uint8Ar
     if (/\.pdf$/i.test(name)) {
       const pages = await extractPdfEvidence(bytes);
       if (!input.pdfSignedLayout) return {status:"review_required" as const,reason:"Confirm statement layout or OCR requirements",pages,records:[]};
+      if (pages.some(p=>p.status==="ocr_required")) return {status:"review_required" as const,reason:"One or more PDF pages require OCR; incomplete statement must not be posted",pages,records:[]};
       const identified = identifySignedPdfRows(pages,input.pdfSignedLayout.positiveMeans);
       const validated = validatePdfCandidates(pages,identified.candidates,source);
       return {status:"review_required" as const,reason:"Confirm PDF candidates and reconcile statement",pages,records:validated.records,review:[...identified.review,...validated.review]};
     }
+    if (/\.(png|jpe?g|webp|gif|tiff?|bmp)$/i.test(name)) return {status:"review_required" as const,reason:"Image requires OCR; no financial amounts extracted or posted",records:[]};
     return {status:"unsupported" as const,reason:"No extractor configured for document type",records:[]};
   } catch(error) {
     return {status:"failed" as const,reason:error instanceof Error?error.message:"Extraction failed",records:[]};
