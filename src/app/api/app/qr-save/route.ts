@@ -1,3 +1,4 @@
+import { activeAccount, productGrants } from "@/lib/product-entitlements/server";
 import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import crypto from "crypto";
@@ -9,6 +10,7 @@ import { trustAssets, trusts } from "@/lib/db/schema";
 export async function POST(req: NextRequest) {
   try {
     const userId = requireUserId(req);
+  if (!Number.isSafeInteger(userId) || userId <= 0 || !await activeAccount(userId) || !(await productGrants(userId)).includes("dashboard-advanced")) return NextResponse.json({ error: "Access denied" }, { status: 403 });
     const body = await req.json().catch(() => ({}));
 
     const workspaceId = typeof body?.workspaceId === "string" ? body.workspaceId.trim() : null;
