@@ -1,3 +1,4 @@
+import { activeAccount, productGrants } from "@/lib/product-entitlements/server";
 /**
  * Developer API Keys
  * GET: List keys for current user
@@ -24,6 +25,7 @@ function generateKey(): { raw: string; prefix: string; hash: string } {
 export async function GET() {
   const userId = await getAuthedUserId();
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!Number.isSafeInteger(userId) || userId <= 0 || !await activeAccount(userId) || !(await productGrants(userId)).includes("dashboard-advanced")) return NextResponse.json({ error: "Access denied" }, { status: 403 });
 
   const db = await getDb();
   const keys = await db
@@ -53,6 +55,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const userId = await getAuthedUserId();
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!Number.isSafeInteger(userId) || userId <= 0 || !await activeAccount(userId) || !(await productGrants(userId)).includes("dashboard-advanced")) return NextResponse.json({ error: "Access denied" }, { status: 403 });
 
   let body: { name: string; scopes?: string[] };
   try {
