@@ -66,7 +66,9 @@ export default function DocumentUploadPanel() {
   const [previewBusy, setPreviewBusy] = useState(false);
   const [previewProgress,setPreviewProgress]=useState("");
   const [previewStatuses,setPreviewStatuses]=useState<{name:string;status:string;count:number}[]>([]);
+  const [ocrPreviews,setOcrPreviews]=useState<{name:string;text:string;confidence:number|null;digest:string}[]>([]);
   async function previewDocuments() {
+    setOcrPreviews([]);
     setPreviewStatuses([]);setPreviewProgress("");
     setPreviewBusy(true); setPreviewRows([]); setPreviewIssues([]);
     const rows: SourceTransaction[] = []; const issues: string[] = [];
@@ -82,10 +84,11 @@ export default function DocumentUploadPanel() {
           const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",Uint8Array.from(bytes))),v=>v.toString(16).padStart(2,"0")).join("");
           if(seen.has(digest)){setPreviewStatuses(prev=>[...prev,{name,status:"Duplicate document",count:0}]);return;}
           seen.add(digest);
-          if(!/\.(csv|xlsx|pdf)$/i.test(name)) throw new Error("Unsupported format; manual review required");
+          if(!/\.(csv|xlsx|pdf|png|jpe?g|webp|bmp)$/i.test(name)) throw new Error("Unsupported format; manual review required");
           const source={documentId:digest,accountId:accountLabel.trim(),currency:"USD"};
           const mapping={date:"Date",description:"Description",amount:"Amount",positiveMeans};
           const result=await extractFinancialDocument({name,bytes,source,csvMapping:mapping,pdfSignedLayout:{positiveMeans}});
+          if("ocrEvidence" in result && result.ocrEvidence){const evidence=result.ocrEvidence;setOcrPreviews(prev=>[...prev,{name,text:evidence.text,confidence:evidence.confidence,digest}]);}
           rows.push(...result.records);
           if("review" in result && Array.isArray(result.review)) for(const issue of result.review) issues.push(name+": "+JSON.stringify(issue));
           if(result.status==="failed"||result.status==="unsupported"||!result.records.length) issues.push(name+": "+result.reason);
@@ -282,7 +285,7 @@ export default function DocumentUploadPanel() {
                     multiple
                     onChange={(e) => handleFileSelect(e.target.files)}
                     className="sr-only"
-                    accept=".zip,.csv,.pdf,.jpg,.jpeg,.png,.gif,.doc,.docx,.xls,.xlsx"
+                    accept=".zip,.csv,.pdf,.jpg,.jpeg,.png,.webp,.bmp,.gif,.doc,.docx,.xls,.xlsx"
                   />
                 </div>
                 <p className="mt-3 text-xs text-slate-500">
@@ -313,14 +316,15 @@ export default function DocumentUploadPanel() {
               )}
 
               <section className="space-y-3 rounded-lg border border-cyan-800 p-4">
-                <h3 className="font-semibold">Source transaction preview (ZIP, CSV, Excel, PDF)</h3>
-                <p className="text-sm text-slate-300">Local, temporary review only. USD CSV and Excel require Date, Description, Amount headers and ISO dates. PDF supports only ISO-date, description, signed-amount rows without running balances; select only matching statements. No ledger posting or vault storage. Other formats are not yet connected.</p>
+                <h3 className="font-semibold">Source transaction and OCR evidence preview</h3>
+                <p className="text-sm text-slate-300">Local, temporary review only. USD CSV and Excel require Date, Description, Amount headers and ISO dates. PDF supports only ISO-date, description, signed-amount rows without running balances; select only matching statements. No ledger posting or vault storage. PNG, JPEG, WebP and BMP recognition produces unconfirmed text only.</p>
                 <Input aria-label="Bank account label" placeholder="Bank account label (not account number)" value={accountLabel} onChange={e => setAccountLabel(e.target.value)} />
                 <label className="block text-sm">Positive amounts mean <select className="bg-slate-900" value={positiveMeans} onChange={e => setPositiveMeans(e.target.value === "withdrawal" ? "withdrawal" : "deposit")}><option value="deposit">Deposits</option><option value="withdrawal">Withdrawals</option></select></label>
                 <Button onClick={previewDocuments} disabled={previewBusy || !accountLabel.trim() || !selectedFiles.length}>Extract selected records</Button>
-                <Button variant="outline" onClick={() => {setPreviewRows([]);setPreviewIssues([]);setPreviewStatuses([]);}} disabled={previewBusy}>Clear preview</Button>
+                <Button variant="outline" onClick={() => {setPreviewRows([]);setPreviewIssues([]);setPreviewStatuses([]);setOcrPreviews([]);}} disabled={previewBusy}>Clear preview</Button>
                 <p role="status" className="text-sm">{previewProgress}</p>
                 <ul className="max-h-48 overflow-auto text-sm">{previewStatuses.map((s,i)=><li key={i}>{s.name} — {s.status} ({s.count} rows)</li>)}</ul>
+                {ocrPreviews.map(e=><details key={e.digest} className="rounded border border-cyan-800 p-3"><summary className="cursor-pointer">{e.name} — OCR evidence (unverified)</summary><p className="text-xs text-amber-200">Recognition confidence: {e.confidence===null?"Unavailable":e.confidence.toFixed(1)+"%"}. Compare against original; no amounts posted.</p><p className="break-all text-xs">SHA-256: {e.digest}</p><pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-sm">{e.text}</pre></details>)}
                 <p className="text-sm">{previewRows.length} candidate transactions; {previewIssues.length} review issues</p>
                 <ul className="max-h-40 overflow-auto text-sm text-amber-200">{previewIssues.map((issue,i)=><li key={i}>{issue}</li>)}</ul>
                 <div className="max-h-80 overflow-auto"><table className="w-full text-left text-sm"><thead><tr><th>Date</th><th>Description</th><th>Direction</th><th>USD</th><th>Source row</th></tr></thead><tbody>{previewRows.map(row=><tr key={row.id}><td>{row.date}</td><td>{row.description}</td><td>{row.direction}</td><td>{(row.amountCents/100).toFixed(2)}</td><td>{row.sourceRow}</td></tr>)}</tbody></table></div>
