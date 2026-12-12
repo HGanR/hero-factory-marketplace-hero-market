@@ -8,6 +8,7 @@ import { useAccount, useReadContract, useChainId } from "wagmi";
 
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { FinancialReadinessProvider } from "@/components/financial-readiness/FinancialReadinessProvider";
 import DocumentUploadPanel from "@/components/reporting/DocumentUploadPanel";
 import TransactionTaggingPanel from "@/components/reporting/TransactionTaggingPanel";
 import BusinessSpreadsheetPanel from "@/components/reporting/BusinessSpreadsheetPanel";
@@ -372,7 +373,7 @@ function AccountingReportingContent() {
             <TabsTrigger value="banker">Banker Summary</TabsTrigger>
           </TabsList>
           <TabsContent value="documents">
-            <DocumentUploadPanel />
+            <FinancialReadinessProvider><DocumentUploadPanel /></FinancialReadinessProvider>
           </TabsContent>
           <TabsContent value="transactions">
             <TransactionTaggingPanel />
