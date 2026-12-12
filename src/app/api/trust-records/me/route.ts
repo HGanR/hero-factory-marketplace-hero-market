@@ -1,3 +1,5 @@
+import { memberProductAccess } from "@/lib/product-entitlements/server";
+import { resolveNpcAdminSession } from "@/lib/admin/require-npc-admin";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { eq } from "drizzle-orm";
@@ -17,6 +19,10 @@ async function getAuthedUserId(): Promise<number | null> {
 export async function GET(_request: NextRequest) {
   const userId = await getAuthedUserId();
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  if (!await resolveNpcAdminSession(_request) && await memberProductAccess(_request.cookies.get("auth-token")?.value, "dashboard-tools") !== userId) {
+    return NextResponse.json({ error: "ACCESS_DENIED" }, { status: 403, headers: { "Cache-Control": "private, no-store" } });
+  }
 
   const db = await getDb();
 
