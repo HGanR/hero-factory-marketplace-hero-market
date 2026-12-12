@@ -24,6 +24,7 @@ export async function extractFinancialDocument(input: {name:string;bytes:Uint8Ar
       const pages = await extractPdfEvidence(bytes);
       if (!input.pdfSignedLayout) return {status:"review_required" as const,reason:"Confirm statement layout or OCR requirements",pages,records:[]};
       if (pages.some(p=>p.status==="ocr_required")) return {status:"review_required" as const,reason:"One or more PDF pages require OCR; incomplete statement must not be posted",pages,records:[]};
+      if (pages.some(p=>p.status==="ocr_extracted")) return {status:"review_required" as const,reason:"Scanned PDF text extracted; verify every page before transaction entry",pages,records:[]};
       const identified = identifySignedPdfRows(pages,input.pdfSignedLayout.positiveMeans);
       const validated = validatePdfCandidates(pages,identified.candidates,source);
       return {status:"review_required" as const,reason:"Confirm PDF candidates and reconcile statement",pages,records:validated.records,review:[...identified.review,...validated.review]};
