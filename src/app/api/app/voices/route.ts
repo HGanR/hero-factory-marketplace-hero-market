@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { requireUserId } from "@/lib/auth";
+import { activeAccount, productGrants } from "@/lib/product-entitlements/server";
 import { ensureAgentTables } from "@/lib/db/agents-ensure";
 import { aiVoices } from "@/lib/db/schema";
 import { filterPresetVoices } from "@/lib/voices/presets";
@@ -20,6 +21,9 @@ import {
 export async function GET(req: NextRequest) {
   try {
     const userId = requireUserId(req);
+    if (!Number.isSafeInteger(userId) || userId <= 0 || !await activeAccount(userId) || !(await productGrants(userId)).includes("dashboard-tools")) {
+      return NextResponse.json({ error: "Access denied" }, { status: 403 });
+    }
 
     const u = new URL(req.url);
     const language = u.searchParams.get("language") ?? "all";
@@ -94,6 +98,9 @@ function parseCloneProvider(raw: string | null): CustomCloneProvider {
 export async function POST(req: NextRequest) {
   try {
     const userId = requireUserId(req);
+    if (!Number.isSafeInteger(userId) || userId <= 0 || !await activeAccount(userId) || !(await productGrants(userId)).includes("dashboard-tools")) {
+      return NextResponse.json({ error: "Access denied" }, { status: 403 });
+    }
 
     const formData = await req.formData();
     const cloneProvider = parseCloneProvider(typeof formData.get("cloneProvider") === "string" ? formData.get("cloneProvider") : null);
