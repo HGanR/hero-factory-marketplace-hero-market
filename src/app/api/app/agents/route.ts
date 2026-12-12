@@ -3,12 +3,16 @@ import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import crypto from "crypto";
 import { getDb } from "@/lib/db";
 import { requireUserId } from "@/lib/auth";
+import { activeAccount, productGrants } from "@/lib/product-entitlements/server";
 import { ensureAgentTables } from "@/lib/db/agents-ensure";
 import { aiAgents, aiAgentCollaborators } from "@/lib/db/schema";
 
 export async function GET(req: NextRequest) {
   try {
     const userId = requireUserId(req);
+    if (!Number.isSafeInteger(userId) || userId <= 0 || !await activeAccount(userId) || !(await productGrants(userId)).includes("dashboard-tools")) {
+      return NextResponse.json({ error: "Access denied" }, { status: 403 });
+    }
     const { searchParams } = new URL(req.url);
     const workspaceId = searchParams.get("workspaceId")?.trim() || null;
 
@@ -100,6 +104,9 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const userId = requireUserId(req);
+    if (!Number.isSafeInteger(userId) || userId <= 0 || !await activeAccount(userId) || !(await productGrants(userId)).includes("dashboard-tools")) {
+      return NextResponse.json({ error: "Access denied" }, { status: 403 });
+    }
     const body = await req.json().catch(() => ({}));
 
     const name = typeof body?.name === "string" ? body.name.trim() : "New Agent";
