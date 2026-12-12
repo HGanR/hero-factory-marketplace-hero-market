@@ -1,3 +1,4 @@
+import { activeAccount, productGrants } from "@/lib/product-entitlements/server";
 /**
  * Developer Webhook - DELETE
  */
@@ -13,6 +14,7 @@ export async function DELETE(
 ) {
   const userId = await getAuthedUserId();
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!Number.isSafeInteger(userId) || userId <= 0 || !await activeAccount(userId) || !(await productGrants(userId)).includes("dashboard-advanced")) return NextResponse.json({ error: "Access denied" }, { status: 403 });
 
   const { id } = await ctx.params;
   if (!id) return NextResponse.json({ error: "Missing webhook id" }, { status: 400 });
