@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 const title = "NFT Marketplace | HERO MARKET";
 const description =
   "Explore the HERO MARKET NFT Marketplace, digital collectibles, and 3D world assets.";
-const socialImage = "/nft-marketplace/hero-market-banner-first-slide.png";
+const socialImage = "https://troothhurtz.app/nft-studio-social.png";
 
 export const metadata: Metadata = {
   title,
@@ -17,7 +17,7 @@ export const metadata: Metadata = {
     siteName: "TroothHurtz",
     title,
     description,
-    images: [{ url: socialImage, alt: "HERO MARKET NFT Marketplace banner" }],
+    images: [{ url: socialImage, alt: "NFT Studio social preview" }],
   },
   twitter: {
     card: "summary_large_image",
