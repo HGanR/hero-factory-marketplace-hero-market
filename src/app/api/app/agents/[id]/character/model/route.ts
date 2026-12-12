@@ -1,3 +1,4 @@
+import { activeAccount, productGrants } from "@/lib/product-entitlements/server";
 import { NextRequest, NextResponse } from "next/server";
 import { get } from "@vercel/blob";
 import { sql } from "drizzle-orm";
@@ -12,6 +13,7 @@ export async function GET(_req: NextRequest, ctx: {params: Promise<{id:string}>}
   if (!token || process.env.AGENT_CHARACTER_UPLOAD_ENABLED !== "true") return NextResponse.json({error:"Unavailable"},{status:503,headers});
   const userId = await getAuthedUserId();
   if (!userId) return NextResponse.json({error:"Unauthorized"},{status:401,headers});
+  if (!Number.isSafeInteger(userId) || userId <= 0 || !await activeAccount(userId) || !(await productGrants(userId)).includes("dashboard-tools")) return NextResponse.json({error:"Access denied"},{status:403,headers});
   const {id} = await ctx.params;
   try {
     const db = await getDb();
