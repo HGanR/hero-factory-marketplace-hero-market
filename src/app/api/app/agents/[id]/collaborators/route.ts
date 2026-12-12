@@ -8,6 +8,7 @@ import {
 } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import { requireUserId } from "@/lib/auth";
+import { activeAccount, productGrants } from "@/lib/product-entitlements/server";
 
 /** List collaborators for an agent. Caller must be owner or collaborator. */
 export async function GET(
@@ -16,6 +17,9 @@ export async function GET(
 ) {
   try {
     const userId = requireUserId(req);
+    if (!Number.isSafeInteger(userId) || userId <= 0 || !await activeAccount(userId) || !(await productGrants(userId)).includes("dashboard-tools")) {
+      return NextResponse.json({ error: "Access denied" }, { status: 403 });
+    }
     const { id: agentId } = await params;
 
     const db = await getDb();
@@ -88,6 +92,9 @@ export async function POST(
 ) {
   try {
     const userId = requireUserId(req);
+    if (!Number.isSafeInteger(userId) || userId <= 0 || !await activeAccount(userId) || !(await productGrants(userId)).includes("dashboard-tools")) {
+      return NextResponse.json({ error: "Access denied" }, { status: 403 });
+    }
     const { id: agentId } = await params;
     const body = await req.json().catch(() => ({}));
     const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
