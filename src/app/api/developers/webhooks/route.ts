@@ -1,3 +1,4 @@
+import { activeAccount, productGrants } from "@/lib/product-entitlements/server";
 /**
  * Developer Webhooks
  * GET: List webhooks for current user
@@ -22,6 +23,7 @@ const VALID_EVENTS = [
 export async function GET() {
   const userId = await getAuthedUserId();
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!Number.isSafeInteger(userId) || userId <= 0 || !await activeAccount(userId) || !(await productGrants(userId)).includes("dashboard-advanced")) return NextResponse.json({ error: "Access denied" }, { status: 403 });
 
   const db = await getDb();
   const hooks = await db
@@ -46,6 +48,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const userId = await getAuthedUserId();
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!Number.isSafeInteger(userId) || userId <= 0 || !await activeAccount(userId) || !(await productGrants(userId)).includes("dashboard-advanced")) return NextResponse.json({ error: "Access denied" }, { status: 403 });
 
   let body: { url: string; events?: string[] };
   try {
