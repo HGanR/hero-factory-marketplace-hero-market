@@ -3,6 +3,7 @@ import { asc, eq } from "drizzle-orm";
 import { extractText, getDocumentProxy } from "unpdf";
 import { getDb } from "@/lib/db";
 import { requireUserId } from "@/lib/auth";
+import { activeAccount, productGrants } from "@/lib/product-entitlements/server";
 import { ensureAgentTables } from "@/lib/db/agents-ensure";
 import { aiAgents, aiAgentKnowledgeItems } from "@/lib/db/schema";
 import { canAccessAgent } from "@/lib/agents/agent-access";
@@ -17,6 +18,9 @@ const MAX_CONTENT_LENGTH = 60_000; // TEXT column safe limit
 export async function GET(req: NextRequest, { params }: Params) {
   try {
     const userId = requireUserId(req);
+    if (!Number.isSafeInteger(userId) || userId <= 0 || !await activeAccount(userId) || !(await productGrants(userId)).includes("dashboard-tools")) {
+      return NextResponse.json({ error: "Access denied" }, { status: 403 });
+    }
     const { id: agentId } = await params;
     if (!agentId) return NextResponse.json({ error: "agentId required" }, { status: 400 });
 
@@ -67,6 +71,9 @@ export async function GET(req: NextRequest, { params }: Params) {
 export async function POST(req: NextRequest, { params }: Params) {
   try {
     const userId = requireUserId(req);
+    if (!Number.isSafeInteger(userId) || userId <= 0 || !await activeAccount(userId) || !(await productGrants(userId)).includes("dashboard-tools")) {
+      return NextResponse.json({ error: "Access denied" }, { status: 403 });
+    }
     const { id: agentId } = await params;
     if (!agentId) return NextResponse.json({ error: "agentId required" }, { status: 400 });
 
