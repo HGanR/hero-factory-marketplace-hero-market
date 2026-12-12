@@ -89,6 +89,11 @@ export default function DocumentUploadPanel() {
           const mapping={date:"Date",description:"Description",amount:"Amount",positiveMeans};
           const result=await extractFinancialDocument({name,bytes,source,csvMapping:mapping,pdfSignedLayout:{positiveMeans}});
           if("ocrEvidence" in result && result.ocrEvidence){const evidence=result.ocrEvidence;setOcrPreviews(prev=>[...prev,{name,text:evidence.text,confidence:evidence.confidence,digest}]);}
+          if("pages" in result && result.pages && result.pages.some(p=>p.status!=="text_extracted")){
+            for(const page of result.pages){
+              setOcrPreviews(prev=>[...prev,{name:name+" — page "+page.page,text:page.text||page.error||"No readable text",confidence:page.confidence??null,digest:digest+":"+page.page}]);
+            }
+          }
           rows.push(...result.records);
           if("review" in result && Array.isArray(result.review)) for(const issue of result.review) issues.push(name+": "+JSON.stringify(issue));
           if(result.status==="failed"||result.status==="unsupported"||!result.records.length) issues.push(name+": "+result.reason);
@@ -324,7 +329,7 @@ export default function DocumentUploadPanel() {
                 <Button variant="outline" onClick={() => {setPreviewRows([]);setPreviewIssues([]);setPreviewStatuses([]);setOcrPreviews([]);}} disabled={previewBusy}>Clear preview</Button>
                 <p role="status" className="text-sm">{previewProgress}</p>
                 <ul className="max-h-48 overflow-auto text-sm">{previewStatuses.map((s,i)=><li key={i}>{s.name} — {s.status} ({s.count} rows)</li>)}</ul>
-                {ocrPreviews.map(e=><details key={e.digest} className="rounded border border-cyan-800 p-3"><summary className="cursor-pointer">{e.name} — OCR evidence (unverified)</summary><p className="text-xs text-amber-200">Recognition confidence: {e.confidence===null?"Unavailable":e.confidence.toFixed(1)+"%"}. Compare against original; no amounts posted.</p><p className="break-all text-xs">SHA-256: {e.digest}</p><pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-sm">{e.text}</pre></details>)}
+                {ocrPreviews.map(e=><details key={e.digest} className="rounded border border-cyan-800 p-3"><summary className="cursor-pointer">{e.name} — OCR evidence (unverified)</summary><p className="text-xs text-amber-200">Recognition confidence: {e.confidence===null?"Unavailable":e.confidence.toFixed(1)+"%"}. Compare against original; no amounts posted.</p><p className="break-all text-xs">Source fingerprint / page: {e.digest}</p><pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-sm">{e.text}</pre></details>)}
                 <p className="text-sm">{previewRows.length} candidate transactions; {previewIssues.length} review issues</p>
                 <ul className="max-h-40 overflow-auto text-sm text-amber-200">{previewIssues.map((issue,i)=><li key={i}>{issue}</li>)}</ul>
                 <div className="max-h-80 overflow-auto"><table className="w-full text-left text-sm"><thead><tr><th>Date</th><th>Description</th><th>Direction</th><th>USD</th><th>Source row</th></tr></thead><tbody>{previewRows.map(row=><tr key={row.id}><td>{row.date}</td><td>{row.description}</td><td>{row.direction}</td><td>{(row.amountCents/100).toFixed(2)}</td><td>{row.sourceRow}</td></tr>)}</tbody></table></div>
