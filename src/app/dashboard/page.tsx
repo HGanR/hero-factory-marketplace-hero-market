@@ -708,7 +708,7 @@ export default function DashboardPage() {
 
           {/* Mission Control HUD */}
           <nav className="mt-8 space-y-6" aria-label="Mission Control">
-            {allowed("dashboard-mission") && allowed("dashboard-tools") && <DashboardMissionControl />}
+            {allowed("dashboard-mission") && <DashboardMissionControl />}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               <div className="lg:col-span-2">
                 <DashboardToolModules allTools={allowed("dashboard-tools")} advanced={allowed("dashboard-advanced")}/>
