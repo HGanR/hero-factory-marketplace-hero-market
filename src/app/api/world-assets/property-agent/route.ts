@@ -1,3 +1,4 @@
+import { activeAccount, productGrants } from "@/lib/product-entitlements/server";
 import {NextRequest,NextResponse} from "next/server";
 import {getDb} from "@/lib/db";
 import {getAuthedUserId} from "@/lib/api/auth";
@@ -12,6 +13,7 @@ export async function PUT(req:NextRequest){
  try{requireSameOrigin(req);}catch{return NextResponse.json({error:"Forbidden"},{status:403,headers});}
  const user=await getAuthedUserId();
  if(!user)return NextResponse.json({error:"Unauthorized"},{status:401,headers});
+ if(!Number.isSafeInteger(user)||user<=0||!await activeAccount(user)||!(await productGrants(user)).includes("dashboard-tools"))return NextResponse.json({error:"Access denied"},{status:403,headers});
  const p=input.safeParse(await req.json().catch(()=>null));
  if(!p.success)return NextResponse.json({error:"Invalid assignment"},{status:400,headers});
  try{
@@ -31,5 +33,6 @@ export async function PUT(req:NextRequest){
 export async function GET(){
  const user=await getAuthedUserId();
  if(!user)return NextResponse.json({error:"Unauthorized"},{status:401,headers});
+ if(!Number.isSafeInteger(user)||user<=0||!await activeAccount(user)||!(await productGrants(user)).includes("dashboard-tools"))return NextResponse.json({error:"Access denied"},{status:403,headers});
  try{const db=await getDb();const [rows]=await db.execute(sql`SELECT DISTINCT d.asset_id AS assetId,d.sign_name AS sign,l.name AS assetName,p.agent_id AS agentId FROM world_property_drafts d JOIN user_world_assets a ON a.assetId=d.asset_id AND a.userId=d.owner_id JOIN world_library_assets l ON l.id=d.asset_id LEFT JOIN world_property_agents p ON p.property_id=d.id WHERE d.environment=${env()} AND d.owner_id=${user} ORDER BY l.name LIMIT 500`);return NextResponse.json({items:Array.isArray(rows)?rows:[]},{headers});}catch{return NextResponse.json({error:"Owned properties unavailable"},{status:503,headers});}
 }
