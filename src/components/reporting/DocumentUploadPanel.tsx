@@ -2,6 +2,10 @@
 
 import React, { useId, useState } from "react";
 import { extractStatementCsv } from "@/lib/accounting/statement-csv";
+import { extractWorkbook } from "@/lib/accounting/workbook-extraction";
+import { extractPdfEvidence } from "@/lib/accounting/pdf-source-extraction";
+import { identifySignedPdfRows } from "@/lib/accounting/pdf-signed-row-parser";
+import { validatePdfCandidates } from "@/lib/accounting/pdf-transaction-evidence";
 import type { SourceTransaction } from "@/lib/accounting/entity-allocations";
 import { Upload, File, AlertCircle, CheckCircle, Loader2, X, Eye } from "lucide-react";
 import { toast } from "sonner";
@@ -61,17 +65,32 @@ export default function DocumentUploadPanel() {
   const [accountLabel, setAccountLabel] = useState("");
   const [positiveMeans, setPositiveMeans] = useState<"deposit" | "withdrawal">("deposit");
   const [previewBusy, setPreviewBusy] = useState(false);
-  async function previewCsv() {
+  async function previewDocuments() {
     setPreviewBusy(true); setPreviewRows([]); setPreviewIssues([]);
     const rows: SourceTransaction[] = []; const issues: string[] = [];
     try {
       for (const file of selectedFiles) {
-        if (!/\.csv$/i.test(file.name)) { issues.push(file.name + ": extraction not available in this preview"); continue; }
+        if (!/\.(csv|xlsx|pdf)$/i.test(file.name)) { issues.push(file.name + ": extraction not available in this preview"); continue; }
         try {
-          const result = extractStatementCsv(await file.text(), {documentId:crypto.randomUUID(),accountId:accountLabel.trim(),currency:"USD"}, {date:"Date",description:"Description",amount:"Amount",positiveMeans});
-          rows.push(...result.records);
-          issues.push(...result.review.map(issue => file.name + " row " + issue.row + ": " + issue.reason));
-        } catch { issues.push(file.name + ": CSV extraction failed; verify format and headers"); }
+          const source = {documentId:crypto.randomUUID(),accountId:accountLabel.trim(),currency:"USD"};
+          const mapping = {date:"Date",description:"Description",amount:"Amount",positiveMeans};
+          if (/\.pdf$/i.test(file.name)) {
+            const pages = await extractPdfEvidence(new Uint8Array(await file.arrayBuffer()));
+            const identified = identifySignedPdfRows(pages,positiveMeans);
+            const validated = validatePdfCandidates(pages,identified.candidates,source);
+            rows.push(...validated.records);
+            issues.push(...identified.review.map(issue => file.name + " page " + issue.page + ": " + issue.reason));
+            issues.push(...validated.review.map(issue => file.name + " page " + issue.candidate.page + ": " + issue.reason));
+          } else if (/\.xlsx$/i.test(file.name)) {
+            const result = extractWorkbook(new Uint8Array(await file.arrayBuffer()),source,mapping);
+            rows.push(...result.records);
+            issues.push(...result.review.map(issue => file.name + " sheet " + issue.sheet + " row " + issue.row + ": " + issue.reason));
+          } else {
+            const result = extractStatementCsv(await file.text(),source,mapping);
+            rows.push(...result.records);
+            issues.push(...result.review.map(issue => file.name + " row " + issue.row + ": " + issue.reason));
+          }
+        } catch { issues.push(file.name + ": Extraction failed; verify format and layout"); }
       }
       setPreviewRows(rows); setPreviewIssues(issues);
     } finally { setPreviewBusy(false); }
@@ -275,11 +294,11 @@ export default function DocumentUploadPanel() {
               )}
 
               <section className="space-y-3 rounded-lg border border-cyan-800 p-4">
-                <h3 className="font-semibold">Source transaction preview (CSV)</h3>
-                <p className="text-sm text-slate-300">Local, temporary review only. USD CSV with Date, Description, Amount headers and ISO dates. No ledger posting or vault storage. Other formats are not yet connected.</p>
+                <h3 className="font-semibold">Source transaction preview (CSV, Excel, PDF)</h3>
+                <p className="text-sm text-slate-300">Local, temporary review only. USD CSV and Excel require Date, Description, Amount headers and ISO dates. PDF supports only ISO-date, description, signed-amount rows without running balances; select only matching statements. No ledger posting or vault storage. Other formats are not yet connected.</p>
                 <Input aria-label="Bank account label" placeholder="Bank account label (not account number)" value={accountLabel} onChange={e => setAccountLabel(e.target.value)} />
                 <label className="block text-sm">Positive amounts mean <select className="bg-slate-900" value={positiveMeans} onChange={e => setPositiveMeans(e.target.value === "withdrawal" ? "withdrawal" : "deposit")}><option value="deposit">Deposits</option><option value="withdrawal">Withdrawals</option></select></label>
-                <Button onClick={previewCsv} disabled={previewBusy || !accountLabel.trim() || !selectedFiles.length}>Extract selected CSV records</Button>
+                <Button onClick={previewDocuments} disabled={previewBusy || !accountLabel.trim() || !selectedFiles.length}>Extract selected records</Button>
                 <Button variant="outline" onClick={() => {setPreviewRows([]);setPreviewIssues([]);}} disabled={previewBusy}>Clear preview</Button>
                 <p className="text-sm">{previewRows.length} candidate transactions; {previewIssues.length} review issues</p>
                 <ul className="max-h-40 overflow-auto text-sm text-amber-200">{previewIssues.map((issue,i)=><li key={i}>{issue}</li>)}</ul>
