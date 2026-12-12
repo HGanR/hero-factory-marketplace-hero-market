@@ -5,13 +5,16 @@ import { financialReadinessReducer, initialFinancialReadinessState, type Financi
 import { mergeWithDefaults } from "./persistence";
 import { verifiedVaultOwner, hasEncryptedState, readEncryptedState, writeEncryptedState } from "./encryptedPersistence";
 
-type Ctx = { state: FinancialReadinessState; dispatch: React.Dispatch<FinancialReadinessAction> };
+import { createVaultLedgerSession, type VaultLedgerSession } from "@/lib/accounting/vault-ledger-session";
+
+type Ctx = { ledger: VaultLedgerSession | null; state: FinancialReadinessState; dispatch: React.Dispatch<FinancialReadinessAction> };
 const FinancialReadinessContext = createContext<Ctx | null>(null);
 const IDLE_MS = 15 * 60 * 1000;
 
 export function FinancialReadinessProvider({ children }: { children: React.ReactNode }) {
   const [state, baseDispatch] = useReducer(financialReadinessReducer, initialFinancialReadinessState);
   const [unlocked, setUnlocked] = useState(false);
+  const [ledger,setLedger]=useState<VaultLedgerSession|null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [password, setPassword] = useState("");
@@ -41,6 +44,7 @@ export function FinancialReadinessProvider({ children }: { children: React.React
     setDirty(false);
     setPassword("");
     setBusy(false);
+    setLedger(null);
     setUnlocked(false);
     baseDispatch({ type: "reset" });
   }, []);
@@ -114,6 +118,8 @@ export function FinancialReadinessProvider({ children }: { children: React.React
       if (creating) await writeEncryptedState(owner, passphrase, next, controller.signal, true);
       if (generation !== attempt.current || controller.signal.aborted) return;
       session.current = { owner, passphrase, controller: new AbortController() };
+      const activeSession=session.current;
+      void createVaultLedgerSession(owner,passphrase,activeSession.controller.signal).then(bridge=>{if(session.current===activeSession&&!activeSession.controller.signal.aborted)setLedger(bridge);}).catch(()=>{if(session.current===activeSession)setLedger(null);});
       lastActivity.current = Date.now();
       hydratedState.current = next;
       baseDispatch({ type: "hydrate", payload: next });
@@ -187,7 +193,7 @@ export function FinancialReadinessProvider({ children }: { children: React.React
   const dispatch = useCallback((action: FinancialReadinessAction) => {
     if (session.current) baseDispatch(action);
   }, []);
-  const value = useMemo(() => ({ state, dispatch }), [state, dispatch]);
+  const value = useMemo(() => ({ state, dispatch, ledger }), [state, dispatch, ledger]);
   return unlocked ? (
     <FinancialReadinessContext.Provider value={value}>
       <div className="min-h-screen bg-[#050d20]/55 px-3 py-6 sm:px-6">
