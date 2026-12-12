@@ -1,3 +1,4 @@
+import { activeAccount, productGrants } from "@/lib/product-entitlements/server";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { marketplaceUsers } from "@/lib/db/schema";
@@ -10,7 +11,8 @@ import { requireUserId } from "@/lib/auth";
  */
 export async function GET(req: NextRequest) {
   try {
-    requireUserId(req);
+    const userId = requireUserId(req);
+    if (!Number.isSafeInteger(userId) || userId <= 0 || !await activeAccount(userId) || !(await productGrants(userId)).includes("dashboard-tools")) return NextResponse.json({error:"Access denied"},{status:403});
     const { searchParams } = new URL(req.url);
     const q = searchParams.get("q")?.trim().toLowerCase() || "";
     const limit = Math.min(Number(searchParams.get("limit")) || 20, 50);
