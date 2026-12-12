@@ -1,3 +1,4 @@
+import { activeAccount, productGrants } from "@/lib/product-entitlements/server";
 import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { z } from "zod";
@@ -232,6 +233,14 @@ export async function POST(req: Request) {
   const userId = await getAuthedUserId();
   if (!userId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    if (!await activeAccount(userId) || (npcId === "gt-eleanor-voss" && !(await productGrants(userId)).includes("dashboard-tools"))) {
+      return NextResponse.json({ error: "Access denied" }, { status: 403 });
+    }
+  } catch {
+    return NextResponse.json({ error: "Access unavailable" }, { status: 503 });
   }
 
   const rateLimit = checkRateLimit(userId);
