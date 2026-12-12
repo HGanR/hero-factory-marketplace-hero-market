@@ -1,3 +1,5 @@
+import { requireProductPage } from "@/lib/product-entitlements/page-access";
+export const dynamic = "force-dynamic";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
@@ -14,6 +16,7 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image", title, description, images: [image] },
 };
 
-export default function AgentsLayout({ children }: { children: ReactNode }) {
+export default async function AgentsLayout({ children }: { children: ReactNode }) {
+  await requireProductPage("dashboard-tools");
   return children;
 }
