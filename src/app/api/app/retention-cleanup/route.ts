@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { requireUserId } from "@/lib/auth";
+import { requireNpcAdminSession } from "@/lib/admin/require-npc-admin";
+import { requireSameOrigin } from "@/lib/security/engine-route-access";
 import { ensureCrmTables } from "@/lib/db/crm-ensure";
 import { runWebchatRetentionCleanup } from "@/lib/widget/retention-cleanup";
 
-/** Manual trigger for webchat retention cleanup. Auth required, or CRON_SECRET header for scheduled runs. */
+/** Manual trigger for webchat retention cleanup. Admin session required, or CRON_SECRET header for scheduled runs. */
 export async function POST(req: NextRequest) {
   try {
     const cronSecret = req.headers.get("x-cron-secret") || req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
@@ -12,7 +13,8 @@ export async function POST(req: NextRequest) {
     const isCron = envSecret && cronSecret === envSecret;
 
     if (!isCron) {
-      requireUserId(req);
+      try { requireSameOrigin(req); } catch { return NextResponse.json({ error: "Forbidden" }, { status: 403 }); }
+      if (!await requireNpcAdminSession(req)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     const db = await getDb();
