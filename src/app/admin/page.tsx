@@ -4,6 +4,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
+import ProductAccessPanel from "@/components/admin/ProductAccessPanel";
 import { Content360ConnectionCard } from "@/components/admin/Content360ConnectionCard";
 
 interface User {
@@ -861,6 +862,7 @@ export default function AdminPage() {
                           </div>
                   </div>
                 )}
+                {activeTab === "approved" && <ProductAccessPanel userId={user.id} active={user.isActive}/>}
                 <div className="account-actions">                      <div className="account-field"><div className="account-label">Actions</div>
                         {!user.isApproved ? (
                           <button
