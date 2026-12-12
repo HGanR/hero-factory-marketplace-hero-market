@@ -1,3 +1,4 @@
+import { memberProductAccess } from "@/lib/product-entitlements/server";
 import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { requireUserId } from "@/lib/auth";
@@ -11,6 +12,9 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
   try {
     const userId = requireUserId(req);
+    if (await memberProductAccess(req.cookies.get("auth-token")?.value, "dashboard-inbox") !== userId) {
+      return NextResponse.json({ error: "ACCESS_DENIED" }, { status: 403, headers: { "Cache-Control": "private, no-store" } });
+    }
     const db = await getDb();
     const [u] = await db.select().from(marketplaceUsers).where(eq(marketplaceUsers.id, userId)).limit(1);
     if (!u || !mysqlTruthy(u.isApproved)) {
