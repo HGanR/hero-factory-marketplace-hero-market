@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAccount } from "wagmi";
 import MobileWalletButton from "@/components/MobileWalletButton";
+import {useProductEntitlements} from "@/hooks/useProductEntitlements";
 import { useHeroAccess } from "@/hooks/useHeroAccess";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DashboardParticleBackground } from "@/components/dashboard/DashboardParticleBackground";
@@ -39,6 +40,7 @@ function fileToDataURL(file: File): Promise<string> {
 }
 
 export default function DashboardPage() {
+  const allowed=useProductEntitlements();
   const router = useRouter();
   const { address, isConnected } = useAccount();
 
@@ -445,12 +447,12 @@ export default function DashboardPage() {
               </div>
             )}
 
-            <Link
+            {allowed("dashboard-inbox") && <Link
               href="/dashboard/executive-inbox"
               className="rounded-full border border-cyan-500/40 px-4 py-2 text-sm text-cyan-200 hover:bg-cyan-500/10"
             >
               Executive Inbox
-            </Link>
+            </Link>}
             <Link
               href="/"
               className="rounded-full border px-4 py-2 text-sm focus:ring-2 focus:ring-cyan-300 focus:outline-none"
@@ -492,7 +494,7 @@ export default function DashboardPage() {
 
         <section className="px-6 mt-6 space-y-3" aria-label="Client workspace micro terminal (binds to header workspace selector)">
           <ActiveClientIndicator compact />
-          <DashboardMicroTerminal />
+          <DashboardMicroTerminal showTools={allowed("dashboard-tools")}/>
         </section>
 
         {/* Banner builder */}
@@ -696,14 +698,14 @@ export default function DashboardPage() {
 
           {/* Mission Control HUD */}
           <nav className="mt-8 space-y-6" aria-label="Mission Control">
-            <DashboardMissionControl />
+            {allowed("dashboard-mission") && allowed("dashboard-tools") && <DashboardMissionControl />}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               <div className="lg:col-span-2">
-                <DashboardToolModules />
+                <DashboardToolModules allTools={allowed("dashboard-tools")} advanced={allowed("dashboard-advanced")}/>
               </div>
               <div className="space-y-6">
-                <DashboardProgressHUD />
-                <DashboardAIGuide />
+                {allowed("dashboard-mission") && <DashboardProgressHUD />}
+                {allowed("dashboard-mission") && allowed("dashboard-tools") && <DashboardAIGuide />}
               </div>
             </div>
           </nav>
