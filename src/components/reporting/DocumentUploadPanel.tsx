@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useId, useState } from "react";
+import { extractStatementCsv } from "@/lib/accounting/statement-csv";
+import type { SourceTransaction } from "@/lib/accounting/entity-allocations";
 import { Upload, File, AlertCircle, CheckCircle, Loader2, X, Eye } from "lucide-react";
 import { toast } from "sonner";
 
@@ -54,6 +56,26 @@ export default function DocumentUploadPanel() {
   const [entityId, setEntityId] = useState<string>("");
   const [documents, setDocuments] = useState<UploadedDocument[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [previewRows, setPreviewRows] = useState<SourceTransaction[]>([]);
+  const [previewIssues, setPreviewIssues] = useState<string[]>([]);
+  const [accountLabel, setAccountLabel] = useState("");
+  const [positiveMeans, setPositiveMeans] = useState<"deposit" | "withdrawal">("deposit");
+  const [previewBusy, setPreviewBusy] = useState(false);
+  async function previewCsv() {
+    setPreviewBusy(true); setPreviewRows([]); setPreviewIssues([]);
+    const rows: SourceTransaction[] = []; const issues: string[] = [];
+    try {
+      for (const file of selectedFiles) {
+        if (!/\.csv$/i.test(file.name)) { issues.push(file.name + ": extraction not available in this preview"); continue; }
+        try {
+          const result = extractStatementCsv(await file.text(), {documentId:crypto.randomUUID(),accountId:accountLabel.trim(),currency:"USD"}, {date:"Date",description:"Description",amount:"Amount",positiveMeans});
+          rows.push(...result.records);
+          issues.push(...result.review.map(issue => file.name + " row " + issue.row + ": " + issue.reason));
+        } catch { issues.push(file.name + ": CSV extraction failed; verify format and headers"); }
+      }
+      setPreviewRows(rows); setPreviewIssues(issues);
+    } finally { setPreviewBusy(false); }
+  }
   const [isDragging, setIsDragging] = useState(false);
 
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
@@ -222,11 +244,11 @@ export default function DocumentUploadPanel() {
                     multiple
                     onChange={(e) => handleFileSelect(e.target.files)}
                     className="sr-only"
-                    accept=".pdf,.jpg,.jpeg,.png,.gif,.doc,.docx,.xls,.xlsx"
+                    accept=".csv,.pdf,.jpg,.jpeg,.png,.gif,.doc,.docx,.xls,.xlsx"
                   />
                 </div>
                 <p className="mt-3 text-xs text-slate-500">
-                  Supported: PDF, JPG, PNG, GIF, DOC, DOCX, XLS, XLSX (Max 50MB)
+                  Selectable: CSV, PDF, JPG, PNG, GIF, DOC, DOCX, XLS, XLSX (Max 50MB)
                 </p>
               </div>
 
@@ -252,6 +274,17 @@ export default function DocumentUploadPanel() {
                 </div>
               )}
 
+              <section className="space-y-3 rounded-lg border border-cyan-800 p-4">
+                <h3 className="font-semibold">Source transaction preview (CSV)</h3>
+                <p className="text-sm text-slate-300">Local, temporary review only. USD CSV with Date, Description, Amount headers and ISO dates. No ledger posting or vault storage. Other formats are not yet connected.</p>
+                <Input aria-label="Bank account label" placeholder="Bank account label (not account number)" value={accountLabel} onChange={e => setAccountLabel(e.target.value)} />
+                <label className="block text-sm">Positive amounts mean <select className="bg-slate-900" value={positiveMeans} onChange={e => setPositiveMeans(e.target.value === "withdrawal" ? "withdrawal" : "deposit")}><option value="deposit">Deposits</option><option value="withdrawal">Withdrawals</option></select></label>
+                <Button onClick={previewCsv} disabled={previewBusy || !accountLabel.trim() || !selectedFiles.length}>Extract selected CSV records</Button>
+                <Button variant="outline" onClick={() => {setPreviewRows([]);setPreviewIssues([]);}} disabled={previewBusy}>Clear preview</Button>
+                <p className="text-sm">{previewRows.length} candidate transactions; {previewIssues.length} review issues</p>
+                <ul className="max-h-40 overflow-auto text-sm text-amber-200">{previewIssues.map((issue,i)=><li key={i}>{issue}</li>)}</ul>
+                <div className="max-h-80 overflow-auto"><table className="w-full text-left text-sm"><thead><tr><th>Date</th><th>Description</th><th>Direction</th><th>USD</th><th>Source row</th></tr></thead><tbody>{previewRows.map(row=><tr key={row.id}><td>{row.date}</td><td>{row.description}</td><td>{row.direction}</td><td>{(row.amountCents/100).toFixed(2)}</td><td>{row.sourceRow}</td></tr>)}</tbody></table></div>
+              </section>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="space-y-2">
                   <Label>Document Type *</Label>
