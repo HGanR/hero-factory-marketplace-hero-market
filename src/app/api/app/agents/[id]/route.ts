@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { requireUserId } from "@/lib/auth";
+import { activeAccount, productGrants } from "@/lib/product-entitlements/server";
 import { ensureAgentTables } from "@/lib/db/agents-ensure";
 import { aiAgents, aiAgentSiteBindings, aiAgentBuildingBindings } from "@/lib/db/schema";
 import { canAccessAgent } from "@/lib/agents/agent-access";
@@ -12,6 +13,9 @@ type Params = { params: Promise<{ id: string }> };
 export async function GET(req: NextRequest, { params }: Params) {
   try {
     const userId = requireUserId(req);
+    if (!Number.isSafeInteger(userId) || userId <= 0 || !await activeAccount(userId) || !(await productGrants(userId)).includes("dashboard-tools")) {
+      return NextResponse.json({ error: "Access denied" }, { status: 403 });
+    }
     const { id } = await params;
     if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
 
@@ -89,6 +93,9 @@ export async function GET(req: NextRequest, { params }: Params) {
 export async function PATCH(req: NextRequest, { params }: Params) {
   try {
     const userId = requireUserId(req);
+    if (!Number.isSafeInteger(userId) || userId <= 0 || !await activeAccount(userId) || !(await productGrants(userId)).includes("dashboard-tools")) {
+      return NextResponse.json({ error: "Access denied" }, { status: 403 });
+    }
     const { id } = await params;
     if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
 
@@ -202,6 +209,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 export async function DELETE(req: NextRequest, { params }: Params) {
   try {
     const userId = requireUserId(req);
+    if (!Number.isSafeInteger(userId) || userId <= 0 || !await activeAccount(userId) || !(await productGrants(userId)).includes("dashboard-tools")) {
+      return NextResponse.json({ error: "Access denied" }, { status: 403 });
+    }
     const { id } = await params;
     if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
 
