@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export default async function MemberStudioPage() {
   const jar = await cookies();
-  if (!await memberProductAccess(jar.get("auth-token")?.value, "sovereign-identification")) redirect("/dashboard");
+  if (!await memberProductAccess(jar.get("auth-token")?.value, "sovereign-identification")) redirect("/access-denied");
   return (
     <main className="min-h-screen bg-slate-950 p-4 text-white">
       <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
