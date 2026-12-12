@@ -362,6 +362,7 @@ function AccountingReportingContent() {
           </div>
         </div>
 
+        <FinancialReadinessProvider>
         <Tabs
           defaultValue={tabFromUrl === "banker" ? "banker" : "documents"}
           className="space-y-4"
@@ -373,7 +374,7 @@ function AccountingReportingContent() {
             <TabsTrigger value="banker">Banker Summary</TabsTrigger>
           </TabsList>
           <TabsContent value="documents">
-            <FinancialReadinessProvider><DocumentUploadPanel /></FinancialReadinessProvider>
+            <DocumentUploadPanel />
           </TabsContent>
           <TabsContent value="transactions">
             <TransactionTaggingPanel />
@@ -385,6 +386,7 @@ function AccountingReportingContent() {
             <BankerSummaryPanel />
           </TabsContent>
         </Tabs>
+        </FinancialReadinessProvider>
 
         <EleanorAccountingChat />
 
