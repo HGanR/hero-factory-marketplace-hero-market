@@ -14,7 +14,7 @@ export const getConnection = async () => {
       cachedConnection = null;
     }
   }
-  const conn = await mysql.createConnection(process.env.DATABASE_URL);
+  const conn = await mysql.createConnection({ uri: process.env.DATABASE_URL, ssl: { rejectUnauthorized: true } });
   cachedConnection = conn;
   return conn;
 };
