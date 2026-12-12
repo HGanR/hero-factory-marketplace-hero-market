@@ -125,7 +125,8 @@ function CollapsibleToolsPanel({
   );
 }
 
-export function DashboardToolModules() {
+export function DashboardToolModules({allTools=true,advanced=true}:{allTools?:boolean;advanced?:boolean}={}) {
+  if(!allTools&&!advanced)return null;
   return (
     <HolographicCard accent="cyan">
       <div className="p-6">
@@ -136,7 +137,7 @@ export function DashboardToolModules() {
         <p className="text-sm text-slate-400 mb-6">Same modules as the classic layout — group your own way.</p>
 
         <div className="space-y-4">
-          <CollapsibleToolsPanel title="All Tools" openLabel="Expand" id="dashboard-all-tools">
+          {allTools && <CollapsibleToolsPanel title="All Tools" openLabel="Expand" id="dashboard-all-tools">
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-8">
               {DASHBOARD_TOOL_MAIN_SECTIONS.map((section) => (
                 <div key={section.title}>
@@ -151,9 +152,9 @@ export function DashboardToolModules() {
                 </div>
               ))}
             </div>
-          </CollapsibleToolsPanel>
+          </CollapsibleToolsPanel>}
 
-          <CollapsibleToolsPanel title="Advanced" openLabel="Developer & links" id="dashboard-advanced-tools">
+          {advanced && <CollapsibleToolsPanel title="Advanced" openLabel="Developer & links" id="dashboard-advanced-tools">
             <div>
               <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-3">
                 {DASHBOARD_TOOL_ADVANCED_SECTION.title}
@@ -170,7 +171,7 @@ export function DashboardToolModules() {
                 ))}
               </div>
             </div>
-          </CollapsibleToolsPanel>
+          </CollapsibleToolsPanel>}
         </div>
       </div>
     </HolographicCard>
