@@ -41,7 +41,7 @@ const LOGO_FILE_MAX_BYTES = 1_200_000;
  * Single dashboard strip above the profile banner: reflects the **workspace binding**
  * (client + trust from the header selector), with mission-path progress when the API responds.
  */
-export function DashboardMicroTerminal() {
+export function DashboardMicroTerminal({showTools=true}:{showTools?:boolean}={}) {
   const { data: mission, isLoading: missionLoading, isError: missionError } = useUserMissionPathProgress();
   const [missionStalled, setMissionStalled] = useState(false);
 
@@ -478,14 +478,14 @@ export function DashboardMicroTerminal() {
                   </Link>
                 </>
               ) : null}
-              <span className="text-slate-600">·</span>
+              {showTools && <><span className="text-slate-600">·</span>
               <Link href="/trust-records" className="text-cyan-300 underline-offset-2 hover:text-cyan-200 hover:underline">
                 Trust workspace
               </Link>
               <span className="text-slate-600">·</span>
               <Link href="/site-builder" className="text-cyan-300 underline-offset-2 hover:text-cyan-200 hover:underline">
                 Site builder
-              </Link>
+              </Link></>}
             </div>
           </div>
         </div>
