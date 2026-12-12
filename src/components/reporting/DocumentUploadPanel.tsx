@@ -1,11 +1,9 @@
 "use client";
 
 import React, { useId, useState } from "react";
-import { extractStatementCsv } from "@/lib/accounting/statement-csv";
-import { extractWorkbook } from "@/lib/accounting/workbook-extraction";
-import { extractPdfEvidence } from "@/lib/accounting/pdf-source-extraction";
-import { identifySignedPdfRows } from "@/lib/accounting/pdf-signed-row-parser";
-import { validatePdfCandidates } from "@/lib/accounting/pdf-transaction-evidence";
+import { extractFinancialDocument } from "@/lib/accounting/document-extraction";
+import { openFinancialZip } from "@/lib/accounting/zip-reader";
+import { preflightArchive } from "@/lib/accounting/archive-intake-policy";
 import type { SourceTransaction } from "@/lib/accounting/entity-allocations";
 import { Upload, File, AlertCircle, CheckCircle, Loader2, X, Eye } from "lucide-react";
 import { toast } from "sonner";
@@ -65,35 +63,55 @@ export default function DocumentUploadPanel() {
   const [accountLabel, setAccountLabel] = useState("");
   const [positiveMeans, setPositiveMeans] = useState<"deposit" | "withdrawal">("deposit");
   const [previewBusy, setPreviewBusy] = useState(false);
+  const [previewProgress,setPreviewProgress]=useState("");
+  const [previewStatuses,setPreviewStatuses]=useState<{name:string;status:string;count:number}[]>([]);
   async function previewDocuments() {
+    setPreviewStatuses([]);setPreviewProgress("");
     setPreviewBusy(true); setPreviewRows([]); setPreviewIssues([]);
     const rows: SourceTransaction[] = []; const issues: string[] = [];
     try {
-      for (const file of selectedFiles) {
-        if (!/\.(csv|xlsx|pdf)$/i.test(file.name)) { issues.push(file.name + ": extraction not available in this preview"); continue; }
+      const seen = new Set<string>();
+      let totalBytes = 0;
+      async function process(name:string, bytes:Uint8Array) {
+        const before=rows.length, issueBefore=issues.length;
+        setPreviewProgress("Processing " + name);
         try {
-          const source = {documentId:crypto.randomUUID(),accountId:accountLabel.trim(),currency:"USD"};
-          const mapping = {date:"Date",description:"Description",amount:"Amount",positiveMeans};
-          if (/\.pdf$/i.test(file.name)) {
-            const pages = await extractPdfEvidence(new Uint8Array(await file.arrayBuffer()));
-            const identified = identifySignedPdfRows(pages,positiveMeans);
-            const validated = validatePdfCandidates(pages,identified.candidates,source);
-            rows.push(...validated.records);
-            issues.push(...identified.review.map(issue => file.name + " page " + issue.page + ": " + issue.reason));
-            issues.push(...validated.review.map(issue => file.name + " page " + issue.candidate.page + ": " + issue.reason));
-          } else if (/\.xlsx$/i.test(file.name)) {
-            const result = extractWorkbook(new Uint8Array(await file.arrayBuffer()),source,mapping);
-            rows.push(...result.records);
-            issues.push(...result.review.map(issue => file.name + " sheet " + issue.sheet + " row " + issue.row + ": " + issue.reason));
-          } else {
-            const result = extractStatementCsv(await file.text(),source,mapping);
-            rows.push(...result.records);
-            issues.push(...result.review.map(issue => file.name + " row " + issue.row + ": " + issue.reason));
+          totalBytes+=bytes.length;
+          if(totalBytes>1024*1024*1024) throw new Error("Batch byte budget exceeded");
+          const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",Uint8Array.from(bytes))),v=>v.toString(16).padStart(2,"0")).join("");
+          if(seen.has(digest)){setPreviewStatuses(prev=>[...prev,{name,status:"Duplicate document",count:0}]);return;}
+          seen.add(digest);
+          if(!/\.(csv|xlsx|pdf)$/i.test(name)) throw new Error("Unsupported format; manual review required");
+          const source={documentId:digest,accountId:accountLabel.trim(),currency:"USD"};
+          const mapping={date:"Date",description:"Description",amount:"Amount",positiveMeans};
+          const result=await extractFinancialDocument({name,bytes,source,csvMapping:mapping,pdfSignedLayout:{positiveMeans}});
+          rows.push(...result.records);
+          if("review" in result && Array.isArray(result.review)) for(const issue of result.review) issues.push(name+": "+JSON.stringify(issue));
+          if(result.status==="failed"||result.status==="unsupported"||!result.records.length) issues.push(name+": "+result.reason);
+        }catch(error){issues.push(name+": "+(error instanceof Error?error.message:"Extraction failed"));}
+        setPreviewStatuses(prev=>[...prev,{name,status:issues.length>issueBefore?"Review required":"Candidates extracted — unconfirmed",count:rows.length-before}]);
+        setPreviewRows([...rows]);setPreviewIssues([...issues]);
+      }
+      for(const file of selectedFiles){
+        try {
+          const bytes=new Uint8Array(await file.arrayBuffer());
+          if(!/\.zip$/i.test(file.name)){await process(file.name,bytes);continue;}
+          const reader=openFinancialZip(bytes);
+          const decisions=preflightArchive(reader.entries);
+          for(let i=0;i<decisions.length;i++){
+            const d=decisions[i],name=file.name+"/"+d.path;
+            if(!d.accepted){issues.push(name+": "+d.reason);setPreviewStatuses(prev=>[...prev,{name,status:"Rejected",count:0}]);continue;}
+            try{
+              const output=new Uint8Array(reader.entries[i].uncompressedBytes);let offset=0;
+              for await(const chunk of reader.stream(i)){output.set(chunk,offset);offset+=chunk.length;}
+              if(offset!==output.length)throw new Error("ZIP size mismatch");
+              await process(name,output);
+            }catch(error){issues.push(name+": "+(error instanceof Error?error.message:"ZIP entry failed"));setPreviewStatuses(prev=>[...prev,{name,status:"Failed",count:0}]);}
           }
-        } catch { issues.push(file.name + ": Extraction failed; verify format and layout"); }
+        }catch(error){issues.push(file.name+": "+(error instanceof Error?error.message:"Archive failed"));setPreviewStatuses(prev=>[...prev,{name:file.name,status:"Failed",count:0}]);}
       }
       setPreviewRows(rows); setPreviewIssues(issues);
-    } finally { setPreviewBusy(false); }
+    } finally { setPreviewBusy(false);setPreviewProgress(""); }
   }
   const [isDragging, setIsDragging] = useState(false);
 
@@ -263,11 +281,11 @@ export default function DocumentUploadPanel() {
                     multiple
                     onChange={(e) => handleFileSelect(e.target.files)}
                     className="sr-only"
-                    accept=".csv,.pdf,.jpg,.jpeg,.png,.gif,.doc,.docx,.xls,.xlsx"
+                    accept=".zip,.csv,.pdf,.jpg,.jpeg,.png,.gif,.doc,.docx,.xls,.xlsx"
                   />
                 </div>
                 <p className="mt-3 text-xs text-slate-500">
-                  Selectable: CSV, PDF, JPG, PNG, GIF, DOC, DOCX, XLS, XLSX (Max 50MB)
+                  Selectable: ZIP, CSV, PDF, JPG, PNG, GIF, DOC, DOCX, XLS, XLSX (Max 50MB)
                 </p>
               </div>
 
@@ -294,12 +312,14 @@ export default function DocumentUploadPanel() {
               )}
 
               <section className="space-y-3 rounded-lg border border-cyan-800 p-4">
-                <h3 className="font-semibold">Source transaction preview (CSV, Excel, PDF)</h3>
+                <h3 className="font-semibold">Source transaction preview (ZIP, CSV, Excel, PDF)</h3>
                 <p className="text-sm text-slate-300">Local, temporary review only. USD CSV and Excel require Date, Description, Amount headers and ISO dates. PDF supports only ISO-date, description, signed-amount rows without running balances; select only matching statements. No ledger posting or vault storage. Other formats are not yet connected.</p>
                 <Input aria-label="Bank account label" placeholder="Bank account label (not account number)" value={accountLabel} onChange={e => setAccountLabel(e.target.value)} />
                 <label className="block text-sm">Positive amounts mean <select className="bg-slate-900" value={positiveMeans} onChange={e => setPositiveMeans(e.target.value === "withdrawal" ? "withdrawal" : "deposit")}><option value="deposit">Deposits</option><option value="withdrawal">Withdrawals</option></select></label>
                 <Button onClick={previewDocuments} disabled={previewBusy || !accountLabel.trim() || !selectedFiles.length}>Extract selected records</Button>
-                <Button variant="outline" onClick={() => {setPreviewRows([]);setPreviewIssues([]);}} disabled={previewBusy}>Clear preview</Button>
+                <Button variant="outline" onClick={() => {setPreviewRows([]);setPreviewIssues([]);setPreviewStatuses([]);}} disabled={previewBusy}>Clear preview</Button>
+                <p role="status" className="text-sm">{previewProgress}</p>
+                <ul className="max-h-48 overflow-auto text-sm">{previewStatuses.map((s,i)=><li key={i}>{s.name} — {s.status} ({s.count} rows)</li>)}</ul>
                 <p className="text-sm">{previewRows.length} candidate transactions; {previewIssues.length} review issues</p>
                 <ul className="max-h-40 overflow-auto text-sm text-amber-200">{previewIssues.map((issue,i)=><li key={i}>{issue}</li>)}</ul>
                 <div className="max-h-80 overflow-auto"><table className="w-full text-left text-sm"><thead><tr><th>Date</th><th>Description</th><th>Direction</th><th>USD</th><th>Source row</th></tr></thead><tbody>{previewRows.map(row=><tr key={row.id}><td>{row.date}</td><td>{row.description}</td><td>{row.direction}</td><td>{(row.amountCents/100).toFixed(2)}</td><td>{row.sourceRow}</td></tr>)}</tbody></table></div>
