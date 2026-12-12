@@ -3,6 +3,7 @@ import { extractStatementCsv } from "./statement-csv";
 import { extractPdfEvidence } from "./pdf-source-extraction";
 import { identifySignedPdfRows } from "./pdf-signed-row-parser";
 import { validatePdfCandidates } from "./pdf-transaction-evidence";
+import { recognizeLocalFinancialImage } from "./tesseract-ocr";
 type Source = { documentId:string; accountId:string; currency:string };
 type Mapping = Parameters<typeof extractStatementCsv>[2];
 export async function extractFinancialDocument(input: {name:string;bytes:Uint8Array;source:Source;csvMapping?:Mapping;pdfSignedLayout?:{positiveMeans:"deposit"|"withdrawal"}}) {
@@ -27,7 +28,13 @@ export async function extractFinancialDocument(input: {name:string;bytes:Uint8Ar
       const validated = validatePdfCandidates(pages,identified.candidates,source);
       return {status:"review_required" as const,reason:"Confirm PDF candidates and reconcile statement",pages,records:validated.records,review:[...identified.review,...validated.review]};
     }
-    if (/\.(png|jpe?g|webp|gif|tiff?|bmp)$/i.test(name)) return {status:"review_required" as const,reason:"Image requires OCR; no financial amounts extracted or posted",records:[]};
+    if (/\.(png|jpe?g|webp|bmp)$/i.test(name)) {
+      const ext=name.split(".").pop()!.toLowerCase();
+      const mime=ext==="jpg"||ext==="jpeg"?"image/jpeg":"image/"+ext;
+      const ocrEvidence=await recognizeLocalFinancialImage(bytes,mime);
+      return {status:"review_required" as const,reason:"Verify recognized text against original image; no transactions posted",ocrEvidence,records:[]};
+    }
+    if (/\.(gif|tiff?)$/i.test(name)) return {status:"unsupported" as const,reason:"Convert image to PNG or JPEG before OCR",records:[]};
     return {status:"unsupported" as const,reason:"No extractor configured for document type",records:[]};
   } catch(error) {
     return {status:"failed" as const,reason:error instanceof Error?error.message:"Extraction failed",records:[]};
