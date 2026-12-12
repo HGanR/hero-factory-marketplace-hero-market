@@ -1,0 +1,11 @@
+CREATE TABLE IF NOT EXISTS user_product_entitlements (
+ user_id INT NOT NULL,
+ product_key VARCHAR(100) NOT NULL,
+ enabled BOOLEAN NOT NULL DEFAULT FALSE,
+ granted_at TIMESTAMP NULL,
+ expires_at TIMESTAMP NULL,
+ revoked_at TIMESTAMP NULL,
+ granted_by VARCHAR(255) NOT NULL,
+ updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ PRIMARY KEY (user_id, product_key)
+);
