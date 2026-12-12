@@ -10,7 +10,7 @@ export default async function ExecutiveInboxLayout({ children }: { children: Rea
   const jar = await cookies();
   const admin = await resolveNpcAdminSessionFromCookieHeader(jar.toString());
   if (!admin && !await memberProductAccess(jar.get("auth-token")?.value, "dashboard-inbox")) {
-    redirect("/dashboard");
+    redirect("/access-denied");
   }
   return children;
 }
