@@ -1,6 +1,6 @@
-import { inflateRawSync } from "node:zlib";
+
 import { archiveLimits, preflightArchive, type ArchiveEntry } from "./archive-intake-policy";
-import type { ArchiveReader } from "./bulk-document-processing";
+type ArchiveReader = { entries: readonly ArchiveEntry[]; stream(index:number): AsyncIterable<Uint8Array> };
 
 function crc32(bytes: Uint8Array) {
  let crc = 0xffffffff;
@@ -45,7 +45,15 @@ export function openFinancialZip(bytes: Uint8Array): ArchiveReader {
   if(data+e.compressedBytes>start||n!==m.name.length||!m.name.every((b,i)=>bytes[o+30+i]===b)) throw new Error("Local entry bounds mismatch");
   if(!(m.flags&8)&&(u32(o+14)!==m.crc||u32(o+18)!==e.compressedBytes||u32(o+22)!==e.uncompressedBytes)) throw new Error("Local size mismatch");
   const compressed=bytes.subarray(data,data+e.compressedBytes);
-  const output=m.method===0?compressed:m.method===8?inflateRawSync(compressed,{maxOutputLength:Math.max(1,e.uncompressedBytes)}):null;
+  let output: Uint8Array | null = null;
+  if(m.method===0) output=compressed;
+  else if(m.method===8){
+   const reader=new Blob([Uint8Array.from(compressed)]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+   const chunks:Uint8Array[]=[];let length=0;
+   try {while(true){const {done,value}=await reader.read();if(done)break;length+=value.byteLength;if(length>e.uncompressedBytes)throw new Error("Actual ZIP expansion exceeds declared size");chunks.push(value);}}
+   finally {await reader.cancel();reader.releaseLock();}
+   output=new Uint8Array(length);let pos=0;for(const chunk of chunks){output.set(chunk,pos);pos+=chunk.length;}
+  }
   if(!output||output.length!==e.uncompressedBytes||crc32(output)!==m.crc) throw new Error("ZIP method, size or CRC mismatch");
   for(let p=0;p<output.length;p+=65536) yield output.subarray(p,p+65536);
  }};
