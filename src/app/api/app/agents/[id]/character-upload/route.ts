@@ -1,3 +1,4 @@
+import { activeAccount, productGrants } from "@/lib/product-entitlements/server";
 import { NextRequest, NextResponse } from "next/server";
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
 import { and, eq } from "drizzle-orm";
@@ -18,6 +19,7 @@ export async function POST(req: NextRequest, ctx: {params: Promise<{id:string}>}
       onBeforeGenerateToken: async (pathname) => {
         const userId = await getAuthedUserId();
         if (!userId) throw new Error("Unauthorized");
+        if (!Number.isSafeInteger(userId) || userId <= 0 || !await activeAccount(userId) || !(await productGrants(userId)).includes("dashboard-tools")) throw new Error("Access denied");
         const db = await getDb();
         const [owner] = await db.select({id:aiAgents.id}).from(aiAgents).where(and(eq(aiAgents.id,id),eq(aiAgents.userId,userId))).limit(1);
         if (!owner) throw new Error("Not found");
@@ -40,6 +42,7 @@ export async function GET(_req: NextRequest, ctx: {params: Promise<{id:string}>}
   if (!process.env.MEMBER_WORLD_PRIVATE_BLOB_READ_WRITE_TOKEN || process.env.AGENT_CHARACTER_UPLOAD_ENABLED !== "true") return NextResponse.json({error:"Unavailable"},{status:503,headers});
   const userId=await getAuthedUserId();
   if (!userId) return NextResponse.json({error:"Unauthorized"},{status:401,headers});
+  if (!Number.isSafeInteger(userId) || userId <= 0 || !await activeAccount(userId) || !(await productGrants(userId)).includes("dashboard-tools")) return NextResponse.json({error:"Access denied"},{status:403,headers});
   const {id}=await ctx.params;
   const db=await getDb();
   const [owner]=await db.select({id:aiAgents.id}).from(aiAgents).where(and(eq(aiAgents.id,id),eq(aiAgents.userId,userId))).limit(1);
