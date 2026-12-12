@@ -374,12 +374,12 @@ export default function SealMakerPage() {
   };
 
   return (
-    <div className="h-screen bg-slate-900 text-white flex flex-col overflow-hidden">
+    <div className="min-h-screen bg-slate-900 text-white flex flex-col">
       {/* Header */}
       <div className="flex justify-between items-center p-4 border-b border-slate-700 flex-shrink-0 gap-4 flex-wrap">
         <div className="flex items-center gap-4 flex-wrap">
-          <h1 className="text-2xl font-bold" style={{ color: "#00D1FF" }}>
-            Seal Maker
+          <h1 className="text-3xl font-bold bg-gradient-to-r from-cyan-400 to-blue-400 bg-clip-text text-transparent">
+            Seal Maker Studio
           </h1>
           <Link href="/dashboard" className="text-sm text-slate-300 hover:text-white underline">
             Back to Dashboard
@@ -399,15 +399,87 @@ export default function SealMakerPage() {
         </div>
       </div>
 
+      <div className="flex flex-wrap justify-end px-4 py-2 border-b border-white/10">          {/* Export */}
+          <details className="rounded-lg border border-cyan-500/20 bg-slate-800/40 p-3 min-w-56">
+            <summary className="cursor-pointer font-semibold text-cyan-300">Payment &amp; Export</summary>
+
+            <div className="space-y-2 mb-4">
+              <label className="flex items-center">
+                <input
+                  type="checkbox"
+                  checked={exportFormats.png}
+                  onChange={(e) => setExportFormats((prev) => ({ ...prev, png: e.target.checked }))}
+                  className="mr-2"
+                />
+                PNG
+              </label>
+              <label className="flex items-center">
+                <input
+                  type="checkbox"
+                  checked={exportFormats.jpg}
+                  onChange={(e) => setExportFormats((prev) => ({ ...prev, jpg: e.target.checked }))}
+                  className="mr-2"
+                />
+                JPG
+              </label>
+              <label className="flex items-center">
+                <input
+                  type="checkbox"
+                  checked={exportFormats.svg}
+                  onChange={(e) => setExportFormats((prev) => ({ ...prev, svg: e.target.checked }))}
+                  className="mr-2"
+                />
+                SVG
+              </label>
+            </div>
+
+            <div className="space-y-3">
+              {isConnected ? (
+                <div className="text-sm text-gray-400">
+                  Balance: {formatTokenBalance()} {PAYMENT_CONFIG.tokenSymbol}
+                </div>
+              ) : null}
+
+              <button
+                onClick={handlePayment}
+                disabled={isTransferPending || isTransferring || paymentCompleted}
+                className="w-full px-4 py-3 rounded-lg font-medium transition-colors disabled:opacity-50"
+                style={{
+                  backgroundColor: paymentCompleted ? "#10B981" : "#00D1FF",
+                  color: "#1e293b",
+                  border: "none",
+                }}
+              >
+                {isTransferPending || isTransferring
+                  ? "Processing..."
+                  : paymentCompleted
+                    ? "✓ Payment Complete"
+                    : `Pay ${PAYMENT_AMOUNT} ${PAYMENT_CONFIG.tokenSymbol}`}
+              </button>
+
+              <button
+                onClick={handleDownload}
+                disabled={!paymentCompleted}
+                className="w-full px-4 py-3 rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                style={{
+                  backgroundColor: paymentCompleted ? "#00D1FF" : "#374151",
+                  color: paymentCompleted ? "#1e293b" : "#9CA3AF",
+                  border: "none",
+                }}
+              >
+                Download Design
+              </button>
+            </div>
+          </details></div>
       {/* Main */}
-      <div className="flex flex-1 overflow-hidden">
+      <div className="grid grid-cols-1 xl:grid-cols-[280px_minmax(0,1fr)_300px] gap-4 p-4 flex-1">
         {/* Left Panel */}
-        <div className="w-80 p-4 border-r border-slate-700 flex-shrink-0 flex flex-col overflow-hidden">
+        <div className="min-w-0 p-4 rounded-xl border border-white/10 bg-slate-800/40">
           <h2 className="text-xl font-semibold mb-4" style={{ color: "#00D1FF" }}>
             Elements
           </h2>
 
-          <div className="grid grid-cols-2 gap-2 mb-6">
+          <details open className="rounded-lg border border-cyan-500/20 p-3 mb-4"><summary className="cursor-pointer text-cyan-300 font-medium mb-3">Creation tools</summary><div className="grid grid-cols-2 gap-2">
             <button
               onClick={() => addElement("text")}
               className="p-3 border border-slate-600 rounded-lg hover:border-blue-400 transition-colors"
@@ -438,10 +510,9 @@ export default function SealMakerPage() {
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto">
-            <h3 className="text-lg font-medium mb-2" style={{ color: "#00D1FF" }}>
-              All elements
-            </h3>
+          </details>
+          <details open className="rounded-lg border border-cyan-500/20 p-3"><summary className="cursor-pointer text-cyan-300 font-medium mb-3">All elements</summary><div className="max-h-96 overflow-y-auto">
+
             <div className="space-y-2">
               {elements.map((element) => (
                 <div
@@ -471,12 +542,12 @@ export default function SealMakerPage() {
                 </div>
               ))}
             </div>
-          </div>
+          </div></details>
         </div>
 
         {/* Canvas */}
-        <div className="flex-1 flex items-center justify-center bg-slate-800 overflow-hidden">
-          <div className="relative">
+        <div className="min-w-0 flex items-center bg-slate-800/40 rounded-xl border border-white/10 overflow-auto p-4">
+          <div className="relative shrink-0 m-auto">
             {canvasReady ? (
               <Stage
                 ref={stageRef}
@@ -562,16 +633,13 @@ export default function SealMakerPage() {
         </div>
 
         {/* Right Panel */}
-        <div className="w-80 p-4 border-l border-slate-700 flex-shrink-0 overflow-y-auto">
+        <div className="min-w-0 p-4 rounded-xl border border-white/10 bg-slate-800/40">
           <h2 className="text-xl font-semibold mb-4" style={{ color: "#00D1FF" }}>
             Properties
           </h2>
 
           {/* Plate */}
-          <div className="mb-6">
-            <h3 className="text-lg font-medium mb-3" style={{ color: "#00D1FF" }}>
-              Plate
-            </h3>
+          <details open className="mb-4 rounded-lg border border-cyan-500/20 p-3"><summary className="cursor-pointer text-cyan-300 font-medium mb-3">Plate settings</summary>
 
             <div className="mb-4">
               <label className="block text-sm font-medium mb-2">Size</label>
@@ -608,14 +676,11 @@ export default function SealMakerPage() {
                 className="w-full h-10 rounded-lg border border-slate-600"
               />
             </div>
-          </div>
+          </details>
 
           {/* Element Properties */}
           {selectedEl ? (
-            <div className="mb-6">
-              <h3 className="text-lg font-medium mb-3" style={{ color: "#00D1FF" }}>
-                {getElementDisplayName(selectedEl)}
-              </h3>
+            <details open key={selectedEl.id} className="mb-4 rounded-lg border border-cyan-500/20 p-3"><summary className="cursor-pointer text-cyan-300 font-medium mb-3">{getElementDisplayName(selectedEl)} properties</summary>
 
               <div className="mb-4">
                 <label className="block text-sm font-medium mb-2">X Position</label>
@@ -808,83 +873,10 @@ export default function SealMakerPage() {
                   className="w-full h-10 rounded-lg border border-slate-600"
                 />
               </div>
-            </div>
+            </details>
           ) : null}
 
-          {/* Export */}
-          <div className="mb-6">
-            <h3 className="text-lg font-medium mb-3" style={{ color: "#00D1FF" }}>
-              Export
-            </h3>
 
-            <div className="space-y-2 mb-4">
-              <label className="flex items-center">
-                <input
-                  type="checkbox"
-                  checked={exportFormats.png}
-                  onChange={(e) => setExportFormats((prev) => ({ ...prev, png: e.target.checked }))}
-                  className="mr-2"
-                />
-                PNG
-              </label>
-              <label className="flex items-center">
-                <input
-                  type="checkbox"
-                  checked={exportFormats.jpg}
-                  onChange={(e) => setExportFormats((prev) => ({ ...prev, jpg: e.target.checked }))}
-                  className="mr-2"
-                />
-                JPG
-              </label>
-              <label className="flex items-center">
-                <input
-                  type="checkbox"
-                  checked={exportFormats.svg}
-                  onChange={(e) => setExportFormats((prev) => ({ ...prev, svg: e.target.checked }))}
-                  className="mr-2"
-                />
-                SVG
-              </label>
-            </div>
-
-            <div className="space-y-3">
-              {isConnected ? (
-                <div className="text-sm text-gray-400">
-                  Balance: {formatTokenBalance()} {PAYMENT_CONFIG.tokenSymbol}
-                </div>
-              ) : null}
-
-              <button
-                onClick={handlePayment}
-                disabled={isTransferPending || isTransferring || paymentCompleted}
-                className="w-full px-4 py-3 rounded-lg font-medium transition-colors disabled:opacity-50"
-                style={{
-                  backgroundColor: paymentCompleted ? "#10B981" : "#00D1FF",
-                  color: "#1e293b",
-                  border: "none",
-                }}
-              >
-                {isTransferPending || isTransferring
-                  ? "Processing..."
-                  : paymentCompleted
-                    ? "✓ Payment Complete"
-                    : `Pay ${PAYMENT_AMOUNT} ${PAYMENT_CONFIG.tokenSymbol}`}
-              </button>
-
-              <button
-                onClick={handleDownload}
-                disabled={!paymentCompleted}
-                className="w-full px-4 py-3 rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                style={{
-                  backgroundColor: paymentCompleted ? "#00D1FF" : "#374151",
-                  color: paymentCompleted ? "#1e293b" : "#9CA3AF",
-                  border: "none",
-                }}
-              >
-                Download Design
-              </button>
-            </div>
-          </div>
         </div>
       </div>
 
