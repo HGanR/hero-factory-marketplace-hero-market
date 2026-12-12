@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useId, useState } from "react";
+import { SourceAllocationReview } from "./SourceAllocationReview";
 import { extractFinancialDocument } from "@/lib/accounting/document-extraction";
 import { openFinancialZip } from "@/lib/accounting/zip-reader";
 import { preflightArchive } from "@/lib/accounting/archive-intake-policy";
@@ -323,6 +324,7 @@ export default function DocumentUploadPanel() {
                 <p className="text-sm">{previewRows.length} candidate transactions; {previewIssues.length} review issues</p>
                 <ul className="max-h-40 overflow-auto text-sm text-amber-200">{previewIssues.map((issue,i)=><li key={i}>{issue}</li>)}</ul>
                 <div className="max-h-80 overflow-auto"><table className="w-full text-left text-sm"><thead><tr><th>Date</th><th>Description</th><th>Direction</th><th>USD</th><th>Source row</th></tr></thead><tbody>{previewRows.map(row=><tr key={row.id}><td>{row.date}</td><td>{row.description}</td><td>{row.direction}</td><td>{(row.amountCents/100).toFixed(2)}</td><td>{row.sourceRow}</td></tr>)}</tbody></table></div>
+                <div className="max-h-[36rem] overflow-auto space-y-2">{!previewBusy && previewRows.map(row=><SourceAllocationReview key={row.id} row={row}/>)}</div>
               </section>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="space-y-2">
