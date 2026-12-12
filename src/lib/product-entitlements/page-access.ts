@@ -9,6 +9,6 @@ export async function requireProductPage(key: ProductKey): Promise<void> {
   const jar = await cookies();
   if (await resolveNpcAdminSessionFromCookieHeader(jar.toString())) return;
   if (!await memberProductAccess(jar.get("auth-token")?.value, key)) {
-    redirect("/dashboard");
+    redirect("/access-denied");
   }
 }
