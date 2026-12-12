@@ -104,6 +104,7 @@ export default function AdminPage() {
   const [error, setError] = useState("");
   const [generatedPassword, setGeneratedPassword] = useState("");
   const [activeTab, setActiveTab] = useState("pending");
+  const [approvedLetter, setApprovedLetter] = useState<string | null>(null);
   const [savingConsultantUserId, setSavingConsultantUserId] = useState<number | null>(null);
   const [uploadingAvatarUserId, setUploadingAvatarUserId] = useState<number | null>(null);
   const [consultantProfileRowCount, setConsultantProfileRowCount] = useState<number | null>(null);
@@ -400,6 +401,13 @@ export default function AdminPage() {
 
   const pendingUsers = users.filter((u) => !u.isApproved);
   const approvedUsers = users.filter((u) => u.isApproved);
+  const accountLetters = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ", "#"];
+  const emailLetter = (email: string) => {
+    const first = (email ?? "").trim().charAt(0).toUpperCase();
+    return /^[A-Z]$/.test(first) ? first : "#";
+  };
+  const approvedGroups = new Map(accountLetters.map(letter => [letter, approvedUsers.filter(user => emailLetter(user.email) === letter).sort((a,b) => a.email.localeCompare(b.email, "en", { sensitivity: "base" }) || a.id - b.id)]));
+  const visibleAccounts = activeTab === "pending" ? pendingUsers : approvedLetter === null ? [] : approvedGroups.get(approvedLetter) ?? [];
 
   if (!isLoggedIn) {
     return (
@@ -679,8 +687,20 @@ export default function AdminPage() {
         ) : (
           <section className="account-console" aria-label={activeTab === "pending" ? "Pending accounts" : "Approved accounts"}>
             <header className="account-heading"><div><p className="account-label">ACCOUNT MANAGEMENT</p><h2>{activeTab === "pending" ? "Pending Accounts" : "Approved Accounts"}</h2></div><span className="account-count">{activeTab === "pending" ? pendingUsers.length : approvedUsers.length} accounts</span></header>
+            {activeTab === "approved" && (
+              <section className="account-directory" aria-label="Alphabetical approved account directory">
+                <div className="account-directory-heading"><div><p className="account-label">EMAIL DIRECTORY</p><h3>Browse approved accounts by email</h3></div>{approvedLetter !== null && <button type="button" className="account-directory-back" onClick={() => setApprovedLetter(null)}>Back to directory</button>}</div>
+                <div className="account-letter-grid">
+                  {accountLetters.map(letter => {
+                    const count = approvedGroups.get(letter)?.length ?? 0;
+                    return <button type="button" key={letter} className="account-letter" aria-pressed={approvedLetter === letter} aria-label={`${letter === "#" ? "Other email initials" : letter}: ${count} approved accounts`} onClick={() => setApprovedLetter(letter)}><strong>{letter}</strong><span>{count} {count === 1 ? "account" : "accounts"}</span></button>;
+                  })}
+                </div>
+                <p className="account-directory-status" aria-live="polite">{approvedLetter === null ? "Select a letter to display approved accounts." : `${approvedLetter === "#" ? "Other email initials" : approvedLetter} · ${visibleAccounts.length} approved accounts`}</p>
+              </section>
+            )}
             <div className="account-grid" data-mode={activeTab}>
-            {(activeTab === "pending" ? pendingUsers : approvedUsers).map((user) => (
+            {visibleAccounts.map((user) => (
               <article key={user.id} className="account-card">
                 <div className="account-identity">
                   <div className="account-avatar" aria-hidden="true">{(user.username || user.email || "?").slice(0,2).toUpperCase()}</div>
@@ -899,11 +919,12 @@ export default function AdminPage() {
               </article>
             ))}
             </div>
-            {(activeTab === "pending" ? pendingUsers : approvedUsers).length === 0 && <p className="account-empty">No accounts in this section.</p>}
+            {(activeTab === "pending" || approvedLetter !== null) && visibleAccounts.length === 0 && <p className="account-empty">No accounts in this section.</p>}
           </section>
         )}
 <style jsx global>{`
 .account-console{min-width:0;max-width:100%;padding:clamp(12px,2vw,24px);border:1px solid #3ca8d477;border-radius:20px;background:linear-gradient(135deg,#153c5359,#06132199);box-shadow:0 0 24px #00aaff18;backdrop-filter:blur(12px)}
+.account-directory{margin-bottom:20px;padding:16px;border:1px solid #43caff66;border-radius:14px;background:linear-gradient(135deg,#10364d88,#07182799)}.account-directory-heading{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:14px}.account-directory-heading h3{color:#d9f6ff;font-weight:600}.account-letter-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,82px),1fr));gap:9px}.account-letter{min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:12px 4px;border:1px solid #48bde777;border-radius:10px;background:linear-gradient(145deg,#17445d88,#071a2b);color:#a7eaff;transition:box-shadow .2s,border-color .2s,background .2s}.account-letter strong{font-size:1.5rem;line-height:1.2}.account-letter span{font-size:.68rem;color:#c2d9e8}.account-letter:hover,.account-letter:focus-visible,.account-letter[aria-pressed=true]{border-color:#9df1ff;box-shadow:0 0 15px #00c3ff55;background:#124c65}.account-letter[aria-pressed=true]{outline:2px solid #72dfff;outline-offset:2px}.account-directory-back{border:1px solid #58d8ff88;border-radius:8px;padding:8px 12px;color:#b9f2ff}.account-directory-back:hover{background:#15445b}.account-directory-status{margin-top:14px;color:#b5d9e9;font-size:.85rem}
 .account-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:20px}.account-heading h2{font-size:1.5rem;font-weight:700;color:#e3f8ff}.account-count{border:1px solid #62dcff66;border-radius:999px;padding:6px 12px;color:#a8edff;font-size:.8rem}
 .account-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:16px}.account-grid[data-mode=pending]{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
 .account-card{min-width:0;border:1px solid #42caff66;border-radius:16px;padding:16px;background:linear-gradient(145deg,#12354b99,#071522aa);box-shadow:inset 0 0 18px #25aaff0c,0 4px 18px #0005;transition:border-color .2s,box-shadow .2s}.account-card:hover,.account-card:focus-within{border-color:#8deaff;box-shadow:0 0 20px #00baff33}
