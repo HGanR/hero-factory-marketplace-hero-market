@@ -3,6 +3,7 @@ import { get } from "@vercel/blob";
 import { and, eq, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { getAuthedUserId } from "@/lib/api/auth";
+import { activeAccount, productGrants } from "@/lib/product-entitlements/server";
 import { getDb } from "@/lib/db";
 import { aiAgents } from "@/lib/db/schema";
 import { inspectCharacterGlb, MAX_CHARACTER_BYTES } from "@/lib/agents/character-glb";
@@ -13,6 +14,7 @@ async function owner(ctx: Ctx) {
   const userId = await getAuthedUserId();
   const {id} = await ctx.params;
   if (!userId) return null;
+  if (!Number.isSafeInteger(userId) || userId <= 0 || !await activeAccount(userId) || !(await productGrants(userId)).includes("dashboard-tools")) return null;
   const db = await getDb();
   const [row] = await db.select({id:aiAgents.id}).from(aiAgents).where(and(eq(aiAgents.id,id),eq(aiAgents.userId,userId))).limit(1);
   return row ? {db,id,userId,scope:createHash("sha256").update(JSON.stringify([userId,id])).digest("hex")} : null;
