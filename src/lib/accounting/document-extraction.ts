@@ -1,3 +1,4 @@
+import { extractWorkbook } from "./workbook-extraction";
 import { extractStatementCsv } from "./statement-csv";
 import { extractPdfEvidence } from "./pdf-source-extraction";
 import { identifySignedPdfRows } from "./pdf-signed-row-parser";
@@ -13,6 +14,10 @@ export async function extractFinancialDocument(input: {name:string;bytes:Uint8Ar
       if (!input.csvMapping) return {status:"review_required" as const,reason:"CSV column mapping required",records:[]};
       const result = extractStatementCsv(new TextDecoder("utf-8",{fatal:true}).decode(bytes),source,input.csvMapping);
       return {status:"review_required" as const,reason:"Confirm extracted rows and reconcile statement",...result};
+    }
+    if (/\.xlsx$/i.test(name)) {
+      if (!input.csvMapping) return {status:"review_required" as const,reason:"Workbook column mapping required",records:[]};
+      return {status:"review_required" as const,reason:"Confirm workbook rows and reconcile",...extractWorkbook(bytes,source,input.csvMapping)};
     }
     if (/\.pdf$/i.test(name)) {
       const pages = await extractPdfEvidence(bytes);
