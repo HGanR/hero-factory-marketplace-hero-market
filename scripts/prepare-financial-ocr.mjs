@@ -1,0 +1,14 @@
+import {createRequire} from "node:module";
+import {mkdir,copyFile,readdir} from "node:fs/promises";
+import {dirname,join} from "node:path";
+const require=createRequire(import.meta.url);
+const target="public/financial-ocr";
+const worker=require.resolve("tesseract.js/dist/worker.min.js");
+const core=dirname(require.resolve("tesseract.js-core/package.json"));
+const language=process.argv[2];
+if(!language)throw new Error("Supply a verified English eng.traineddata.gz file");
+await mkdir(target,{recursive:true});
+await copyFile(worker,join(target,"worker.min.js"));
+for(const name of await readdir(core))if(/\.wasm(?:\.js)?$/.test(name))await copyFile(join(core,name),join(target,name));
+await copyFile(language,join(target,"eng.traineddata.gz"));
+console.log("Local OCR assets prepared; verify versions and checksums before release.");
