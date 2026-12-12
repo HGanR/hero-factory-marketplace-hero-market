@@ -26,7 +26,7 @@ const getConnection = async () => {
   }
   
   try {
-    const connection = await mysql.createConnection(process.env.DATABASE_URL);
+    const connection = await mysql.createConnection({ uri: process.env.DATABASE_URL, ssl: { rejectUnauthorized: true } });
     cachedConnection = connection;
     return connection;
   } catch (error) {
@@ -51,3 +51,5 @@ export const getDb = async () => {
   return drizzle(conn);
 };
 
+
+export { withDbTimeout } from "./db-timeout";
