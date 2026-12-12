@@ -4,7 +4,7 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
 
-const JWT_SECRET = process.env.JWT_SECRET || "fallback-secret";
+import { resolveAdminJwtSecret } from "@/lib/admin/admin-session-jwt";
 
 export function hashPassword(password: string): string {
   return bcrypt.hashSync(password, 10);
@@ -25,12 +25,12 @@ export function generatePassword(length = 12): string {
 }
 
 export function createToken(payload: object): string {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: "7d" });
+  return jwt.sign(payload, resolveAdminJwtSecret(), { algorithm: "HS256", expiresIn: "7d" });
 }
 
 export function verifyToken(token: string): any {
   try {
-    return jwt.verify(token, JWT_SECRET);
+    return jwt.verify(token, resolveAdminJwtSecret(), { algorithms: ["HS256"] });
   } catch {
     return null;
   }
