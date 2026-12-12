@@ -35,3 +35,9 @@ export function verifyToken(token: string): any {
   }
 }
 
+
+/** Accept only positive safe integer marketplace user IDs from verified JWTs. */
+export function normalizeJwtUserId(value: unknown): number | null {
+  const id = typeof value === "number" ? value : typeof value === "string" && /^[1-9][0-9]*$/.test(value) ? Number(value) : NaN;
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
