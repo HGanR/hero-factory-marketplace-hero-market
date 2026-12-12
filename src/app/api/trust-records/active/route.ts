@@ -1,3 +1,5 @@
+import { memberProductAccess } from "@/lib/product-entitlements/server";
+import { resolveNpcAdminSession } from "@/lib/admin/require-npc-admin";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { eq } from "drizzle-orm";
@@ -35,6 +37,10 @@ export async function POST(request: NextRequest) {
       ok: false,
       error: { code: "UNAUTHENTICATED", message: "Sign in required" }
     }, { status: 401 });
+  }
+
+  if (!await resolveNpcAdminSession(request) && await memberProductAccess(request.cookies.get("auth-token")?.value, "dashboard-tools") !== userId) {
+    return NextResponse.json({ error: "ACCESS_DENIED" }, { status: 403, headers: { "Cache-Control": "private, no-store" } });
   }
 
   let body: z.infer<typeof SetActiveTrustContextRequestSchema>;
