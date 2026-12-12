@@ -465,9 +465,9 @@ export default function AdminPage() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-cyan-900 to-slate-900">
-      <nav className="flex items-center justify-between px-6 py-4 border-b border-cyan-500/30">
+      <nav className="flex flex-wrap gap-3 items-center justify-between px-6 py-4 border-b border-cyan-500/30">
         <h1 className="text-xl font-bold text-white">Admin Panel</h1>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
           <button
             onClick={() => router.push("/dashboard")}
             className="text-slate-400 hover:text-white"
@@ -549,7 +549,7 @@ export default function AdminPage() {
           </p>
         ) : null}
         {/* Tabs */}
-        <div className="flex gap-4 mb-6">
+        <div className="flex flex-wrap gap-3 mb-6">
           <button
             onClick={() => setActiveTab("pending")}
             className={`px-4 py-2 rounded-lg transition-colors ${
@@ -677,50 +677,15 @@ export default function AdminPage() {
             </table>
           </div>
         ) : (
-          <div className="bg-black/50 rounded-lg border border-cyan-500/30 overflow-x-auto">
-            <table className="w-full min-w-[1200px]">
-              <thead className="bg-slate-800">
-                <tr>
-                  <th className="px-4 py-3 text-left text-sm text-slate-400 w-64">
-                    Email
-                  </th>
-                  <th className="px-4 py-3 text-left text-sm text-slate-400 w-48">
-                    Username
-                  </th>
-                  <th className="px-4 py-3 text-left text-sm text-slate-400 w-28">
-                    Status
-                  </th>
-                  {activeTab === "approved" && (
-                    <>
-                      <th className="px-4 py-3 text-left text-sm text-slate-400 w-32">
-                        Revoke
-                      </th>
-                      <th className="px-4 py-3 text-left text-sm text-slate-400 w-32">
-                        Consultant
-                      </th>
-                      <th className="px-4 py-3 text-left text-sm text-slate-400 w-52">
-                        Specialty
-                      </th>
-                      <th className="px-4 py-3 text-left text-sm text-slate-400 w-64">
-                        Note
-                      </th>
-                      <th className="px-4 py-3 text-left text-sm text-slate-400 w-44">
-                        Consultant photo
-                      </th>
-                    </>
-                  )}
-                  <th className="px-4 py-3 text-left text-sm text-slate-400 w-64">
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {(activeTab === "pending" ? pendingUsers : approvedUsers).map(
-                  (user) => (
-                    <tr key={user.id} className="border-t border-slate-700">
-                      <td className="px-4 py-3 text-white">{user.email}</td>
-                      <td className="px-4 py-3 text-white">{user.username}</td>
-                      <td className="px-4 py-3">
+          <section className="account-console" aria-label={activeTab === "pending" ? "Pending accounts" : "Approved accounts"}>
+            <header className="account-heading"><div><p className="account-label">ACCOUNT MANAGEMENT</p><h2>{activeTab === "pending" ? "Pending Accounts" : "Approved Accounts"}</h2></div><span className="account-count">{activeTab === "pending" ? pendingUsers.length : approvedUsers.length} accounts</span></header>
+            <div className="account-grid" data-mode={activeTab}>
+            {(activeTab === "pending" ? pendingUsers : approvedUsers).map((user) => (
+              <article key={user.id} className="account-card">
+                <div className="account-identity">
+                  <div className="account-avatar" aria-hidden="true">{(user.username || user.email || "?").slice(0,2).toUpperCase()}</div>
+                  <div className="min-w-0"><div className="account-label">Username</div><h3>{user.username}</h3><div className="account-label mt-2">Email</div><p>{user.email}</p></div>
+                                        <div className="account-field"><div className="account-label">Status</div>
                         <span
                           className={`px-2 py-1 rounded text-xs ${
                             user.isActive
@@ -730,10 +695,11 @@ export default function AdminPage() {
                         >
                           {user.isActive ? "Active" : "Inactive"}
                         </span>
-                      </td>
-                      {activeTab === "approved" && (
-                        <>
-                          <td className="px-4 py-3 whitespace-nowrap">
+                      </div>
+                </div>
+                {activeTab === "approved" && (
+                  <div className="account-controls">
+                                              <div className="account-field"><div className="account-label">Platform access</div>
                             <label className="inline-flex items-center gap-2 text-sm text-slate-200">
                               <input
                                 type="checkbox"
@@ -745,8 +711,8 @@ export default function AdminPage() {
                             <div className="mt-1 text-xs text-slate-400">
                               Current: {user.isActive ? "Active" : "Inactive"}
                             </div>
-                          </td>
-                          <td className="px-4 py-3 whitespace-nowrap">
+                          </div>
+                                              <div className="account-field"><div className="account-label">Consultant assignment</div>
                             <div className="flex flex-col gap-1">
                               <label className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-200">
                                 <input
@@ -778,8 +744,8 @@ export default function AdminPage() {
                                 </span>
                               ) : null}
                             </div>
-                          </td>
-                          <td className="px-4 py-3">
+                          </div>
+                                              <div className="account-field"><div className="account-label">Specialty</div>
                             <input
                               type="text"
                               value={user.consultantSpecialty ?? ""}
@@ -793,10 +759,10 @@ export default function AdminPage() {
                                 );
                               }}
                               placeholder="e.g., Trust Compliance"
-                              className="w-full min-w-[180px] px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500 disabled:opacity-50"
+                              className="w-full min-w-0 px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500 disabled:opacity-50"
                             />
-                          </td>
-                          <td className="px-4 py-3">
+                          </div>
+                                              <div className="account-field"><div className="account-label">Consultant note</div>
                             <textarea
                               value={user.consultantNote ?? ""}
                               disabled={!user.isConsultant}
@@ -809,12 +775,12 @@ export default function AdminPage() {
                                 );
                               }}
                               placeholder="Short note shown to the client when they choose this specialist"
-                              className="w-full min-w-[260px] px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500 disabled:opacity-50"
+                              className="w-full min-w-0 px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500 disabled:opacity-50"
                               rows={2}
                             />
-                          </td>
-                          <td className="px-4 py-3 align-top">
-                            <div className="flex flex-col gap-2 max-w-[200px]">
+                          </div>
+                                              <div className="account-field"><div className="account-label">Consultant photo</div>
+                            <div className="flex flex-col gap-2 max-w-full">
                               <div className="flex items-center gap-2">
                                 <div
                                   className="h-12 w-12 shrink-0 overflow-hidden rounded-full border-2 border-cyan-500/40 bg-slate-800 ring-2 ring-cyan-500/20 shadow-inner flex items-center justify-center text-xs font-bold text-slate-400"
@@ -872,10 +838,10 @@ export default function AdminPage() {
                                 </button>
                               ) : null}
                             </div>
-                          </td>
-                        </>
-                      )}
-                      <td className="px-4 py-3">
+                          </div>
+                  </div>
+                )}
+                <div className="account-actions">                      <div className="account-field"><div className="account-label">Actions</div>
                         {!user.isApproved ? (
                           <button
                             onClick={() => generatePassword(user.id)}
@@ -904,7 +870,7 @@ export default function AdminPage() {
                               </button>
                             </div>
                             {activeTab === "approved" && (
-                              <div className="flex flex-col gap-2 items-stretch w-full max-w-[220px]">
+                              <div className="flex flex-col gap-2 items-stretch w-full max-w-full">
                                 <button
                                   type="button"
                                   onClick={() => saveConsultant(user)}
@@ -929,14 +895,21 @@ export default function AdminPage() {
                             )}
                           </div>
                         )}
-                      </td>
-                    </tr>
-                  )
-                )}
-              </tbody>
-            </table>
-          </div>
+                      </div></div>
+              </article>
+            ))}
+            </div>
+            {(activeTab === "pending" ? pendingUsers : approvedUsers).length === 0 && <p className="account-empty">No accounts in this section.</p>}
+          </section>
         )}
+<style jsx global>{`
+.account-console{min-width:0;max-width:100%;padding:clamp(12px,2vw,24px);border:1px solid #3ca8d477;border-radius:20px;background:linear-gradient(135deg,#153c5359,#06132199);box-shadow:0 0 24px #00aaff18;backdrop-filter:blur(12px)}
+.account-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:20px}.account-heading h2{font-size:1.5rem;font-weight:700;color:#e3f8ff}.account-count{border:1px solid #62dcff66;border-radius:999px;padding:6px 12px;color:#a8edff;font-size:.8rem}
+.account-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:16px}.account-grid[data-mode=pending]{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
+.account-card{min-width:0;border:1px solid #42caff66;border-radius:16px;padding:16px;background:linear-gradient(145deg,#12354b99,#071522aa);box-shadow:inset 0 0 18px #25aaff0c,0 4px 18px #0005;transition:border-color .2s,box-shadow .2s}.account-card:hover,.account-card:focus-within{border-color:#8deaff;box-shadow:0 0 20px #00baff33}
+.account-identity{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap}.account-identity>.min-w-0{flex:1 1 150px}.account-identity h3{font-weight:700;color:#e4f8ff;overflow-wrap:anywhere}.account-identity p{font-size:.85rem;color:#c4dce9;overflow-wrap:anywhere}.account-avatar{width:42px;height:42px;flex:none;display:grid;place-items:center;border:1px solid #71dfff;border-radius:12px;background:#0b354c;color:#b8f3ff;font-weight:700}
+.account-label{font-size:.68rem;letter-spacing:.09em;text-transform:uppercase;color:#a3d9ec;font-weight:600;margin-bottom:6px}.account-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px;margin-top:16px}.account-field{min-width:0;overflow-wrap:anywhere}.account-controls>.account-field{padding:12px;border:1px solid #3c8eaf55;border-radius:10px;background:#071a2b77}.account-card input[type=checkbox]{accent-color:#35d4ff;width:16px;height:16px;flex:none}.account-card input:not([type=checkbox]):not([type=file]),.account-card textarea{border-color:#42bde366;max-width:100%}.account-card button,.account-card label[for]{transition:box-shadow .2s,filter .2s;white-space:normal;max-width:100%}.account-card button:hover:not(:disabled),.account-card label[for]:hover{box-shadow:0 0 12px #4cdcff55;filter:brightness(1.12)}.account-card button:focus-visible,.account-card input:focus-visible,.account-card textarea:focus-visible,.account-card label:focus-within{outline:2px solid #9deaff;outline-offset:2px}.account-actions{margin-top:16px;padding-top:14px;border-top:1px solid #48b5d655}.account-actions .flex.flex-col{flex-direction:row;flex-wrap:wrap;align-items:center}.account-actions .flex.flex-col.w-full{width:auto}.account-empty{padding:24px;color:#a3d9ec;text-align:center}
+`}</style>
       </main>
     </div>
   );
