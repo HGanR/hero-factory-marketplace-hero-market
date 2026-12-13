@@ -18,7 +18,7 @@ export function validatePdfCandidates(pages: readonly PdfPageEvidence[], candida
   for (const c of candidates) {
     try {
       const page = pages.find(p => p.page === c.page);
-      if (!page || page.status !== "text_extracted" || !Number.isSafeInteger(c.start) || !Number.isSafeInteger(c.end) || c.start < 0 || c.end <= c.start || c.end > page.text.length) throw new Error("Missing source span");
+      if (!page || (page.status !== "text_extracted" && page.status !== "ocr_extracted") || !Number.isSafeInteger(c.start) || !Number.isSafeInteger(c.end) || c.start < 0 || c.end <= c.start || c.end > page.text.length) throw new Error("Missing source span");
       const span = page.text.slice(c.start,c.end);
       if (!c.description.trim() || !span.includes(c.description) || !span.includes(c.date)) throw new Error("Date or description not present in source span");
       if (!/^\d{4}-\d{2}-\d{2}$/.test(c.date) || !Number.isFinite(Date.parse(c.date)) || new Date(c.date).toISOString().slice(0,10) !== c.date) throw new Error("Date requires review");
