@@ -503,10 +503,20 @@ export default function DashboardPage() {
         </section>
 
           {/* Mission Control HUD */}
-          <nav className="hf-mission px-6 mt-6 space-y-6" aria-label="Mission Control">
+          <nav className="hf-mission px-6 mt-3 space-y-3" aria-label="Mission Control">
             {allowed("dashboard-mission") && <DashboardMissionControl />}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="lg:col-span-2">
+          {(allowed("nft-studio") || allowed("sovereign-identification")) && (
+            <section className="hf-studios rounded-2xl border border-cyan-400/40 bg-slate-950/60 p-3 shadow-[0_0_20px_rgba(34,211,238,0.12)]" aria-label="Member studios">
+              <h2 className="mb-2 text-lg font-semibold text-cyan-100">Member Studios</h2>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {allowed("nft-studio") && <Link href="/dashboard/nft-studio" className="rounded-xl border border-cyan-400/40 bg-slate-900/60 p-4 text-cyan-100 transition hover:border-cyan-300 hover:bg-cyan-950/60">NFT Studio</Link>}
+                {allowed("sovereign-identification") && <Link href="/dashboard/sovereign-identification" className="rounded-xl border border-cyan-400/40 bg-slate-900/60 p-4 text-cyan-100 transition hover:border-cyan-300 hover:bg-cyan-950/60">Sovereign ID Studio</Link>}
+              </div>
+            </section>
+          )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-3">
+              <div className="min-w-0">
                 <DashboardToolModules allTools={allowed("dashboard-tools")} advanced={allowed("dashboard-advanced")}/>
               </div>
               <div className="space-y-6">
@@ -516,18 +526,8 @@ export default function DashboardPage() {
             </div>
           </nav>
 
-          {(allowed("nft-studio") || allowed("sovereign-identification")) && (
-            <section className="mx-6 mt-6 rounded-2xl border border-cyan-400/40 bg-slate-950/60 p-5 shadow-[0_0_20px_rgba(34,211,238,0.12)]" aria-label="Member studios">
-              <h2 className="mb-4 text-lg font-semibold text-cyan-100">Member Studios</h2>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {allowed("nft-studio") && <Link href="/dashboard/nft-studio" className="rounded-xl border border-cyan-400/40 bg-slate-900/60 p-4 text-cyan-100 transition hover:border-cyan-300 hover:bg-cyan-950/60">NFT Studio</Link>}
-                {allowed("sovereign-identification") && <Link href="/dashboard/sovereign-identification" className="rounded-xl border border-cyan-400/40 bg-slate-900/60 p-4 text-cyan-100 transition hover:border-cyan-300 hover:bg-cyan-950/60">Sovereign ID Studio</Link>}
-              </div>
-            </section>
-          )}
-
         {/* NFT repository */}
-        <section className="px-6 mt-8 pb-20" aria-labelledby="nft-heading">
+        <section className="hf-nfts mx-6 mt-4 p-4 mb-12 rounded-2xl border" aria-labelledby="nft-heading">
           <div className="flex items-center justify-between flex-wrap gap-4">
             <div className="flex items-center gap-3">
               <h2 id="nft-heading" className="text-lg font-semibold">
@@ -916,6 +916,15 @@ export default function DashboardPage() {
 
       <style jsx global>{`
         .hf-dashboard { padding-bottom: 32px; }
+.hf-dashboard .hf-tool-column {align-self:start;}
+.hf-dashboard .hf-tool-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:8px;}
+@media(min-width:1280px){.hf-dashboard .hf-tool-grid{grid-template-columns:repeat(4,minmax(0,1fr));}.hf-tool-grid>div:nth-child(1){grid-column:1;grid-row:1 / span 2}.hf-tool-grid>div:nth-child(2){grid-column:2;grid-row:1}.hf-tool-grid>div:nth-child(3){grid-column:2;grid-row:2}.hf-tool-grid>div:nth-child(4){grid-column:3;grid-row:1 / span 2}.hf-tool-grid>div:nth-child(5){grid-column:4;grid-row:1}.hf-tool-grid>div:nth-child(6){grid-column:4;grid-row:2}}
+.hf-dashboard .hf-tool-column a {padding:7px 8px;font-size:12px;border-radius:6px;}
+.hf-dashboard .hf-tool-column {padding:9px;}
+.hf-dashboard .hf-nfts,.hf-dashboard .hf-studios {background:linear-gradient(135deg,#12466b99,#06192be8 50%,#12628a66);border:1px solid #7ce7ff;box-shadow:inset 0 0 15px #44cfff33,0 0 14px #00bfff33;}
+.hf-dashboard .rounded-2xl {border-color:#83e8ff99;box-shadow:inset 0 1px 2px #d4faff66,inset 0 0 18px #22baff22,0 0 12px #00bfff25;}
+.hf-dashboard .hf-panorama {height:clamp(160px,16vw,250px);}
+
 .hf-mission-tile { min-height:132px; text-align:center; position:relative; overflow:hidden; background:radial-gradient(ellipse at 50% 15%,#4cbdff44,transparent 65%),linear-gradient(155deg,#163d63,#081c32 65%,#12649b) !important; border:1px solid #87e6ff88!important; box-shadow:inset 0 0 18px #55caff33,0 0 10px #20caff22!important; }
 .hf-mission-icon {width:40px;height:40px;margin:0 auto 8px;color:#c4f6ff;filter:drop-shadow(0 0 8px #00cfff);}
 .hf-tool-column {border:1px solid #69d6ff66;border-radius:12px;padding:12px;background:linear-gradient(145deg,#18456a77,#071b31aa);box-shadow:inset 0 1px 2px #b6f5ff44,0 0 12px #00bfff15;}
