@@ -731,6 +731,7 @@ function BuildingPresentation({state,alreadyScaled=false,onSelect,children,footp
  return <group onClick={onSelect?e=>{e.stopPropagation();onSelect()}:undefined} userData={{townSolid:true,staticBuildingKey:footprintKey,footprintScale:state.scale}} position={state.position} rotation={[0,state.rotationY,0]} scale={alreadyScaled?1:state.scale}><group position={[-state.position[0],-state.position[1],-state.position[2]]}>{children}</group></group>;
 }
 
+function townDiagnostic(layer:string){return process.env.NEXT_PUBLIC_VERCEL_ENV==="preview"&&typeof window!=="undefined"&&new URLSearchParams(window.location.search).get("isolate")?.split(",").includes(layer);}
 function Scene(props: SceneProps) {
   const orbitRef = useRef<any>(null);
   useEffect(() => {
@@ -796,14 +797,14 @@ function Scene(props: SceneProps) {
         onExited={props.onCameraExited}
         orbitRef={orbitRef}
       />
-      <TownEnvironment interior={props.insideBuilding === "stadium"} fogDensity={props.layout.ambient.fogDensity??35}/>
+      {!townDiagnostic("environment")&&<TownEnvironment interior={props.insideBuilding === "stadium"} fogDensity={props.layout.ambient.fogDensity??35}/>}
       <Clouds/>
       <DistantHills/>
       <Terrain stadiumPos={props.stadiumPos} />
       {props.oasisPreview && <><OasisPlatform /><MetropolisRim /></>}
-      <TownIntersection/><AmbientTown layout={props.layout}/>
+      <TownIntersection/>{!townDiagnostic("ambient")&&<AmbientTown layout={props.layout}/>}
       {props.insideBuilding !== "stadium" && <Suspense fallback={null}><NeonBulletExpress width={props.layout.ambient.railWidth} depth={props.layout.ambient.railLength} x={props.layout.ambient.railX} z={props.layout.ambient.railZ} speed={props.layout.ambient.railSpeed}/></Suspense>}
-      <ImportedTownModels roads={props.layout.objects} onEnterBuilding={props.cameraState==="world"?props.onEnterOffice:undefined} selectedAirportKey={props.selectedAirportKey} selectedAirportPart={props.selectedAirportPart} onSelectAirport={props.onSelectAirport} editorMode={props.isEditorMode} placements={props.layout.imports.filter(p=>props.oasisPreview||p.position[1]<OASIS_HEIGHT)} onFocusAirport={props.onFocusAirport} canFocusAirport={props.cameraState==="world"}/>
+      <ImportedTownModels roads={props.layout.objects} onEnterBuilding={props.cameraState==="world"?props.onEnterOffice:undefined} selectedAirportKey={props.selectedAirportKey} selectedAirportPart={props.selectedAirportPart} onSelectAirport={props.onSelectAirport} editorMode={props.isEditorMode} placements={props.layout.imports.filter(p=>(props.oasisPreview||p.position[1]<OASIS_HEIGHT)&&!townDiagnostic("imports")&&!(townDiagnostic("bus")&&p.glbUrl.split(/[?#]/)[0]==="/models/green-terrain/troo-transit-bus.glb"))} onFocusAirport={props.onFocusAirport} canFocusAirport={props.cameraState==="world"}/>
       {Object.entries(props.layout.buildings).filter(([,frame])=>frame.visible).map(([id,frame])=><group key={'interior-'+id} position={frame.position} rotation={[0,frame.rotationY,0]} scale={frame.scale}><BuildingInteriorLayer value={frame.interior} allowPosition/>{props.isEditorMode&&(({'nexus-tower':props.nexusSelected,'meridian-tower':props.meridianSelected,'troothhertz-tower':props.troothhertzSelected,'stadium-elyseum':props.stadiumSelected,'veritas-school':props.veritasSelected} as Record<string,boolean>)[id])&&<mesh name={'Building selection ring '+id} position={[0,.12,0]} rotation={[-Math.PI/2,0,0]} raycast={()=>{}}><ringGeometry args={[id==='stadium-elyseum'?74:id==='veritas-school'?38:14,id==='stadium-elyseum'?74.5:id==='veritas-school'?38.5:14.3,96]}/><meshBasicMaterial color="#ffdd44" transparent opacity={.85} side={THREE.DoubleSide} depthWrite={false}/></mesh>}</group>)}
       {/* Bridges connecting TROO CENTER to N/S/E/W plains */}
       <Bridge start={[0, 0, 0]} end={[0, 0, -200]} />
@@ -1126,7 +1127,7 @@ function Scene(props: SceneProps) {
         target={[0,0,0]}
         enableDamping={false}
       />
-      <TownPresenceLayer active={!props.isEditorMode} trackCamera={(props.worldFirstPerson&&props.cameraState==='world')||props.cameraState==='inside'} cameraEyeHeight={props.cameraState==='world'?2:props.insideBuilding==='office'&&insideOffice?1.7*insideOffice.scale:1.7} selfPortraitUrl={props.presenceView.profile?.portraitUrl} avatar={props.eventIdentity?.avatar??props.presenceView.profile?.avatar} pose={props.presenceView.pose} peers={props.presenceView.peers} fixed={presenceLocked(props.eventIdentity)?props.eventIdentity:undefined} onSelectPeer={props.eventIdentity?.role==='host'?props.presenceView.selectPeer:undefined} zone={props.eventIdentity?.pose.zone??(props.cameraState==='inside'?(props.insideBuilding==='office'?'office:'+(props.insideOfficeKey??'office').replace(/[^a-zA-Z0-9_-]/g,'_'):props.insideBuilding??'world'):'world')}/>
+      {!townDiagnostic("presence")&&<TownPresenceLayer active={!props.isEditorMode} trackCamera={(props.worldFirstPerson&&props.cameraState==='world')||props.cameraState==='inside'} cameraEyeHeight={props.cameraState==='world'?2:props.insideBuilding==='office'&&insideOffice?1.7*insideOffice.scale:1.7} selfPortraitUrl={props.presenceView.profile?.portraitUrl} avatar={props.eventIdentity?.avatar??props.presenceView.profile?.avatar} pose={props.presenceView.pose} peers={props.presenceView.peers} fixed={presenceLocked(props.eventIdentity)?props.eventIdentity:undefined} onSelectPeer={props.eventIdentity?.role==='host'?props.presenceView.selectPeer:undefined} zone={props.eventIdentity?.pose.zone??(props.cameraState==='inside'?(props.insideBuilding==='office'?'office:'+(props.insideOfficeKey??'office').replace(/[^a-zA-Z0-9_-]/g,'_'):props.insideBuilding??'world'):'world')}/>}
       <TownCameraCollision active={props.cameraState === "world"} walking={props.worldFirstPerson && !props.isEditorMode} revision={props.layout} orbitRef={orbitRef}/>
     </>
   );
@@ -1856,7 +1857,7 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
         dpr={[1, 1.5]}
         style={{ position: "absolute", inset: 0, touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}
       >
-        <TownRenderQuality enhanced={readOnly} />
+        <TownRenderQuality enhanced={readOnly&&!townDiagnostic("post")} />
         <Scene
           oasisPreview={oasisPreview}
           activeTier={activeTier}
