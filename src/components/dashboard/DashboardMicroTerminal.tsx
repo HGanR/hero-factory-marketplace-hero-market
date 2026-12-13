@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { WorkspaceSelector } from "./WorkspaceSelector";
 import { Camera, Terminal, Plus } from "lucide-react";
 import { HolographicCard } from "@/components/dashboard/HolographicCard";
 import { useUserMissionPathProgress } from "@/hooks/useUserMissionPathProgress";
@@ -364,7 +365,7 @@ export function DashboardMicroTerminal({showTools=true,showProgress=true}:{showT
       : "Select a workspace in the header to bind a client record.";
 
   return (
-    <HolographicCard accent="cyan" className="p-2"><div className="hf-workspace-strip"><strong className="flex items-center gap-2"><Terminal className="w-5 h-5"/>Client Workspace — Micro Terminal</strong><span className="hf-active-client" title={idLine}>● Active Client: {resolvedClientId && apiClientStatus==="ok" ? headline : "Not selected"}</span><Link href="/clients/new" className="hf-workspace-create"><Plus className="w-4 h-4"/>Create New Client</Link></div><details className="hf-client-details"><summary className="text-xs text-cyan-200 cursor-pointer">Client details &amp; services</summary>
+    <HolographicCard accent="cyan" className="p-2"><div className="hf-workspace-strip"><strong className="flex items-center gap-2"><Terminal className="w-5 h-5"/>Client Workspace — Micro Terminal</strong><div className="hf-active-client"><span>Active Client:</span><WorkspaceSelector /></div><Link href="/clients/new" className="hf-workspace-create"><Plus className="w-4 h-4"/>Create New Client</Link></div><details className="hf-client-details"><summary className="text-xs text-cyan-200 cursor-pointer">Client details &amp; services</summary>
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex min-w-0 flex-1 items-start gap-3">
           <div className="flex shrink-0 items-center gap-2">
