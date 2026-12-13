@@ -516,6 +516,16 @@ export default function DashboardPage() {
             </div>
           </nav>
 
+          {(allowed("nft-studio") || allowed("sovereign-identification")) && (
+            <section className="mx-6 mt-6 rounded-2xl border border-cyan-400/40 bg-slate-950/60 p-5 shadow-[0_0_20px_rgba(34,211,238,0.12)]" aria-label="Member studios">
+              <h2 className="mb-4 text-lg font-semibold text-cyan-100">Member Studios</h2>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {allowed("nft-studio") && <Link href="/dashboard/nft-studio" className="rounded-xl border border-cyan-400/40 bg-slate-900/60 p-4 text-cyan-100 transition hover:border-cyan-300 hover:bg-cyan-950/60">NFT Studio</Link>}
+                {allowed("sovereign-identification") && <Link href="/dashboard/sovereign-identification" className="rounded-xl border border-cyan-400/40 bg-slate-900/60 p-4 text-cyan-100 transition hover:border-cyan-300 hover:bg-cyan-950/60">Sovereign ID Studio</Link>}
+              </div>
+            </section>
+          )}
+
         {/* NFT repository */}
         <section className="px-6 mt-8 pb-20" aria-labelledby="nft-heading">
           <div className="flex items-center justify-between flex-wrap gap-4">
@@ -629,16 +639,6 @@ export default function DashboardPage() {
               </article>
             ))}
           </div>
-
-          {(allowed("nft-studio") || allowed("sovereign-identification")) && (
-            <section className="mt-8 rounded-2xl border border-cyan-400/40 bg-slate-950/60 p-5 shadow-[0_0_20px_rgba(34,211,238,0.12)]" aria-label="Member studios">
-              <h2 className="mb-4 text-lg font-semibold text-cyan-100">Member Studios</h2>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {allowed("nft-studio") && <Link href="/dashboard/nft-studio" className="rounded-xl border border-cyan-400/40 bg-slate-900/60 p-4 text-cyan-100 transition hover:border-cyan-300 hover:bg-cyan-950/60">NFT Studio</Link>}
-                {allowed("sovereign-identification") && <Link href="/dashboard/sovereign-identification" className="rounded-xl border border-cyan-400/40 bg-slate-900/60 p-4 text-cyan-100 transition hover:border-cyan-300 hover:bg-cyan-950/60">Sovereign ID Studio</Link>}
-              </div>
-            </section>
-          )}
 
           {showCertificates && (
             <div className="mt-8 space-y-3">
@@ -916,6 +916,16 @@ export default function DashboardPage() {
 
       <style jsx global>{`
         .hf-dashboard { padding-bottom: 32px; }
+.hf-mission-tile { min-height:132px; text-align:center; position:relative; overflow:hidden; background:radial-gradient(ellipse at 50% 15%,#4cbdff44,transparent 65%),linear-gradient(155deg,#163d63,#081c32 65%,#12649b) !important; border:1px solid #87e6ff88!important; box-shadow:inset 0 0 18px #55caff33,0 0 10px #20caff22!important; }
+.hf-mission-icon {width:40px;height:40px;margin:0 auto 8px;color:#c4f6ff;filter:drop-shadow(0 0 8px #00cfff);}
+.hf-tool-column {border:1px solid #69d6ff66;border-radius:12px;padding:12px;background:linear-gradient(145deg,#18456a77,#071b31aa);box-shadow:inset 0 1px 2px #b6f5ff44,0 0 12px #00bfff15;}
+.hf-progress {width:150px;height:150px;border-radius:50%;padding:10px;margin:12px auto 20px;box-shadow:0 0 24px #1acfff66;}
+.hf-progress>div {height:100%;border-radius:50%;background:radial-gradient(circle,#123e63,#071a30);display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:inset 0 0 12px #00cfff55;}
+.hf-progress strong {font-size:32px;color:white;}.hf-progress small {font-size:11px;color:#b7eaff;}
+.hf-ai-orb {width:124px;height:124px;border-radius:50%;margin:20px auto 30px;display:grid;place-items:center;position:relative;border:1px solid #d4faff;background:radial-gradient(circle at 30% 25%,#e0faff,#2aa6df 12%,#0d4b8a 42%,#03142d 75%);box-shadow:0 0 28px #00bfff,inset 0 0 20px #6ae8ff;}
+.hf-ai-orb span {font-size:64px;color:#d6faff;text-shadow:0 0 18px #00dfff;}
+.hf-ai-orb:after {content:"";position:absolute;left:-22%;right:-22%;bottom:-14px;height:32px;border:2px solid #69e8ff;border-radius:50%;box-shadow:0 0 18px #00bfff,inset 0 0 12px #00bfff;}
+
         .hf-profile { margin: 12px 24px 24px; border: 1px solid #78dfff; border-radius: 18px; overflow: hidden; background: linear-gradient(110deg,#061525,#123b60,#061525); box-shadow: 0 0 24px #00bfff33,inset 0 0 18px #54d9ff44; }
         .hf-panorama { height: clamp(180px,23vw,340px); position:relative; overflow:hidden; background: radial-gradient(ellipse at 75% 70%,#1b9ee388,transparent 48%),linear-gradient(115deg,#061a36,#125a88,#06132d); }
         .hf-panorama img { width:100%;height:100%;object-fit:cover; }
