@@ -20,6 +20,7 @@ import { WorkspaceSelector } from "@/components/dashboard/WorkspaceSelector";
 import { DashboardMicroTerminal } from "@/components/dashboard/DashboardMicroTerminal";
 import { ActiveClientIndicator } from "@/components/client-context/ActiveClientIndicator";
 
+import { ProfileImageEditor } from "@/components/dashboard/ProfileImageEditor";
 const ELECTRIC_BLUE = "#00D1FF";
 
 type Chain = "All" | "Ethereum" | "Polygon" | "Solana" | "XRP";
@@ -82,6 +83,8 @@ export default function DashboardPage() {
 
   // Banner state - keyed by wallet address
   const [bannerDataUrl, setBannerDataUrl] = useState<string | null>(null);
+ const [avatarDataUrl,setAvatarDataUrl]=useState<string|null>(null);
+ const [imageEditor,setImageEditor]=useState<"banner"|"avatar"|null>(null);
 
   // Accessibility: message state
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -205,21 +208,7 @@ export default function DashboardPage() {
     downloadText(`certificate-${openCertificate.id}.json`, json, "application/json");
   }
 
-  // Load banner when wallet address changes
-  useEffect(() => {
-    if (!address) {
-      setBannerDataUrl(null);
-      return;
-    }
-    try {
-      const bannerKey = getBannerKey(address);
-      const data = localStorage.getItem(bannerKey);
-      setBannerDataUrl(data || null);
-    } catch {
-      setBannerDataUrl(null);
-    }
-  }, [address]);
-
+  useEffect(()=>{if(!isLoggedIn)return;const c=new AbortController();fetch("/api/member/profile-images",{credentials:"same-origin",cache:"no-store",signal:c.signal}).then(async r=>{if(!r.ok)return;const d=await r.json();if(!c.signal.aborted){setBannerDataUrl(d.banner??null);setAvatarDataUrl(d.avatar??null)}}).catch(()=>{});return()=>c.abort()},[isLoggedIn,userInfo]);
   // Load gallery
   useEffect(() => {
     try {
@@ -279,38 +268,6 @@ export default function DashboardPage() {
     if (filter === "All") return gallery;
     return gallery.filter((n) => n.chain === filter);
   }, [gallery, filter]);
-
-  async function onPickBanner(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    // allow selecting the same file again
-    e.currentTarget.value = "";
-    if (!file) return;
-
-    setErrorMessage(null);
-    setSuccessMessage(null);
-
-    const okTypes = ["image/jpeg", "image/jpg", "image/png", "image/svg+xml"];
-    if (!okTypes.includes(file.type)) {
-      const msg = "Please upload JPEG, JPG, PNG or SVG";
-      setErrorMessage(msg);
-      setTimeout(() => setErrorMessage(null), 5000);
-      return;
-    }
-
-    try {
-      const dataUrl = await fileToDataURL(file);
-      const bannerKey = address ? getBannerKey(address) : "hf_banner_guest";
-      localStorage.setItem(bannerKey, dataUrl);
-      setBannerDataUrl(dataUrl);
-      setSuccessMessage("Banner uploaded successfully!");
-      setTimeout(() => setSuccessMessage(null), 5000);
-    } catch (err) {
-      console.error(err);
-      const msg = "Failed to load banner. Please try a different image.";
-      setErrorMessage(msg);
-      setTimeout(() => setErrorMessage(null), 5000);
-    }
-  }
 
   const cyanPulseBtn =
     "pulse-blue btn-sparkle rounded-full h-11 px-5 flex items-center font-extrabold " +
@@ -473,7 +430,7 @@ export default function DashboardPage() {
 
       <main id="main-content" className="hf-dashboard relative z-0 max-w-[1600px] mx-auto">        <section className="hf-profile" aria-label="Profile banner">
           <div className="hf-panorama">{bannerDataUrl ? <img src={bannerDataUrl} alt="Profile banner" /> : <div className="hf-banner-art"><span>TROOTHHURTZ™</span><small>HERO FACTORY</small><em>CREATE · OWN · OPERATE · TRANSACT</em></div>}</div>
-          <div className="hf-profilebar"><div className="hf-avatar" aria-label="Account avatar">{userInfo?.username?.slice(0,1).toUpperCase() || "U"}</div><strong>{userInfo?.username}</strong><label className="hf-edit">Edit Banner<input type="file" accept=".jpg,.jpeg,.png,.svg" onChange={onPickBanner} className="sr-only"/></label></div>
+          <div className="hf-profilebar"><button type="button" className="hf-avatar relative" aria-label="Edit avatar image" onClick={()=>setImageEditor("avatar")}>{avatarDataUrl?<img src={avatarDataUrl} alt="Account avatar" className="w-full h-full rounded-full object-cover"/>:userInfo?.username?.slice(0,1).toUpperCase() || "U"}<span className="absolute bottom-0 right-0 text-sm bg-slate-900 border border-cyan-300 rounded-full p-1">📷</span></button><strong>{userInfo?.username}</strong><button type="button" className="hf-edit" onClick={()=>setImageEditor("banner")}>Edit Banner</button></div>{imageEditor&&<ProfileImageEditor kind={imageEditor} current={imageEditor==="banner"?bannerDataUrl:avatarDataUrl} onClose={()=>setImageEditor(null)} onSaved={image=>imageEditor==="banner"?setBannerDataUrl(image):setAvatarDataUrl(image)}/>}
           {errorMessage && <p role="alert">{errorMessage}</p>}{successMessage && <p role="status">{successMessage}</p>}
         </section>
 
