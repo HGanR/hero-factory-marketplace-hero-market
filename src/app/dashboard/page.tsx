@@ -497,13 +497,13 @@ export default function DashboardPage() {
           </section>
         )}
 
-        <section className="px-6 mt-6 space-y-3" aria-label="Client workspace micro terminal (binds to header workspace selector)">
+        <div className="hf-command-grid mx-6 mt-3"><div className="min-w-0 space-y-3"><section className="hf-client space-y-2" aria-label="Client workspace micro terminal (binds to header workspace selector)">
           <ActiveClientIndicator compact />
           <DashboardMicroTerminal showTools={allowed("dashboard-tools")} showProgress={false}/>
         </section>
 
           {/* Mission Control HUD */}
-          <nav className="hf-mission px-6 mt-3 space-y-3" aria-label="Mission Control">
+          <nav className="hf-mission space-y-3" aria-label="Mission Control">
             {allowed("dashboard-mission") && <DashboardMissionControl />}
           {(allowed("nft-studio") || allowed("sovereign-identification")) && (
             <section className="hf-studios rounded-2xl border border-cyan-400/40 bg-slate-950/60 p-3 shadow-[0_0_20px_rgba(34,211,238,0.12)]" aria-label="Member studios">
@@ -515,16 +515,14 @@ export default function DashboardPage() {
             </section>
           )}
 
-            <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-3">
+            <div>
               <div className="min-w-0">
                 <DashboardToolModules allTools={allowed("dashboard-tools")} advanced={allowed("dashboard-advanced")}/>
               </div>
-              <div className="space-y-6">
+            </div></nav></div><aside className="hf-sidebar space-y-3">
                 {allowed("dashboard-mission") && <DashboardProgressHUD />}
                 {allowed("dashboard-mission") && allowed("dashboard-tools") && <DashboardAIGuide />}
-              </div>
-            </div>
-          </nav>
+              </aside></div>
 
         {/* NFT repository */}
         <section className="hf-nfts mx-6 mt-4 p-4 mb-12 rounded-2xl border" aria-labelledby="nft-heading">
@@ -916,6 +914,16 @@ export default function DashboardPage() {
 
       <style jsx global>{`
         .hf-dashboard { padding-bottom: 32px; }
+.hf-command-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
+@media(min-width:1024px){.hf-command-grid{grid-template-columns:minmax(0,1fr) 280px}}
+.hf-client .rounded-2xl{padding:10px 14px!important}
+.hf-sidebar>div,.hf-sidebar>section{border:1px solid #a1eaff!important;box-shadow:inset 0 0 18px #32bfff44,0 0 12px #22bfff55!important;background:linear-gradient(145deg,#17466a,#081b32 65%,#10496c)!important}
+.hf-dashboard .hf-mission-tile{min-height:105px;padding:10px}
+.hf-dashboard .hf-studios{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.hf-studios>div{flex:1;min-width:240px}
+.hf-studios h2{margin:0}
+.hf-studios a{padding:9px 12px}
+
 .hf-dashboard .hf-globe {width:100%;max-width:260px;margin:auto;filter:drop-shadow(0 0 8px #20baff88);}
 .hf-dashboard .hf-tool-column,.hf-dashboard .hf-mission-tile,.hf-dashboard .hf-nfts,.hf-dashboard .hf-studios {border:1px solid #a1eaff!important;border-radius:12px!important;background:radial-gradient(ellipse at 0% 0%,#8aeaff55,transparent 32%),radial-gradient(ellipse at 100% 100%,#16bfff55,transparent 35%),linear-gradient(155deg,#164c79,#061a32 65%,#10476b)!important;box-shadow:inset 0 0 5px #b4f4ff99,inset 0 0 20px #2bbcff44,0 0 9px #21bfff55!important;}
 .hf-dashboard .hf-tool-column a {border:0;border-bottom:1px solid #9adfff33;border-radius:5px;box-shadow:none;background:linear-gradient(100deg,#328bd633,transparent);min-height:32px;}
