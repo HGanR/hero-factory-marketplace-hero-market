@@ -129,7 +129,7 @@ export function DashboardToolModules({allTools=true,advanced=true}:{allTools?:bo
   if(!allTools&&!advanced)return null;
   return (
     <HolographicCard accent="cyan">
-      <div className="p-6">
+      <div className="p-3">
         <h2 className="text-lg font-semibold text-cyan-100 mb-2 flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-cyan-400/70" />
           Platform tools
@@ -138,13 +138,13 @@ export function DashboardToolModules({allTools=true,advanced=true}:{allTools?:bo
 
         <div className="space-y-4">
           {allTools && <CollapsibleToolsPanel title="All Tools" openLabel="Expand" id="dashboard-all-tools">
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+            <div className="hf-tool-grid">
               {DASHBOARD_TOOL_MAIN_SECTIONS.map((section) => (
                 <div key={section.title} className="hf-tool-column">
                   <h3 className="text-[11px] font-semibold uppercase tracking-wider text-cyan-100 mb-3">
                     {section.title}
                   </h3>
-                  <div className="flex flex-col gap-2">
+                  <div className="flex flex-col gap-1">
                     {section.links.map((link) => (
                       <ModuleLink key={`${section.title}-${link.href}`} {...link} />
                     ))}
