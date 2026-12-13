@@ -240,16 +240,17 @@ export default function DocumentUploadPanel() {
     <div className="space-y-6">
       <Card className="border-slate-800 bg-slate-950">
         <CardHeader>
-          <CardTitle>Document Upload</CardTitle>
-          <p className="text-sm text-slate-300">Upload tax/compliance documents and link them to an entity.</p>
+          <CardTitle>Document Intelligence</CardTitle>
+          <p className="text-sm text-slate-300">Review source documents before assigning individual transactions to entities.</p>
         </CardHeader>
         <CardContent>
-          <div className="flex flex-col gap-3 md:flex-row md:items-center">
+          <details className="rounded-lg border border-cyan-900 p-3"><summary className="cursor-pointer text-sm">Legacy document lookup (demo only)</summary>
+          <div className="mt-3 flex flex-col gap-3 md:flex-row md:items-center">
             <Input placeholder="Enter Entity ID" value={entityId} onChange={(e) => setEntityId(e.target.value)} />
             <Button onClick={fetchDocuments} disabled={!entityId}>
               Load Documents
             </Button>
-          </div>
+          </div></details>
         </CardContent>
       </Card>
 
@@ -262,7 +263,7 @@ export default function DocumentUploadPanel() {
         <TabsContent value="upload">
           <Card className="border-slate-800 bg-slate-950">
             <CardHeader>
-              <CardTitle>Upload New Documents</CardTitle>
+              <CardTitle>01 — Select source documents</CardTitle>
               <p className="text-sm text-slate-300">Drag and drop or click to select documents.</p>
             </CardHeader>
             <CardContent className="space-y-6">
@@ -290,11 +291,11 @@ export default function DocumentUploadPanel() {
                     multiple
                     onChange={(e) => handleFileSelect(e.target.files)}
                     className="sr-only"
-                    accept=".zip,.csv,.pdf,.jpg,.jpeg,.png,.webp,.bmp,.gif,.doc,.docx,.xls,.xlsx"
+                    accept=".zip,.csv,.pdf,.jpg,.jpeg,.png,.webp,.bmp,.xlsx"
                   />
                 </div>
                 <p className="mt-3 text-xs text-slate-500">
-                  Selectable: ZIP, CSV, PDF, JPG, PNG, GIF, DOC, DOCX, XLS, XLSX (Max 50MB)
+                  Extraction formats: ZIP, CSV, PDF, XLSX, JPEG, PNG, WebP, BMP (50 MB per selected file)
                 </p>
               </div>
 
@@ -321,20 +322,24 @@ export default function DocumentUploadPanel() {
               )}
 
               <section className="space-y-3 rounded-lg border border-cyan-800 p-4">
-                <h3 className="font-semibold">Source transaction and OCR evidence preview</h3>
-                <p className="text-sm text-slate-300">Local, temporary review only. USD CSV and Excel require Date, Description, Amount headers and ISO dates. PDF supports only ISO-date, description, signed-amount rows without running balances; select only matching statements. No ledger posting or vault storage. PNG, JPEG, WebP and BMP recognition produces unconfirmed text only.</p>
+                <h3 className="font-semibold">02 — Extract financial information</h3>
+                <p className="text-sm text-slate-300">Local, temporary review only. USD CSV and Excel require Date, Description, Amount headers and ISO dates. PDF supports only ISO-date, description, signed-amount rows without running balances; select only matching statements. Scanned PDF and image recognition produces unconfirmed text only. Extraction itself does not save records.</p>
                 <Input aria-label="Bank account label" placeholder="Bank account label (not account number)" value={accountLabel} onChange={e => setAccountLabel(e.target.value)} />
                 <label className="block text-sm">Positive amounts mean <select className="bg-slate-900" value={positiveMeans} onChange={e => setPositiveMeans(e.target.value === "withdrawal" ? "withdrawal" : "deposit")}><option value="deposit">Deposits</option><option value="withdrawal">Withdrawals</option></select></label>
                 <Button onClick={previewDocuments} disabled={previewBusy || !accountLabel.trim() || !selectedFiles.length}>Extract selected records</Button>
                 <Button variant="outline" onClick={() => {setPreviewRows([]);setPreviewIssues([]);setPreviewStatuses([]);setOcrPreviews([]);}} disabled={previewBusy}>Clear preview</Button>
                 <p role="status" className="text-sm">{previewProgress}</p>
                 <ul className="max-h-48 overflow-auto text-sm">{previewStatuses.map((s,i)=><li key={i}>{s.name} — {s.status} ({s.count} rows)</li>)}</ul>
+                <h3 className="mt-4 border-t border-cyan-900 pt-4 font-semibold">03 — Verify source evidence</h3>
                 {ocrPreviews.map(e=><details key={e.digest} className="rounded border border-cyan-800 p-3"><summary className="cursor-pointer">{e.name} — OCR evidence (unverified)</summary><p className="text-xs text-amber-200">Recognition confidence: {e.confidence===null?"Unavailable":e.confidence.toFixed(1)+"%"}. Compare against original; no amounts posted.</p><p className="break-all text-xs">Source fingerprint / page: {e.digest}</p><pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-sm">{e.text}</pre></details>)}
                 <p className="text-sm">{previewRows.length} candidate transactions; {previewIssues.length} review issues</p>
                 <ul className="max-h-40 overflow-auto text-sm text-amber-200">{previewIssues.map((issue,i)=><li key={i}>{issue}</li>)}</ul>
                 <div className="max-h-80 overflow-auto"><table className="w-full text-left text-sm"><thead><tr><th>Date</th><th>Description</th><th>Direction</th><th>USD</th><th>Source row</th></tr></thead><tbody>{previewRows.map(row=><tr key={row.id}><td>{row.date}</td><td>{row.description}</td><td>{row.direction}</td><td>{(row.amountCents/100).toFixed(2)}</td><td>{row.sourceRow}</td></tr>)}</tbody></table></div>
+                <h3 className="mt-4 border-t border-cyan-900 pt-4 font-semibold">04 — Allocate transactions</h3>
                 <div className="max-h-[36rem] overflow-auto space-y-2">{!previewBusy && previewRows.map(row=><SourceAllocationReview key={row.id} row={row}/>)}</div>
               </section>
+              <section className="rounded-lg border border-cyan-800 p-4"><h3 className="font-semibold">05 — Reconcile and save</h3><p className="mt-2 text-sm text-amber-200">Statement-level reconciliation and scanned transaction posting are not yet available. Do not treat preview totals as reconciled balances.</p></section>
+              <details className="space-y-4 rounded-lg border border-slate-700 p-4"><summary className="cursor-pointer text-sm text-slate-300">Legacy manual document form (demo only; not saved to vault)</summary>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="space-y-2">
                   <Label>Document Type *</Label>
@@ -409,10 +414,11 @@ export default function DocumentUploadPanel() {
                 ) : (
                   <>
                     <Upload className="mr-2 h-4 w-4" />
-                    Upload {selectedFiles.length} Document{selectedFiles.length !== 1 ? "s" : ""}
+                    Demo upload {selectedFiles.length} Document{selectedFiles.length !== 1 ? "s" : ""}
                   </>
                 )}
               </Button>
+              </details>
             </CardContent>
           </Card>
         </TabsContent>
