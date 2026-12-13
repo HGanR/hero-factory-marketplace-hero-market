@@ -51,6 +51,7 @@ export function DashboardProgressHUD() {
           <span className="w-2 h-2 rounded-full bg-cyan-400/80" />
           Business Creation Progress
         </h2>
+        <div className="hf-progress" style={{background:`conic-gradient(#64eaff ${data.steps.length ? data.steps.filter(s=>s.done).length/data.steps.length*100 : 0}%, #15354d 0)`}}><div><strong>{data.steps.length ? Math.round(data.steps.filter(s=>s.done).length/data.steps.length*100) : 0}%</strong><small>Mission progress</small></div></div>
         <div className="space-y-1">
           {data.steps.map((step) => (
             <Link
