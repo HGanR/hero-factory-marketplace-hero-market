@@ -921,7 +921,11 @@ export default function DashboardPage() {
 .hf-client-details[open]{padding-bottom:8px}
 .hf-command-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
 @media(min-width:1024px){.hf-command-grid{grid-template-columns:minmax(0,1fr) 280px}}
-.hf-client .rounded-2xl{padding:10px 14px!important}
+.hf-client{position:relative;z-index:60;overflow:visible!important}
+.hf-client .rounded-2xl{padding:10px 14px!important;overflow:visible!important}
+.hf-client .hf-active-client label[for='workspace-select']{display:none}
+.hf-client [role='listbox']{z-index:100;max-width:calc(100vw - 48px);background:#071426;overflow-y:auto}
+.hf-client .hf-workspace-strip{overflow:visible!important;flex-wrap:wrap}
 .hf-sidebar>div,.hf-sidebar>section{border:1px solid #a1eaff!important;box-shadow:inset 0 0 18px #32bfff44,0 0 12px #22bfff55!important;background:linear-gradient(145deg,#17466a,#081b32 65%,#10496c)!important}
 .hf-dashboard .hf-mission-tile{min-height:105px;padding:10px}
 .hf-dashboard .hf-studios{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
