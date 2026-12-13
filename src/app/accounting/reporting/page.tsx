@@ -8,7 +8,7 @@ import { useAccount, useReadContract, useChainId } from "wagmi";
 
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { FinancialReadinessProvider } from "@/components/financial-readiness/FinancialReadinessProvider";
+import { FinancialReadinessLayoutClient } from "@/components/financial-readiness/FinancialReadinessLayoutClient";
 import { VerifiedLedgerPanel } from "@/components/reporting/VerifiedLedgerPanel";
 import DocumentUploadPanel from "@/components/reporting/DocumentUploadPanel";
 import TransactionTaggingPanel from "@/components/reporting/TransactionTaggingPanel";
@@ -343,12 +343,14 @@ function AccountingReportingContent() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-900 p-6 text-slate-100">
-      <div className="mx-auto max-w-7xl space-y-6">
+    <FinancialReadinessLayoutClient>
+      <div className="financial-accounting mx-auto max-w-6xl space-y-6 px-4 py-8 lg:py-10">
+        <button className="text-sm text-cyan-200 hover:underline" onClick={()=>router.push("/financial-readiness")}>← Back to Financial Services Center</button>
         <AccountingComplianceBanner />
-        <div className="flex items-end justify-between gap-4">
+        <div className="accounting-glass flex flex-wrap items-end justify-between gap-4 p-6">
           <div>
-            <div className="text-3xl font-bold">Reporting</div>
+            <p className="mb-2 text-xs font-semibold tracking-[0.2em] text-cyan-300">TROO TOWN · ELEANOR™</p>
+            <h1 className="text-3xl font-bold">Accounting &amp; Bookkeeping</h1>
             <div className="mt-1 text-sm text-slate-300">
               Document uploads and transaction tagging for compliance reporting.
             </div>
@@ -363,12 +365,11 @@ function AccountingReportingContent() {
           </div>
         </div>
 
-        <FinancialReadinessProvider>
         <Tabs
           defaultValue={tabFromUrl === "banker" ? "banker" : "documents"}
           className="space-y-4"
         >
-          <TabsList className="bg-slate-950">
+          <TabsList className="accounting-glass h-auto flex-wrap gap-2 p-2">
             <TabsTrigger value="documents">Document Upload</TabsTrigger>
             <TabsTrigger value="transactions">Transaction Tagging</TabsTrigger>
             <TabsTrigger value="spreadsheet">Business Spreadsheet</TabsTrigger>
@@ -390,15 +391,26 @@ function AccountingReportingContent() {
             <BankerSummaryPanel />
           </TabsContent>
         </Tabs>
-        </FinancialReadinessProvider>
 
         <EleanorAccountingChat />
+        <style jsx global>{`
+          .financial-accounting .accounting-glass,
+          .financial-accounting [data-slot="card"],
+          .financial-accounting .border-slate-800.bg-slate-950 {
+            border:1px solid #54dcf5;
+            border-radius:18px;
+            background:linear-gradient(135deg,rgba(12,47,70,.94),rgba(7,19,38,.96) 55%,rgba(39,22,65,.94));
+            box-shadow:0 0 14px #22d3ee44,inset 0 0 20px #38bdf812;
+          }
+          .financial-accounting [role="tab"][data-state="active"] {background:#16445c;color:#e0faff;box-shadow:0 0 10px #22d3ee66;}
+          .financial-accounting button:focus-visible {outline:2px solid #b5f8ff;}
+        `}</style>
 
         <div className="fixed bottom-4 right-4 hidden">
           <AlertCircle className="w-5 h-5" />
         </div>
       </div>
-    </div>
+    </FinancialReadinessLayoutClient>
   );
 }
 
