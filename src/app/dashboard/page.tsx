@@ -1052,8 +1052,7 @@ export default function DashboardPage() {
           clip: auto;
           white-space: normal;
         }
-      `}
-.hf-active-client{display:flex;align-items:center;gap:6px;padding:2px 8px}
+      .hf-active-client{display:flex;align-items:center;gap:6px;padding:2px 8px}
 .hf-guide-links{display:grid;gap:5px}
 .hf-guide-links a,.hf-studios a{display:flex;align-items:center;gap:8px;border:1px solid #8ceaff;border-radius:8px;background:linear-gradient(120deg,#174c77,#081d36);padding:6px 9px;box-shadow:inset 0 0 9px #5acfff44}
 .hf-studios a{justify-content:space-between}
@@ -1063,6 +1062,7 @@ export default function DashboardPage() {
 .hf-dashboard .hf-tool-column{align-self:stretch}
 @media(min-width:1280px){.hf-tool-grid:has(>div:only-child)>div{grid-column:1/-1;grid-row:auto}}
 .hf-dashboard .hf-mission-tile{min-height:105px;background:radial-gradient(ellipse at 12% 5%,#b7f5ff88,transparent 15%),radial-gradient(ellipse at 85% 85%,#31baff66,transparent 38%),linear-gradient(145deg,#174779,#071b36 65%,#195a87)!important}
+`}
 </style>
 
       <Dialog open={!!openCertificate} onOpenChange={(open) => (open ? null : setOpenCertificate(null))}>
