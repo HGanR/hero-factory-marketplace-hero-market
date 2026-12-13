@@ -24,7 +24,6 @@ export async function extractFinancialDocument(input: {name:string;bytes:Uint8Ar
       const pages = await extractPdfEvidence(bytes);
       if (!input.pdfSignedLayout) return {status:"review_required" as const,reason:"Confirm statement layout or OCR requirements",pages,records:[]};
       if (pages.some(p=>p.status==="ocr_required")) return {status:"review_required" as const,reason:"One or more PDF pages require OCR; incomplete statement must not be posted",pages,records:[]};
-      if (pages.some(p=>p.status==="ocr_extracted")) return {status:"review_required" as const,reason:"Scanned PDF text extracted; verify every page before transaction entry",pages,records:[]};
       const identified = identifySignedPdfRows(pages,input.pdfSignedLayout.positiveMeans);
       const validated = validatePdfCandidates(pages,identified.candidates,source);
       return {status:"review_required" as const,reason:"Confirm PDF candidates and reconcile statement",pages,records:validated.records,review:[...identified.review,...validated.review]};
@@ -33,7 +32,11 @@ export async function extractFinancialDocument(input: {name:string;bytes:Uint8Ar
       const ext=name.split(".").pop()!.toLowerCase();
       const mime=ext==="jpg"||ext==="jpeg"?"image/jpeg":"image/"+ext;
       const ocrEvidence=await recognizeLocalFinancialImage(bytes,mime);
-      return {status:"review_required" as const,reason:"Verify recognized text against original image; no transactions posted",ocrEvidence,records:[]};
+      const pages = [{page:1,text:ocrEvidence.text,status:"ocr_extracted" as const}];
+      if (!input.pdfSignedLayout) return {status:"review_required" as const,reason:"Confirm image statement layout",ocrEvidence,records:[]};
+      const identified=identifySignedPdfRows(pages,input.pdfSignedLayout.positiveMeans);
+      const validated=validatePdfCandidates(pages,identified.candidates,source);
+      return {status:"review_required" as const,reason:"Verify OCR candidates against original image",ocrEvidence,records:validated.records,review:[...identified.review,...validated.review]};
     }
     if (/\.(gif|tiff?)$/i.test(name)) return {status:"unsupported" as const,reason:"Convert image to PNG or JPEG before OCR",records:[]};
     return {status:"unsupported" as const,reason:"No extractor configured for document type",records:[]};
