@@ -34,7 +34,7 @@ export default function TransitBusModel({placement,roads=[],editorMode,selected}
  const proxy=process.env.NEXT_PUBLIC_VERCEL_ENV==="preview"&&typeof window!=="undefined"&&new URLSearchParams(window.location.search).get("busProxy")==="1";
  const litProxy=proxy&&new URLSearchParams(window.location.search).get("busLights")==="1";
  const headlightTarget=useMemo(()=>{const target=new THREE.Object3D();target.position.set(0,.15,BUS_SIZE.length/2+12);return target;},[]);
- const rebuilt=process.env.NEXT_PUBLIC_VERCEL_ENV==="preview"&&typeof window!=="undefined"&&new URLSearchParams(window.location.search).get("busRebuilt")==="1";
+ const rebuilt=true;
  const diagnosticStart=useRef<number|null>(null);
  const service=useMemo(()=>createTransitService(placement,{objects:roads}),[placement,roads]);
  const rebuiltRoutes=useMemo(()=>{return (['north-south','east-west'] as const).flatMap(axis=>{const corridor=transitCorridor({...placement,transit:{...settings,axis}}, {objects:roads});return corridor?[{corridor,sign:1},{corridor,sign:-1}]:[];});},[placement,roads,settings.axis,settings.speed]);
