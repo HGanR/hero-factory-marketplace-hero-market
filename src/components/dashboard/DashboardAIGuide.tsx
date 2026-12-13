@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Sparkles, Compass, Search, Landmark, Building2 } from "lucide-react";
 import { HolographicCard } from "./HolographicCard";
 import { useUserMissionPathProgress } from "@/hooks/useUserMissionPathProgress";
 
@@ -32,8 +33,8 @@ export function DashboardAIGuide() {
       <HolographicCard accent="cyan">
         <div className="p-6">
           <h2 className="text-lg font-semibold text-cyan-100 mb-2 flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-violet-400 animate-pulse" />
-            AI Guide
+            <Sparkles className="w-6 h-6"/>
+            AI GUIDE
           </h2>
           <p className="text-sm text-slate-400 mb-0">Sign in to load your next recommended step.</p>
         </div>
@@ -55,22 +56,12 @@ export function DashboardAIGuide() {
     <HolographicCard accent="cyan">
       <div className="p-6">
         <h2 className="text-lg font-semibold text-cyan-100 mb-2 flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-violet-400 animate-pulse" />
-          AI Guide
+          <Sparkles className="w-6 h-6"/>
+          AI GUIDE
         </h2>
-        <img className="hf-globe" src="/dashboard/holographic-globe.svg" alt="" />
+        <p className="text-xs text-cyan-100">Your intelligent assistant</p><img className="hf-globe" src="/dashboard/holographic-globe.svg" alt="" />
         <p className="text-sm text-slate-400 mb-4">{description}</p>
-        <Link
-          href={href}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl font-semibold text-white transition-all"
-          style={{
-            background: "linear-gradient(135deg, #123c65 0%, #087aa1 100%)",
-            border: "1px solid rgba(139,92,246,0.5)",
-            boxShadow: "0 0 20px rgba(139,92,246,0.2)",
-          }}
-        >
-          {allDone ? "Open AI Agency" : label}
-        </Link>
+        <div className="hf-guide-links"><Link href={href}><Compass size={16}/>Continue My Mission</Link><a href="#dashboard-tools"><Search size={16}/>Find a Tool</a><Link href="/financial-readiness"><Landmark size={16}/>Get Financial Ready</Link><Link href="/troo-town"><Building2 size={16}/>Explore Troo Town</Link></div>
       </div>
     </HolographicCard>
   );
