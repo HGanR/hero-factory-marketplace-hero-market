@@ -26,8 +26,8 @@ export function SourceAllocationReview({row}:{row:SourceTransaction}){
  <button type="button" className="mr-4 text-cyan-300" onClick={()=>{setConfirmed(false);setDrafts(prev=>[...prev,{entityId:"",amount:"",classification:"unclassified"}]);}}>Add entity split</button>
  <button type="button" className="text-cyan-300 disabled:opacity-40" disabled={errors.length>0||saving} onClick={()=>setConfirmed(true)}>Confirm allocation locally</button>
  {errors.length>0&&<p className="text-xs text-amber-200">{[...new Set(errors)].join("; ")}</p>}
- <button type="button" className="ml-4 text-cyan-300 disabled:opacity-40" disabled={!ledger||!confirmed||errors.length>0||saving} onClick={async()=>{if(!ledger||!confirmed||errors.length||saving)return;setSaving(true);setSaveMessage("");try{await ledger.save(row,allocations);setSaveMessage("Saved to encrypted ledger");}catch{setSaveMessage("Save could not be confirmed. Reload ledger before retrying.");}finally{setSaving(false);}}}>{saving?"Saving…":"Save to encrypted ledger"}</button>
- <p role="status" className="text-xs text-slate-300">{saveMessage||(!ledger?"An unlocked financial vault session is required for saving.":"Confirm the allocation before saving.")}</p>
+ <button type="button" className="ml-4 text-cyan-300 disabled:opacity-40" disabled={true} >Save to encrypted ledger (pending reconciliation)</button>
+ <p role="status" className="text-xs text-slate-300">{saveMessage||(!ledger?"An unlocked financial vault session is required for saving.":"Ledger posting is disabled pending statement reconciliation.")}</p>
  <p className="text-xs text-slate-400">Classification is not a tax determination.</p>
  </details>;
 }
