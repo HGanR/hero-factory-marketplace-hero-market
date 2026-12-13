@@ -18,7 +18,7 @@ export function DashboardAIGuide() {
 
   if (isLoading) {
     return (
-      <HolographicCard accent="violet">
+      <HolographicCard accent="cyan">
         <div className="p-6 animate-pulse">
           <div className="h-5 w-32 bg-white/10 rounded mb-2" />
           <div className="h-4 w-full max-w-xs bg-white/5 rounded" />
@@ -29,7 +29,7 @@ export function DashboardAIGuide() {
 
   if (isError) {
     return (
-      <HolographicCard accent="violet">
+      <HolographicCard accent="cyan">
         <div className="p-6">
           <h2 className="text-lg font-semibold text-cyan-100 mb-2 flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-violet-400 animate-pulse" />
@@ -52,13 +52,13 @@ export function DashboardAIGuide() {
       : FALLBACK.description;
 
   return (
-    <HolographicCard accent="violet">
+    <HolographicCard accent="cyan">
       <div className="p-6">
         <h2 className="text-lg font-semibold text-cyan-100 mb-2 flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-violet-400 animate-pulse" />
           AI Guide
         </h2>
-        <div className="hf-ai-orb" aria-hidden="true"><span>✦</span></div>
+        <img className="hf-globe" src="/dashboard/holographic-globe.svg" alt="" />
         <p className="text-sm text-slate-400 mb-4">{description}</p>
         <Link
           href={href}
