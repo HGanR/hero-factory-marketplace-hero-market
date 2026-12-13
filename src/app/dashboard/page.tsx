@@ -499,7 +499,7 @@ export default function DashboardPage() {
 
         <section className="px-6 mt-6 space-y-3" aria-label="Client workspace micro terminal (binds to header workspace selector)">
           <ActiveClientIndicator compact />
-          <DashboardMicroTerminal showTools={allowed("dashboard-tools")}/>
+          <DashboardMicroTerminal showTools={allowed("dashboard-tools")} showProgress={false}/>
         </section>
 
           {/* Mission Control HUD */}
@@ -926,7 +926,7 @@ export default function DashboardPage() {
 
 .hf-dashboard .hf-tool-column {align-self:start;}
 .hf-dashboard .hf-tool-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:8px;}
-@media(min-width:1280px){.hf-dashboard .hf-tool-grid{grid-template-columns:repeat(4,minmax(0,1fr));}.hf-tool-grid>div:nth-child(1){grid-column:1;grid-row:1 / span 2}.hf-tool-grid>div:nth-child(2){grid-column:2;grid-row:1}.hf-tool-grid>div:nth-child(3){grid-column:2;grid-row:2}.hf-tool-grid>div:nth-child(4){grid-column:3;grid-row:1 / span 2}.hf-tool-grid>div:nth-child(5){grid-column:4;grid-row:1}.hf-tool-grid>div:nth-child(6){grid-column:4;grid-row:2}}
+@media(min-width:1280px){.hf-dashboard .hf-tool-grid{grid-template-columns:repeat(5,minmax(0,1fr));}.hf-tool-grid>div:nth-child(1){grid-column:1;grid-row:1 / span 2}.hf-tool-grid>div:nth-child(2){grid-column:2;grid-row:1}.hf-tool-grid>div:nth-child(3){grid-column:2;grid-row:2}.hf-tool-grid>div:nth-child(4){grid-column:3;grid-row:1 / span 2}.hf-tool-grid>div:nth-child(5){grid-column:4;grid-row:1}.hf-tool-grid>div:nth-child(6){grid-column:4;grid-row:2}}
 .hf-dashboard .hf-tool-column a {padding:7px 8px;font-size:12px;border-radius:6px;}
 .hf-dashboard .hf-tool-column {padding:9px;}
 .hf-dashboard .hf-nfts,.hf-dashboard .hf-studios {background:linear-gradient(135deg,#12466b99,#06192be8 50%,#12628a66);border:1px solid #7ce7ff;box-shadow:inset 0 0 15px #44cfff33,0 0 14px #00bfff33;}
