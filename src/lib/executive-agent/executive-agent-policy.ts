@@ -12,6 +12,7 @@ export const EXECUTIVE_AGENT_SCOPES = [
   "write:agents",
   "write:campaigns",
   "write:clients",
+  "write:email",
 ] as const;
 
 export type ExecutiveAgentScope = (typeof EXECUTIVE_AGENT_SCOPES)[number];
@@ -29,6 +30,7 @@ export const WRITE_SCOPES: ExecutiveAgentScope[] = [
   "write:agents",
   "write:campaigns",
   "write:clients",
+  "write:email",
 ];
 
 export const WRITE_ACTION_NAMES = [
@@ -46,6 +48,7 @@ export const WRITE_ACTION_NAMES = [
   "recordSmartTrustResolutionCheckpoint",
   "delegateOperationalTask",
   "escalateOperationalTask",
+  "sendMemberOutreachEmail",
 ] as const;
 
 export type ExecutiveWriteActionName = (typeof WRITE_ACTION_NAMES)[number];
@@ -68,6 +71,8 @@ export function scopeForWriteAction(action: string): ExecutiveAgentScope | null 
     case "triggerBentleyAnalysis":
     case "triggerCampaignSync":
       return "write:campaigns";
+    case "sendMemberOutreachEmail":
+      return "write:email";
     case "updateClientStatus":
       return "write:clients";
     default:
