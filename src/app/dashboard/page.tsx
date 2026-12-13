@@ -916,6 +916,14 @@ export default function DashboardPage() {
 
       <style jsx global>{`
         .hf-dashboard { padding-bottom: 32px; }
+.hf-dashboard .hf-globe {width:100%;max-width:260px;margin:auto;filter:drop-shadow(0 0 8px #20baff88);}
+.hf-dashboard .hf-tool-column,.hf-dashboard .hf-mission-tile,.hf-dashboard .hf-nfts,.hf-dashboard .hf-studios {border:1px solid #a1eaff!important;border-radius:12px!important;background:radial-gradient(ellipse at 0% 0%,#8aeaff55,transparent 32%),radial-gradient(ellipse at 100% 100%,#16bfff55,transparent 35%),linear-gradient(155deg,#164c79,#061a32 65%,#10476b)!important;box-shadow:inset 0 0 5px #b4f4ff99,inset 0 0 20px #2bbcff44,0 0 9px #21bfff55!important;}
+.hf-dashboard .hf-tool-column a {border:0;border-bottom:1px solid #9adfff33;border-radius:5px;box-shadow:none;background:linear-gradient(100deg,#328bd633,transparent);min-height:32px;}
+.hf-dashboard .hf-tool-column svg {filter:drop-shadow(0 0 4px #38cfff);}
+.hf-dashboard .hf-progress {border:1px solid #b7faff;box-shadow:0 0 22px #23cfff,inset 0 0 12px #c5faff;position:relative;}
+.hf-dashboard .hf-progress:after {content:"";position:absolute;inset:0;border-radius:50%;background:repeating-conic-gradient(transparent 0deg 88deg,#d9faffaa 88deg 90deg);mask:radial-gradient(transparent 64%,black 65%);pointer-events:none;}
+@media(min-width:1280px){.hf-dashboard .hf-tool-grid{grid-template-columns:repeat(5,minmax(0,1fr));}.hf-tool-grid>div[data-section="Advanced"]{grid-column:5;grid-row:1 / span 2}}
+
 .hf-dashboard .hf-tool-column {align-self:start;}
 .hf-dashboard .hf-tool-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:8px;}
 @media(min-width:1280px){.hf-dashboard .hf-tool-grid{grid-template-columns:repeat(4,minmax(0,1fr));}.hf-tool-grid>div:nth-child(1){grid-column:1;grid-row:1 / span 2}.hf-tool-grid>div:nth-child(2){grid-column:2;grid-row:1}.hf-tool-grid>div:nth-child(3){grid-column:2;grid-row:2}.hf-tool-grid>div:nth-child(4){grid-column:3;grid-row:1 / span 2}.hf-tool-grid>div:nth-child(5){grid-column:4;grid-row:1}.hf-tool-grid>div:nth-child(6){grid-column:4;grid-row:2}}
