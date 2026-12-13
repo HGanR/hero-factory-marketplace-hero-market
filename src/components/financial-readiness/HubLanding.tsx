@@ -124,7 +124,7 @@ export function HubLanding() {
 
       <section aria-label="Financial services" className="mb-10 grid gap-6 sm:grid-cols-2">
         {[
-          {title:"Entity Management",description:"Business and trust profiles",Icon:Building2,href:null},
+          {title:"Entity Management",description:"Private individual, business and trust profiles",Icon:Building2,href:"/financial-readiness/entities"},
           {title:"Private Document Vault",description:"Encrypted readiness letters and matter records",Icon:ShieldCheck,href:"#documents"},
           {title:"Accounting & Bookkeeping",description:"Transactions, allocations and bookkeeping",Icon:Calculator,href:"/accounting"},
           {title:"Document Intelligence",description:"Extract and review PDF, image, Excel and ZIP evidence",Icon:Files,href:"/accounting/reporting?tab=documents"},
