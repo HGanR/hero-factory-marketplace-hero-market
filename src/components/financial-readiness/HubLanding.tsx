@@ -126,9 +126,10 @@ export function HubLanding() {
         {[
           {title:"Entity Management",description:"Business and trust profiles",Icon:Building2,href:null},
           {title:"Private Document Vault",description:"Encrypted readiness letters and matter records",Icon:ShieldCheck,href:"#documents"},
-          {title:"Accounting & Bookkeeping",description:"Open the existing accounting workspace",Icon:Calculator,href:"/accounting"},
+          {title:"Accounting & Bookkeeping",description:"Transactions, allocations and bookkeeping",Icon:Calculator,href:"/accounting"},
+          {title:"Document Intelligence",description:"Extract and review PDF, image, Excel and ZIP evidence",Icon:Files,href:"/accounting/reporting?tab=documents"},
           {title:"Tax Readiness",description:"Preparation and compliance",Icon:ClipboardCheck,href:null},
-          {title:"Financial Analytics",description:"View the existing accounting dashboard",Icon:BarChart3,href:"/accounting"},
+          {title:"Financial Analytics",description:"Review financial summaries",Icon:BarChart3,href:"/accounting/reporting?tab=banker"},
           {title:"Credit Foundation",description:"Build your credit profile",Icon:Sparkles,href:"/financial-readiness/foundation"},
           {title:"Credit Optimization",description:"Review credit and track disputes",Icon:Wrench,href:"/financial-readiness/optimization"},
           {title:"Debt Resolution",description:"Manage debt and matters",Icon:Scale,href:"/financial-readiness/resolution"},
