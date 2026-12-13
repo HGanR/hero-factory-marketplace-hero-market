@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useId, useState } from "react";
+import { StatementBalanceReview } from "./StatementBalanceReview";
 import { SourceAllocationReview } from "./SourceAllocationReview";
 import { extractFinancialDocument } from "@/lib/accounting/document-extraction";
 import { openFinancialZip } from "@/lib/accounting/zip-reader";
@@ -338,7 +339,7 @@ export default function DocumentUploadPanel() {
                 <h3 className="mt-4 border-t border-cyan-900 pt-4 font-semibold">04 — Allocate transactions</h3>
                 <div className="max-h-[36rem] overflow-auto space-y-2">{!previewBusy && previewRows.map(row=><SourceAllocationReview key={row.id} row={row}/>)}</div>
               </section>
-              <section className="rounded-lg border border-cyan-800 p-4"><h3 className="font-semibold">05 — Reconcile and save</h3><p className="mt-2 text-sm text-amber-200">Statement-level reconciliation and scanned transaction posting are not yet available. Do not treat preview totals as reconciled balances.</p></section>
+              <section className="rounded-lg border border-cyan-800 p-4"><h3 className="font-semibold">05 — Reconcile and save</h3><p className="mt-2 text-sm text-amber-200">Enter balances from each complete original bank statement. Ledger posting remains disabled pending atomic saving.</p>{!previewBusy && Array.from(new Set(previewRows.map(r=>r.sourceDocumentId))).map(id=><StatementBalanceReview key={id} rows={previewRows.filter(r=>r.sourceDocumentId===id)}/>)}</section>
               <details className="space-y-4 rounded-lg border border-slate-700 p-4"><summary className="cursor-pointer text-sm text-slate-300">Legacy manual document form (demo only; not saved to vault)</summary>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="space-y-2">
