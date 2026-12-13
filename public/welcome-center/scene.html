@@ -455,6 +455,7 @@ let globePaused=false;const globeButton=document.createElement('button');globeBu
  }
  replaceServiceExterior(-24,-17,'/models/world-assets/stadium-elyseum.glb',10,13);
  replaceServiceExterior(-16,9,'/models/world-assets/NFT_STUDIO_V4.glb',6,10);
+ replaceServiceExterior(23,9,'/models/world-assets/SMART_TRUST_HQ_V5.glb',6,10);
  globeMesh.material=new THREE.MeshBasicMaterial({color:0x00aaff,wireframe:true,toneMapped:false,transparent:true,opacity:.85});
  const core=new THREE.Mesh(new THREE.SphereGeometry(1.92,40,28),new THREE.MeshBasicMaterial({color:0x004bff,transparent:true,opacity:.23,depthWrite:false,toneMapped:false}));globe.add(core);
  const glowCanvas=document.createElement('canvas');glowCanvas.width=glowCanvas.height=128;const gg=glowCanvas.getContext('2d');const grad=gg.createRadialGradient(64,64,0,64,64,64);grad.addColorStop(0,'rgba(0,150,255,.65)');grad.addColorStop(.45,'rgba(0,110,255,.22)');grad.addColorStop(1,'rgba(0,80,255,0)');gg.fillStyle=grad;gg.fillRect(0,0,128,128);
