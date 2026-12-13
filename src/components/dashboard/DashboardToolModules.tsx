@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, Box, Building2, Globe, Layers, ShieldCheck, Stamp, Barcode, Copyright, Rocket, Landmark, BrainCircuit, Workflow, ChartNoAxesCombined, Calendar, User, Activity, Users, Map, Coins, Shirt, Code, MapPin, QrCode, Infinity as InfinityIcon, Settings, ArrowLeftRight } from "lucide-react";
 import { HolographicCard, HOLO_TILE_SM } from "./HolographicCard";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 
@@ -86,13 +86,16 @@ export const DASHBOARD_FOOTER_LINKS: ToolLink[] = [
   { href: "/otoco-mirror", label: "Otoco" },
 ];
 
+const icons = { "Site Builder":Box,"Property Twin":Building2,"Entity Mapping":Workflow,"Trust Records":ShieldCheck,"Seal Maker":Stamp,"Barcode Registry & Certificates":Barcode,"Trademark Prep":Copyright,"Copyright Steps":Copyright,"Troo Town":Building2,"World Explorer":Globe,"Star Fleet":Rocket,"Financial Readiness Center":Landmark,"AI Agency":BrainCircuit,"RET":Box,"Workflows":Workflow,"Accounting":ChartNoAxesCombined,"Grant Writing":Landmark,"Meetings":Calendar,"Avatar":User,"Wreck Room":Settings,"Platform Activity":Activity,"Community":Users,"Mission Path":Layers,"Road Map":Map,"Crypto Market":Coins,"NFT Market":Box,"App Marketplace":Box,"Merch Creation":Shirt,"Certified Securities":ShieldCheck,"AI Revenue OS":BrainCircuit,"Developer Portal":Code,"Platform Map":MapPin,"Digital Asset Trust":Layers,"QR Gen":QrCode,"Otoco":InfinityIcon };
+const sectionIcons = {Build:Layers,Worlds:Globe,Financial:Landmark,Operate:Settings,Community:Users,Trade:ArrowLeftRight,Advanced:Code};
 function ModuleLink({ href, label }: ToolLink) {
+ const Icon=icons[label as keyof typeof icons] || Box;
   return (
     <Link
       href={href}
       className={`${HOLO_TILE_SM} flex items-center justify-between gap-2 px-3 py-2.5 text-sm font-medium text-slate-100 hover:text-white transition-colors`}
     >
-      {label}<ChevronRight className="w-4 h-4 shrink-0 text-cyan-300"/>
+      <Icon className="w-5 h-5 shrink-0 text-cyan-100"/><span className="flex-1">{label}</span><ChevronRight className="w-4 h-4 shrink-0 text-cyan-300"/>
     </Link>
   );
 }
@@ -136,42 +139,8 @@ export function DashboardToolModules({allTools=true,advanced=true}:{allTools?:bo
         </h2>
         <p className="text-sm text-slate-400 mb-6">Your connected platform services.</p>
 
-        <div className="space-y-4">
-          {allTools && <CollapsibleToolsPanel title="All Tools" openLabel="Expand" id="dashboard-all-tools">
-            <div className="hf-tool-grid">
-              {DASHBOARD_TOOL_MAIN_SECTIONS.map((section) => (
-                <div key={section.title} className="hf-tool-column">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-cyan-100 mb-3">
-                    {section.title}
-                  </h3>
-                  <div className="flex flex-col gap-1">
-                    {section.links.map((link) => (
-                      <ModuleLink key={`${section.title}-${link.href}`} {...link} />
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </CollapsibleToolsPanel>}
-
-          {advanced && <CollapsibleToolsPanel title="Advanced" openLabel="Developer & links" id="dashboard-advanced-tools">
-            <div>
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-3">
-                {DASHBOARD_TOOL_ADVANCED_SECTION.title}
-              </h3>
-              <div className="flex flex-col gap-2 mb-6">
-                {DASHBOARD_TOOL_ADVANCED_SECTION.links.map((link) => (
-                  <ModuleLink key={link.href} {...link} />
-                ))}
-              </div>
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-3">Quick links</h3>
-              <div className="flex flex-wrap gap-2">
-                {DASHBOARD_FOOTER_LINKS.map((link) => (
-                  <ModuleLink key={link.href} {...link} />
-                ))}
-              </div>
-            </div>
-          </CollapsibleToolsPanel>}
+        <div className="hf-tool-grid">
+          {[...(allTools?DASHBOARD_TOOL_MAIN_SECTIONS:[]),...(advanced?[{title:"Advanced",links:[...DASHBOARD_TOOL_ADVANCED_SECTION.links,...DASHBOARD_FOOTER_LINKS]}]:[])].map(section=>{const Icon=sectionIcons[section.title as keyof typeof sectionIcons]||Box;return <div key={section.title} data-section={section.title} className="hf-tool-column"><h3 className="flex items-center gap-2 text-sm font-bold uppercase text-cyan-100 mb-3"><Icon className="w-6 h-6"/>{section.title}</h3><div className="flex flex-col gap-1">{section.links.map(link=><ModuleLink key={link.href} {...link}/>)}</div></div>})}
         </div>
       </div>
     </HolographicCard>
