@@ -41,7 +41,7 @@ const LOGO_FILE_MAX_BYTES = 1_200_000;
  * Single dashboard strip above the profile banner: reflects the **workspace binding**
  * (client + trust from the header selector), with mission-path progress when the API responds.
  */
-export function DashboardMicroTerminal({showTools=true}:{showTools?:boolean}={}) {
+export function DashboardMicroTerminal({showTools=true,showProgress=true}:{showTools?:boolean;showProgress?:boolean}={}) {
   const { data: mission, isLoading: missionLoading, isError: missionError } = useUserMissionPathProgress();
   const [missionStalled, setMissionStalled] = useState(false);
 
@@ -490,7 +490,7 @@ export function DashboardMicroTerminal({showTools=true}:{showTools?:boolean}={})
           </div>
         </div>
 
-        <div className="flex items-center gap-4 border-t border-white/10 pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
+        {showProgress && <div className="flex items-center gap-4 border-t border-white/10 pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
           <MissionPathProgressRing
             percent={percent}
             aria-label={
@@ -513,7 +513,7 @@ export function DashboardMicroTerminal({showTools=true}:{showTools?:boolean}={})
               </ol>
             ) : null}
           </div>
-        </div>
+        </div>}
       </div>
     </HolographicCard>
   );
