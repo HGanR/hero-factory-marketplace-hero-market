@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { HolographicCard, HOLO_TILE_SM } from "./HolographicCard";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 
@@ -90,9 +90,9 @@ function ModuleLink({ href, label }: ToolLink) {
   return (
     <Link
       href={href}
-      className={`${HOLO_TILE_SM} block px-3 py-2.5 text-sm font-medium text-slate-100 hover:text-white transition-colors`}
+      className={`${HOLO_TILE_SM} flex items-center justify-between gap-2 px-3 py-2.5 text-sm font-medium text-slate-100 hover:text-white transition-colors`}
     >
-      {label}
+      {label}<ChevronRight className="w-4 h-4 shrink-0 text-cyan-300"/>
     </Link>
   );
 }
@@ -100,7 +100,7 @@ function ModuleLink({ href, label }: ToolLink) {
 function CollapsibleToolsPanel({
   title,
   openLabel,
-  defaultOpen = false,
+  defaultOpen = true,
   children,
   id,
 }: {
@@ -134,14 +134,14 @@ export function DashboardToolModules({allTools=true,advanced=true}:{allTools?:bo
           <span className="w-2 h-2 rounded-full bg-cyan-400/70" />
           Platform tools
         </h2>
-        <p className="text-sm text-slate-400 mb-6">Same modules as the classic layout — group your own way.</p>
+        <p className="text-sm text-slate-400 mb-6">Your connected platform services.</p>
 
         <div className="space-y-4">
           {allTools && <CollapsibleToolsPanel title="All Tools" openLabel="Expand" id="dashboard-all-tools">
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-8">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
               {DASHBOARD_TOOL_MAIN_SECTIONS.map((section) => (
-                <div key={section.title}>
-                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-3">
+                <div key={section.title} className="hf-tool-column">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-cyan-100 mb-3">
                     {section.title}
                   </h3>
                   <div className="flex flex-col gap-2">
