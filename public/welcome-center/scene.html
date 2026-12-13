@@ -75,7 +75,7 @@ const plaza=new THREE.Mesh(new THREE.PlaneGeometry(24,36),M(0xffffff,{map:ptx,ro
 for(let i=0;i<7;i++){const h=new THREE.Mesh(new THREE.SphereGeometry(60+rnd()*50,24,12),M(0x172a35,{roughness:1}));h.scale.y=.28;h.position.set(-300+i*100+rnd()*40,-5,-230-rnd()*60);scene.add(h)}
 function tree(x,z,k=1){const g=new THREE.Group();const tr=new THREE.Mesh(new THREE.CylinderGeometry(.25*k,.38*k,3.2*k,8),M(0x6b4a2d));tr.position.y=1.6*k;tr.castShadow=true;g.add(tr);
 for(let i=0;i<3;i++){const f=new THREE.Mesh(new THREE.IcosahedronGeometry((1.9-i*.35)*k,1),M(new THREE.Color().setHSL(.27+rnd()*.06,.55,.3+rnd()*.1),{roughness:.9}));f.position.set((rnd()-.5)*.8*k,(3.6+i*1.2)*k,(rnd()-.5)*.8*k);f.castShadow=true;g.add(f)}
-g.position.set(x,0,z);scene.add(g)}
+g.position.set(x,0,z);g.userData.welcomeTree=true;scene.add(g)}
 for(let i=0;i<60;i++){const x=(rnd()-.5)*160,z=(rnd()-.5)*140-10;if(x>-16&&x<22&&z>-13&&z<38)continue;tree(x,z,.8+rnd()*.7)}
 [[-14,6],[-17,22],[20,5],[23,20],[-12,-14],[16,-14]].forEach(p=>tree(p[0],p[1],1.1));
 [[-11,3.5],[-12.5,6],[-9,2.5],[13,3],[14.5,5.5],[16,3],[-9.5,9],[15,9]].forEach(p=>{const b=new THREE.Mesh(new THREE.SphereGeometry(1+rnd()*.5,14,10),M(0x2f7a35,{roughness:1}));b.position.set(p[0],.9,p[1]);b.scale.y=.85;b.castShadow=true;scene.add(b)});
@@ -405,22 +405,52 @@ let globePaused=false;const globeButton=document.createElement('button');globeBu
  });
 
  // Public exterior previews only; keep the existing service mock-up on load failure.
+ let welcomeStadiumTicker=null;
+ function renovateWelcomeStadium(model){
+   model.updateMatrixWorld(true);
+   const point=new THREE.Vector3();let radius=0,wallTop=-Infinity,wallBottom=Infinity;
+   model.traverse(o=>{
+     if(o.name==='Bowl_Wall'||o.name==='Roof_Ring')o.traverse(m=>{
+       if(!m.isMesh)return;const p=m.geometry.getAttribute('position');if(!p)return;
+       for(let i=0;i<p.count;i++){point.fromBufferAttribute(p,i).applyMatrix4(m.matrixWorld);radius=Math.max(radius,Math.hypot(point.x,point.z));if(o.name==='Bowl_Wall'){wallTop=Math.max(wallTop,point.y);wallBottom=Math.min(wallBottom,point.y);}}
+     });
+     if(/^(Stage_|Podium_|SPAWN_|Seating_Tier|Truss|LightSpot_|LightPAR_|VR_CAM|Backstage_|Screen_Frame_Main|Scoreboard_Housing|Ticker_Board|TunnelArch_|Tunnel_North|Tunnel_East|Tunnel_South|Tunnel_West)/.test(o.name)||o.name==='Roof_Ring')o.visible=false;
+     if(o.isLight)o.visible=false;
+     if(o.isMesh&&o.name==='Bowl_Wall'){
+       o.material=new THREE.MeshStandardMaterial({color:0x1746a5,emissive:0x123dc4,emissiveIntensity:.48,side:THREE.DoubleSide});
+     }
+   });
+   const top=Number.isFinite(wallTop)?wallTop:28,bottom=Number.isFinite(wallBottom)?wallBottom:0,outer=radius||72;
+   const cyan=new THREE.MeshBasicMaterial({color:0x63eaff,toneMapped:false}),violet=new THREE.MeshBasicMaterial({color:0xb27aff,toneMapped:false});
+   ring(model,0,top-.18,0,outer+.24,.28,cyan);
+   ring(model,0,bottom+.18,0,outer+.24,.28,violet);
+   ring(model,0,36.12,0,72.25,.32,violet);
+   const canopy=new THREE.Mesh(new THREE.RingGeometry(32,72,128),new THREE.MeshStandardMaterial({color:0x102b40,side:THREE.DoubleSide}));canopy.rotation.x=-Math.PI/2;canopy.position.y=36;model.add(canopy);
+   ring(model,0,35.8,0,32,.12,cyan);
+   for(let i=0;i<48;i++){const a=(i+.5)*Math.PI/24;const fin=new THREE.Mesh(new THREE.BoxGeometry(.42,16,.32),i%2?violet:cyan);fin.position.set(70.5*Math.sin(a),23,70.5*Math.cos(a));fin.rotation.y=a;model.add(fin);}
+   const c=document.createElement('canvas');c.width=4096;c.height=64;const ctx=c.getContext('2d');ctx.fillStyle='#0a1628';ctx.fillRect(0,0,c.width,c.height);ctx.font='900 44px Arial Black, Arial, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.shadowColor='#a0d8ff';ctx.shadowBlur=8;ctx.fillStyle='#ffffff';for(let i=0;i<4;i++)ctx.fillText('TROOTHHERTZ STADIUM',512+i*1024,32,924);
+   const tex=new THREE.CanvasTexture(c);tex.encoding=THREE.sRGBEncoding;tex.wrapS=THREE.RepeatWrapping;tex.repeat.set(2,1);
+   const ticker=new THREE.Mesh(new THREE.CylinderGeometry(outer+1.5,outer+1.5,4,128,1,true),new THREE.MeshBasicMaterial({map:tex,toneMapped:false}));ticker.name='Stadium_Exterior_Ticker';ticker.position.y=top-2;model.add(ticker);welcomeStadiumTicker=tex;
+ }
  function replaceServiceExterior(x,z,url,r,maxHeight){
    const fallback=services.find(p=>p.position.x===x&&p.position.z===z);
    if(!fallback||!THREE.GLTFLoader)return;
    new THREE.GLTFLoader().load(url,gltf=>{
      const model=gltf.scene;
+     const stadium=url.endsWith('/stadium-elyseum.glb');
+     if(stadium)renovateWelcomeStadium(model);
      const bounds=new THREE.Box3().setFromObject(model);
      const size=bounds.getSize(new THREE.Vector3());
      if(bounds.isEmpty()||![size.x,size.y,size.z].every(v=>Number.isFinite(v)&&v>0))return;
      const center=bounds.getCenter(new THREE.Vector3());
-     const scale=Math.min(2*r/Math.hypot(size.x,size.z),maxHeight/size.y);
+     const scale=Math.min(2*r/(stadium?Math.max(size.x,size.z):Math.hypot(size.x,size.z)),maxHeight/size.y);
      const anchor=new THREE.Group();
      anchor.position.copy(fallback.position);
      anchor.scale.setScalar(scale);
      model.position.x-=center.x;model.position.y-=bounds.min.y;model.position.z-=center.z;
      model.traverse(o=>{if(o.isMesh){o.castShadow=!compact;o.receiveShadow=true;}});
      anchor.add(model);district.add(anchor);fallback.visible=false;
+     if(stadium)scene.children.forEach(o=>{if(o.userData.welcomeTree&&Math.hypot(o.position.x-x,o.position.z-z)<r+2)o.visible=false;});
    },undefined,error=>console.warn('Welcome Center exterior unavailable',url,error));
  }
  replaceServiceExterior(-24,-17,'/models/world-assets/stadium-elyseum.glb',10,13);
@@ -486,7 +516,7 @@ function resize(){renderer.setSize(innerWidth,innerHeight);cam.aspect=innerWidth
 addEventListener('resize',resize);resize();setMode(true);
 // ---------- loop
 const clock=new THREE.Clock();
-renderer.setAnimationLoop(()=>{const dt=clock.getDelta(),t=clock.elapsedTime;if(realityMixer)realityMixer.update(Math.min(dt,.1));
+renderer.setAnimationLoop(()=>{const dt=clock.getDelta(),t=clock.elapsedTime;if(welcomeStadiumTicker)welcomeStadiumTicker.offset.x=(t*.04)%1;if(realityMixer)realityMixer.update(Math.min(dt,.1));
 traffic.forEach(v=>{v.object.position.x=((v.offset+v.speed*t)%200+200)%200-100});if(!globePaused)globe.rotation.y=t*.25;globeButton.hidden=mode==='inside'||mode==='walk';
 float.position.y=26+Math.sin(t*.8)*.55;float.rotation.y=Math.sin(t*.3)*.06;float.rotation.z=Math.sin(t*.5)*.01;
 const c=t%7;if(c<1.6){const u=c/1.6;shim.position.set(-20+40*u,float.position.y,8);shim.intensity=(night?9:6)*Math.sin(Math.PI*u)}else shim.intensity=0;
