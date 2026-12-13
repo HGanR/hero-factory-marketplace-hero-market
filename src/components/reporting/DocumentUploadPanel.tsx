@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useId, useState } from "react";
+import { useFinancialReadinessOptional } from "@/components/financial-readiness/FinancialReadinessProvider";
 import { StatementBalanceReview } from "./StatementBalanceReview";
 import { SourceAllocationReview } from "./SourceAllocationReview";
 import { extractFinancialDocument } from "@/lib/accounting/document-extraction";
@@ -57,6 +58,7 @@ interface UploadedDocument {
 
 export default function DocumentUploadPanel() {
   const fileInputId = useId();
+  const ledger=useFinancialReadinessOptional()?.ledger;
   const [entityId, setEntityId] = useState<string>("");
   const [documents, setDocuments] = useState<UploadedDocument[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -76,6 +78,9 @@ export default function DocumentUploadPanel() {
     setPreviewBusy(true); setPreviewRows([]); setPreviewIssues([]);
     const rows: SourceTransaction[] = []; const issues: string[] = [];
     try {
+      if(!ledger)throw new Error("Unlock financial vault before extraction");
+      const {snapshot}=await ledger.load();
+      const posted=new Set(snapshot.records.map(r=>r.source.sourceDocumentId));
       const seen = new Set<string>();
       let totalBytes = 0;
       async function process(name:string, bytes:Uint8Array) {
@@ -85,6 +90,7 @@ export default function DocumentUploadPanel() {
           totalBytes+=bytes.length;
           if(totalBytes>1024*1024*1024) throw new Error("Batch byte budget exceeded");
           const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",Uint8Array.from(bytes))),v=>v.toString(16).padStart(2,"0")).join("");
+          if(posted.has(digest)){setPreviewStatuses(prev=>[...prev,{name,status:"Already posted — skipped",count:0}]);return;}
           if(seen.has(digest)){setPreviewStatuses(prev=>[...prev,{name,status:"Duplicate document",count:0}]);return;}
           seen.add(digest);
           if(!/\.(csv|xlsx|pdf|png|jpe?g|webp|bmp)$/i.test(name)) throw new Error("Unsupported format; manual review required");
@@ -123,7 +129,7 @@ export default function DocumentUploadPanel() {
         }catch(error){issues.push(file.name+": "+(error instanceof Error?error.message:"Archive failed"));setPreviewStatuses(prev=>[...prev,{name:file.name,status:"Failed",count:0}]);}
       }
       setPreviewRows(rows); setPreviewIssues(issues);
-    } finally { setPreviewBusy(false);setPreviewProgress(""); }
+    } catch(error) {setPreviewIssues([error instanceof Error?error.message:"Unable to check encrypted ledger"]);} finally { setPreviewBusy(false);setPreviewProgress(""); }
   }
   const [isDragging, setIsDragging] = useState(false);
 
@@ -326,10 +332,10 @@ export default function DocumentUploadPanel() {
 
               <section className="space-y-3 rounded-lg border border-cyan-800 p-4">
                 <h3 className="font-semibold">02 — Extract financial information</h3>
-                <p className="text-sm text-slate-300">Local, temporary review only. USD CSV and Excel require Date, Description, Amount headers and ISO dates. PDF supports only ISO-date, description, signed-amount rows without running balances; select only matching statements. Scanned PDF and image recognition produces unconfirmed text only. Extraction itself does not save records.</p>
+                <p className="text-sm text-slate-300">Local, temporary review only. USD CSV and Excel require Date, Description, Amount headers and ISO dates. PDF supports only ISO-date, description, signed-amount rows without running balances; select only matching statements. Scanned PDF and image recognition may produce unconfirmed candidates when the supported layout matches. Previously posted identical documents are skipped. Extraction itself does not save records.</p>
                 <Input aria-label="Bank account label" placeholder="Bank account label (not account number)" value={accountLabel} onChange={e => setAccountLabel(e.target.value)} />
                 <label className="block text-sm">Positive amounts mean <select className="bg-slate-900" value={positiveMeans} onChange={e => setPositiveMeans(e.target.value === "withdrawal" ? "withdrawal" : "deposit")}><option value="deposit">Deposits</option><option value="withdrawal">Withdrawals</option></select></label>
-                <Button onClick={previewDocuments} disabled={previewBusy || !accountLabel.trim() || !selectedFiles.length}>Extract selected records</Button>
+                <Button onClick={previewDocuments} disabled={!ledger || previewBusy || !accountLabel.trim() || !selectedFiles.length}>Extract selected records</Button>
                 <Button variant="outline" onClick={() => {setConfirmedAllocations({});setPreviewRows([]);setPreviewIssues([]);setPreviewStatuses([]);setOcrPreviews([]);}} disabled={previewBusy}>Clear preview</Button>
                 <p role="status" className="text-sm">{previewProgress}</p>
                 <ul className="max-h-48 overflow-auto text-sm">{previewStatuses.map((s,i)=><li key={i}>{s.name} — {s.status} ({s.count} rows)</li>)}</ul>
