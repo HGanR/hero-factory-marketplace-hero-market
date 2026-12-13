@@ -6,7 +6,7 @@ import { SourceAllocationReview } from "./SourceAllocationReview";
 import { extractFinancialDocument } from "@/lib/accounting/document-extraction";
 import { openFinancialZip } from "@/lib/accounting/zip-reader";
 import { preflightArchive } from "@/lib/accounting/archive-intake-policy";
-import type { SourceTransaction } from "@/lib/accounting/entity-allocations";
+import type { EntityAllocation, SourceTransaction } from "@/lib/accounting/entity-allocations";
 import { Upload, File, AlertCircle, CheckCircle, Loader2, X, Eye } from "lucide-react";
 import { toast } from "sonner";
 
@@ -60,6 +60,7 @@ export default function DocumentUploadPanel() {
   const [entityId, setEntityId] = useState<string>("");
   const [documents, setDocuments] = useState<UploadedDocument[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [confirmedAllocations,setConfirmedAllocations]=useState<Record<string,EntityAllocation[]>>({});
   const [previewRows, setPreviewRows] = useState<SourceTransaction[]>([]);
   const [previewIssues, setPreviewIssues] = useState<string[]>([]);
   const [accountLabel, setAccountLabel] = useState("");
@@ -69,6 +70,7 @@ export default function DocumentUploadPanel() {
   const [previewStatuses,setPreviewStatuses]=useState<{name:string;status:string;count:number}[]>([]);
   const [ocrPreviews,setOcrPreviews]=useState<{name:string;text:string;confidence:number|null;digest:string}[]>([]);
   async function previewDocuments() {
+    setConfirmedAllocations({});
     setOcrPreviews([]);
     setPreviewStatuses([]);setPreviewProgress("");
     setPreviewBusy(true); setPreviewRows([]); setPreviewIssues([]);
@@ -328,7 +330,7 @@ export default function DocumentUploadPanel() {
                 <Input aria-label="Bank account label" placeholder="Bank account label (not account number)" value={accountLabel} onChange={e => setAccountLabel(e.target.value)} />
                 <label className="block text-sm">Positive amounts mean <select className="bg-slate-900" value={positiveMeans} onChange={e => setPositiveMeans(e.target.value === "withdrawal" ? "withdrawal" : "deposit")}><option value="deposit">Deposits</option><option value="withdrawal">Withdrawals</option></select></label>
                 <Button onClick={previewDocuments} disabled={previewBusy || !accountLabel.trim() || !selectedFiles.length}>Extract selected records</Button>
-                <Button variant="outline" onClick={() => {setPreviewRows([]);setPreviewIssues([]);setPreviewStatuses([]);setOcrPreviews([]);}} disabled={previewBusy}>Clear preview</Button>
+                <Button variant="outline" onClick={() => {setConfirmedAllocations({});setPreviewRows([]);setPreviewIssues([]);setPreviewStatuses([]);setOcrPreviews([]);}} disabled={previewBusy}>Clear preview</Button>
                 <p role="status" className="text-sm">{previewProgress}</p>
                 <ul className="max-h-48 overflow-auto text-sm">{previewStatuses.map((s,i)=><li key={i}>{s.name} — {s.status} ({s.count} rows)</li>)}</ul>
                 <h3 className="mt-4 border-t border-cyan-900 pt-4 font-semibold">03 — Verify source evidence</h3>
@@ -337,9 +339,9 @@ export default function DocumentUploadPanel() {
                 <ul className="max-h-40 overflow-auto text-sm text-amber-200">{previewIssues.map((issue,i)=><li key={i}>{issue}</li>)}</ul>
                 <div className="max-h-80 overflow-auto"><table className="w-full text-left text-sm"><thead><tr><th>Date</th><th>Description</th><th>Direction</th><th>USD</th><th>Source row</th></tr></thead><tbody>{previewRows.map(row=><tr key={row.id}><td>{row.date}</td><td>{row.description}</td><td>{row.direction}</td><td>{(row.amountCents/100).toFixed(2)}</td><td>{row.sourceRow}</td></tr>)}</tbody></table></div>
                 <h3 className="mt-4 border-t border-cyan-900 pt-4 font-semibold">04 — Allocate transactions</h3>
-                <div className="max-h-[36rem] overflow-auto space-y-2">{!previewBusy && previewRows.map(row=><SourceAllocationReview key={row.id} row={row}/>)}</div>
+                <div className="max-h-[36rem] overflow-auto space-y-2">{!previewBusy && previewRows.map(row=><SourceAllocationReview key={row.id} row={row} onConfirm={value=>setConfirmedAllocations(prev=>{const next={...prev};if(value)next[row.id]=value;else delete next[row.id];return next;})}/>)}</div>
               </section>
-              <section className="rounded-lg border border-cyan-800 p-4"><h3 className="font-semibold">05 — Reconcile and save</h3><p className="mt-2 text-sm text-amber-200">Enter balances from each complete original bank statement. Ledger posting remains disabled pending atomic saving.</p>{!previewBusy && Array.from(new Set(previewRows.map(r=>r.sourceDocumentId))).map(id=><StatementBalanceReview key={id} rows={previewRows.filter(r=>r.sourceDocumentId===id)}/>)}</section>
+              <section className="rounded-lg border border-cyan-800 p-4"><h3 className="font-semibold">05 — Reconcile and save</h3><p className="mt-2 text-sm text-amber-200">Enter balances from each complete original bank statement. Confirm all allocations and compare original statement evidence before saving.</p>{!previewBusy && Array.from(new Set(previewRows.map(r=>r.sourceDocumentId))).map(id=><StatementBalanceReview key={id} rows={previewRows.filter(r=>r.sourceDocumentId===id)} allocations={confirmedAllocations} blocked={previewIssues.length>0}/>)}</section>
               <details className="space-y-4 rounded-lg border border-slate-700 p-4"><summary className="cursor-pointer text-sm text-slate-300">Legacy manual document form (demo only; not saved to vault)</summary>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="space-y-2">
