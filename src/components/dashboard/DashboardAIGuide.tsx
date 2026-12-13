@@ -33,7 +33,7 @@ export function DashboardAIGuide() {
         <div className="p-6">
           <h2 className="text-lg font-semibold text-cyan-100 mb-2 flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-violet-400 animate-pulse" />
-            AI Assistant
+            AI Guide
           </h2>
           <p className="text-sm text-slate-400 mb-0">Sign in to load your next recommended step.</p>
         </div>
@@ -56,14 +56,15 @@ export function DashboardAIGuide() {
       <div className="p-6">
         <h2 className="text-lg font-semibold text-cyan-100 mb-2 flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-violet-400 animate-pulse" />
-          AI Assistant
+          AI Guide
         </h2>
+        <div className="hf-ai-orb" aria-hidden="true"><span>✦</span></div>
         <p className="text-sm text-slate-400 mb-4">{description}</p>
         <Link
           href={href}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-xl font-semibold text-white transition-all"
           style={{
-            background: "linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)",
+            background: "linear-gradient(135deg, #123c65 0%, #087aa1 100%)",
             border: "1px solid rgba(139,92,246,0.5)",
             boxShadow: "0 0 20px rgba(139,92,246,0.2)",
           }}
