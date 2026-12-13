@@ -5,12 +5,23 @@ import * as THREE from 'three';
 import {constrainTownCamera,type TownBox,type Point3} from '@/lib/troo-world/town-collision';
 
 /** Only marked exterior solids participate; terrain, roads, NPCs, labels and sky do not. */
-export function collectTownVolumes(scene:THREE.Object3D):TownBox[]{
+export function collectTownVolumes(scene:THREE.Object3D,walking=false):TownBox[]{
  const boxes:TownBox[]=[];
  scene.updateWorldMatrix(true,true);
  scene.traverseVisible(root=>{
   if(root.userData.townSolid!==true)return;
-  const box=new THREE.Box3().setFromObject(root);
+  const box=new THREE.Box3();
+  root.traverseVisible(node=>{
+   const mesh=node as THREE.Mesh;if(!mesh.isMesh)return;
+   if(walking&&/ground|patio|plaza|paver|landscap|terrain|sidewalk|road|selection ring|placeholder|^COL_|^TRIGGER_/i.test(mesh.name))return;
+   const bounds=new THREE.Box3().setFromObject(mesh);
+   if(bounds.isEmpty())return;
+   if(walking&&(bounds.min.y>2.65||bounds.max.y<0.1))return;
+   if(walking&&(root.userData.staticBuildingKey||root.userData.airportPlacementKey)){
+    if(bounds.max.y-bounds.min.y<.15)return;
+    if([...bounds.min.toArray(),...bounds.max.toArray()].every(Number.isFinite))boxes.push({min:bounds.min.toArray() as Point3,max:bounds.max.toArray() as Point3});
+   }else box.union(bounds);
+  });
   if(box.isEmpty()||![...box.min.toArray(),...box.max.toArray()].every(Number.isFinite))return;
   boxes.push({min:box.min.toArray() as Point3,max:box.max.toArray() as Point3});
  });
@@ -23,7 +34,7 @@ export default function TownCameraCollision({active,walking,revision,orbitRef}:{
  // Priority zero preserves R3F's automatic render loop.
  useFrame((_,delta)=>{
   if(!active){previous.current=null;return;}
-  elapsed.current+=delta;if(elapsed.current>=0.25){volumes.current=collectTownVolumes(scene);elapsed.current=0;}
+  elapsed.current+=delta;if(elapsed.current>=0.25){volumes.current=collectTownVolumes(scene,walking);elapsed.current=0;}
   const wanted=camera.position.toArray() as Point3;
   const safe=constrainTownCamera(previous.current??wanted,wanted,volumes.current,walking);
   if(safe.some((v,i)=>Math.abs(v-wanted[i])>1e-7)){
