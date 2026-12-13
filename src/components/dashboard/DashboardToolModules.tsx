@@ -131,18 +131,8 @@ function CollapsibleToolsPanel({
 export function DashboardToolModules({allTools=true,advanced=true}:{allTools?:boolean;advanced?:boolean}={}) {
   if(!allTools&&!advanced)return null;
   return (
-    <HolographicCard accent="cyan">
-      <div className="p-3">
-        <h2 className="text-lg font-semibold text-cyan-100 mb-2 flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-cyan-400/70" />
-          Platform tools
-        </h2>
-        <p className="text-sm text-slate-400 mb-6">Your connected platform services.</p>
-
-        <div className="hf-tool-grid">
+    <div id="dashboard-tools" aria-label="Platform tools"><div className="hf-tool-grid">
           {[...(allTools?DASHBOARD_TOOL_MAIN_SECTIONS:[]),...(advanced?[{title:"Advanced",links:[...DASHBOARD_TOOL_ADVANCED_SECTION.links,...DASHBOARD_FOOTER_LINKS]}]:[])].map(section=>{const Icon=sectionIcons[section.title as keyof typeof sectionIcons]||Box;return <div key={section.title} data-section={section.title} className="hf-tool-column"><h3 className="flex items-center gap-2 text-sm font-bold uppercase text-cyan-100 mb-3"><Icon className="w-6 h-6"/>{section.title}</h3><div className="flex flex-col gap-1">{section.links.map(link=><ModuleLink key={link.href} {...link}/>)}</div></div>})}
-        </div>
-      </div>
-    </HolographicCard>
+        </div></div>
   );
 }
