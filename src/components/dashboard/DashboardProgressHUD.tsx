@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { CheckCircle, Circle } from "lucide-react";
+import { CheckCircle, Circle, ChartNoAxesCombined } from "lucide-react";
 import { HolographicCard } from "./HolographicCard";
 import { useUserMissionPathProgress } from "@/hooks/useUserMissionPathProgress";
 import { MISSION_STEP_IDS } from "@/lib/user-mission-path/mission-path-types";
@@ -37,7 +37,7 @@ export function DashboardProgressHUD() {
     return (
       <HolographicCard accent="cyan">
         <div className="p-6">
-          <h2 className="text-lg font-semibold text-cyan-100 mb-1">Business Creation Progress</h2>
+          <h2 className="text-lg font-semibold text-cyan-100 mb-1">PROGRESS HUD</h2>
           <p className="text-sm text-slate-500">Load mission path to see live progress.</p>
         </div>
       </HolographicCard>
@@ -48,8 +48,8 @@ export function DashboardProgressHUD() {
     <HolographicCard accent="cyan">
       <div className="p-6">
         <h2 className="text-lg font-semibold text-cyan-100 mb-3 flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-cyan-400/80" />
-          Business Creation Progress
+          <ChartNoAxesCombined className="w-6 h-6 text-cyan-100"/>
+          PROGRESS HUD
         </h2>
         <div className="hf-progress" style={{background:`conic-gradient(#64eaff ${data.steps.length ? data.steps.filter(s=>s.done).length/data.steps.length*100 : 0}%, #15354d 0)`}}><div><strong>{data.steps.length ? Math.round(data.steps.filter(s=>s.done).length/data.steps.length*100) : 0}%</strong><small>Mission progress</small></div></div>
         <div className="space-y-1">
@@ -60,7 +60,7 @@ export function DashboardProgressHUD() {
               className="flex items-center gap-3 py-2 px-3 rounded-lg hover:bg-white/5 transition-colors"
             >
               {step.done ? (
-                <CheckCircle className="w-5 h-5 text-cyan-400 shrink-0" />
+                <CheckCircle className="w-5 h-5 text-emerald-300 shrink-0" />
               ) : (
                 <Circle className="w-5 h-5 text-slate-500 shrink-0" />
               )}
