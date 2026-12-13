@@ -23,6 +23,9 @@ export default function EmailsSentPage() {
   const [emails, setEmails] = useState<EmailRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [selectedAddress, setSelectedAddress] = useState<string | null>(null);
+  const addressKey = (address: string) => address.trim().toLowerCase();
+  const addressHistory = selectedAddress === null ? [] : emails.filter(e => addressKey(e.recipientEmail) === selectedAddress);
 
   useEffect(() => {
     const isAdmin = localStorage.getItem("adminLoggedIn") === "true";
@@ -75,6 +78,22 @@ export default function EmailsSentPage() {
         </Link>
       </div>
       <div className="p-6">
+        {selectedAddress !== null && !loading && !error && (
+          <section className="mb-6 rounded-lg border border-cyan-500/40 bg-black/40 p-4">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <h2 className="font-semibold break-all">{selectedAddress} — outbound correspondence</h2>
+              <button type="button" onClick={() => setSelectedAddress(null)} className="text-cyan-300 underline">Close history</button>
+            </div>
+            <p className="text-xs text-slate-300 mt-2">Showing matching records from the latest 500 outbound emails. Incoming replies are not connected yet. SENT means submitted to the provider, not confirmed delivered.</p>
+            {addressHistory.map(record => (
+              <div key={record.id} className="mt-3 border-t border-slate-700 pt-3">
+                <div className="text-sm font-medium">{record.subject}</div>
+                <div className="text-xs text-slate-300">{new Date(record.sentAt ?? record.createdAt).toLocaleString()} · {record.status}</div>
+                {(record.status === "FAILED" || record.status === "BOUNCED") && <div role="alert" className="text-sm text-red-300 mt-1">Delivery alert: {record.failureReason || record.status}</div>}
+              </div>
+            ))}
+          </section>
+        )}
         {loading ? (
           <div className="text-slate-300">Loading…</div>
         ) : error ? (
@@ -99,7 +118,7 @@ export default function EmailsSentPage() {
                     <td className="px-4 py-3 text-sm text-slate-200">
                       {(e.sentAt ? new Date(e.sentAt) : new Date(e.createdAt)).toLocaleString()}
                     </td>
-                    <td className="px-4 py-3 text-sm text-slate-200">{e.recipientEmail}</td>
+                    <td className="px-4 py-3 text-sm text-slate-200"><button type="button" onClick={() => setSelectedAddress(addressKey(e.recipientEmail))} className="text-cyan-300 underline text-left break-all">{e.recipientEmail}</button>{emails.some(record => addressKey(record.recipientEmail) === addressKey(e.recipientEmail) && (record.status === "FAILED" || record.status === "BOUNCED")) && <div className="text-xs text-red-300 mt-1">Delivery alert in history</div>}</td>
                     <td className="px-4 py-3 text-sm text-slate-300">{e.emailType}</td>
                     <td className="px-4 py-3 text-sm text-slate-200 max-w-[280px] truncate" title={e.subject}>
                       {e.subject}
