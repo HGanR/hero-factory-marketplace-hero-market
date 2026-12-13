@@ -62,11 +62,15 @@ function HomePageContent() {
   const searchParams = useSearchParams();
   const returnToSafe = sanitizeReturnTo(searchParams.get("returnTo"));
   const [showStartArrow, setShowStartArrow] = useState(true);
+ const [authOpen,setAuthOpen]=useState(false);
+ const [portal,setPortal]=useState(0);
+ const [realityOpen,setRealityOpen]=useState(0);
   const requestedAuth = searchParams.get("auth");
   const [isRegistering, setIsRegistering] = useState(requestedAuth !== "login");
   useEffect(() => {
     if (requestedAuth !== "register" && requestedAuth !== "login") return;
-    setIsRegistering(requestedAuth === "register");
+    setAuthOpen(true);
+ setIsRegistering(requestedAuth === "register");
     const frame = requestAnimationFrame(() => document.getElementById("hero-auth")?.scrollIntoView({ block: "start" }));
     return () => cancelAnimationFrame(frame);
   }, [requestedAuth]);
@@ -242,7 +246,8 @@ function HomePageContent() {
     router.refresh();
   };
 
-  const LINK_PILL =
+  const portals = [["Digital Trust","Establish and structure your trust","/consultations"],["Sovereign ID","Explore digital identity","/digital-sovereignty"],["Smart Trust OS","Trust administration software","/smart-trust-os"],["Business Growth","Marketing and revenue systems","/revenue-os"],["AI Agents","Custom assistants and automation","/ai-agent-services"],["Financial Readiness","Organize financial records","/financial-readiness"],["Digital Assets","Explore digital assets","/nft-marketplace"],["Digital Presence","AI-powered websites","/ai-agent-services"],["Education & Community","Learn and connect","/fiduciary-academy"]];
+ const LINK_PILL =
     "relative inline-flex items-center px-3 py-1 rounded-full border border-cyan-400 text-cyan-100 font-semibold " +
     "shadow-[0_0_10px_rgba(56,189,248,0.6)] hover:shadow-[0_0_16px_rgba(56,189,248,0.9)] " +
     "transition-all duration-200 hover:animate-pulse";
@@ -262,7 +267,7 @@ function HomePageContent() {
       </div>
 
       <div className="relative z-10">
-        <nav className="relative z-20 flex flex-wrap items-center justify-between gap-4 px-6 pt-12 pb-4 border-b border-white/10">
+        <nav className="relative z-20 flex flex-wrap items-center justify-between gap-4 px-6 py-3 border-b border-white/10">
           <Link
             href="/"
             className="flex items-center gap-2 text-white hover:text-cyan-400 transition-colors"
@@ -275,7 +280,7 @@ function HomePageContent() {
               )
             }
           >
-            <span className="text-2xl font-bold">Hero Market</span>
+            <span className="text-2xl font-bold">TROOTHHURTZ™</span>
           </Link>
           <div className="flex items-center gap-3 flex-shrink-0 ml-auto sm:ml-0">
             <div className="relative demos-menu">
@@ -693,11 +698,19 @@ function HomePageContent() {
               )}
             </div>
           </div>
+          <div className="flex gap-2">{[false,true].map(mode=><button key={String(mode)} className={LINK_PILL} onClick={()=>{setIsRegistering(mode);setAuthOpen(true)}}>{mode?"Register":"Login"}</button>)}</div>
         </nav>
 
-        <LandingRevenueMarketingSection />
+        <section className="relative mx-auto max-w-[1500px] px-5 py-4">
+<div className="grid lg:grid-cols-2 gap-5 items-center rounded-3xl border border-cyan-400/40 bg-slate-950/65 overflow-hidden p-5 shadow-[0_0_40px_#00bfff22]">
+<div className="space-y-3"><p className="text-cyan-300 tracking-[.2em] text-xs">YOUR DIGITAL TRUST ECOSYSTEM</p><h1 className="text-4xl md:text-5xl font-bold text-white">Build. Automate.<br/><span className="text-cyan-300">Own your future.</span></h1><p className="text-slate-200">Trusts, digital identity, AI agents, business growth and financial readiness.</p><div className="flex flex-wrap gap-3"><button className={LINK_PILL} onClick={()=>setRealityOpen(v=>v+1)}>Start your journey</button><Link className={LINK_PILL} href="/welcome-center">Explore Welcome Center</Link></div><div aria-live="polite" className="rounded-xl border border-cyan-400/40 bg-slate-900/60 p-3"><h2 className="text-xl text-cyan-200 font-bold">{portals[portal][0]}</h2><p className="text-slate-200 text-sm my-2">{portals[portal][1]}</p><Link className={LINK_PILL} href={portals[portal][2]} onClick={()=>trackLandingCta("gateway_service_click","gateway",portals[portal][0],portals[portal][2])}>Explore service</Link></div></div>
+<div className="relative min-h-[230px] lg:h-[310px] rounded-2xl overflow-hidden border border-cyan-400/30"><iframe title="Live 3D ecosystem showcase" src="/welcome-center/scene.html" loading="lazy" className="absolute inset-0 w-full h-full pointer-events-none" tabIndex={-1} aria-hidden="true"/></div></div>
+<h2 className="text-center text-white font-bold text-lg mt-4 mb-3">WHAT WOULD YOU LIKE TO ACCOMPLISH?</h2>
+<div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-2" style={{perspective:900}}>{portals.map((p,i)=><button key={p[0]} aria-pressed={portal===i} onClick={()=>setPortal(i)} className={"min-h-[82px] rounded-xl border p-2 text-sm font-semibold text-white bg-gradient-to-br from-cyan-900/60 to-slate-950/90 backdrop-blur-md transition-all motion-safe:hover:-translate-y-2 motion-safe:hover:scale-105 "+(portal===i?"border-cyan-200 shadow-[0_0_22px_#00cfff88]":"border-cyan-500/50 shadow-[inset_0_0_15px_#00bfff22]")}><span className="block text-cyan-300 text-xl mb-1">{["◇","◎","▣","↗","◈","▥","⬡","◉","✧"][i]}</span>{p[0]}</button>)}</div>
+<h2 className="text-center text-white font-bold mt-4 mb-2">EXPLORE OUR FEATURED DEMOS</h2><div className="flex gap-3 overflow-x-auto pb-2">{[["Realtors","/for-realtors"],["Salon Professionals","/for-salon-professionals"],["Insurance","/for-insurance-brokers"],["Transportation","/for-transportation-services"],["Tax Preparers","/for-tax-professionals"],["Barbershops","/for-barbershops"],["Auto Specialist","/for-mechanics"]].map(d=><Link key={d[1]} href={d[1]} onClick={()=>trackLandingCta(LANDING_HOME_SITE_EVENTS.DEMOS_INDUSTRY_CTA,"gateway_demos",d[0],d[1])} className="shrink-0 rounded-xl border border-cyan-500/50 bg-gradient-to-br from-blue-900/70 to-slate-950 p-4 text-white min-w-[170px] text-center hover:border-cyan-200">{d[0]}</Link>)}</div></section>
+<details className="mx-auto max-w-6xl px-5 text-cyan-200"><summary className="cursor-pointer">Explore more about our revenue systems and platform</summary><LandingRevenueMarketingSection /><LandingCommunityVideo /><LandingHomeScrollSections /></details>
 
-        <main className="flex items-center justify-center px-4 py-12 pb-14 sm:pb-20 relative min-h-[min(560px,92vh)] max-w-6xl mx-auto">
+        <main className={authOpen || requestedAuth === "login" || requestedAuth === "register" ? "relative flex items-center justify-center px-4 py-5 max-w-6xl mx-auto" : "hidden"}><button type="button" className="absolute top-0 right-4 z-30 text-cyan-200" onClick={()=>{setAuthOpen(false);if(requestedAuth)router.replace("/")}}>Close ×</button>
           <LandingAmbientChips />
           <div
             className="absolute right-0 top-1/2 -translate-y-1/2 w-[180px] h-[180px] sm:w-[220px] sm:h-[220px] md:w-[280px] md:h-[280px] lg:w-[320px] lg:h-[320px] pointer-events-none z-10 rounded-full overflow-hidden"
@@ -906,12 +919,10 @@ function HomePageContent() {
           </div>
         </main>
 
-        <LandingCommunityVideo />
 
-        <LandingHomeScrollSections />
 
         {/* REALITY Chatbot */}
-        <RealityChatBot />
+        <RealityChatBot openRequest={realityOpen} />
 
         <footer className="py-4 text-center text-slate-400 text-sm border-t border-white/10">
           <div className="flex items-center justify-center gap-3 pb-3 flex-wrap">
