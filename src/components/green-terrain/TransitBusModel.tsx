@@ -28,9 +28,12 @@ export default function TransitBusModel({placement,roads=[],editorMode,selected}
  const generations=useRef(new WeakMap<object,number>());
  useEffect(()=>{const n=(generations.current.get(model)??0)+1;generations.current.set(model,n);return()=>queueMicrotask(()=>{if(generations.current.get(model)===n)model.dispose();});},[model]);
  useEffect(()=>{const media=matchMedia('(prefers-reduced-motion: reduce)'),update=()=>setReduced(media.matches);update();media.addEventListener('change',update);return()=>media.removeEventListener('change',update)},[]);
+ const proxy=process.env.NEXT_PUBLIC_VERCEL_ENV==="preview"&&typeof window!=="undefined"&&new URLSearchParams(window.location.search).get("busProxy")==="1";
+ const diagnosticStart=useRef<number|null>(null);
  const service=useMemo(()=>createTransitService(placement,{objects:roads}),[placement,roads]);
  const local=useMemo(()=>new THREE.Vector3(),[]),road=useMemo(()=>transitCorridor(placement,{objects:roads}),[placement,roads]),parkOnRoad=useMemo(()=>onRoad(placement.position,roadsFor({objects:roads}),0),[placement,roads]);
- useFrame((_,delta)=>{const root=motion.current;if(!root)return;const pose=service(trafficTime()),running=!editorMode&&!reduced&&settings.enabled&&!!pose;
+ useFrame((_,delta)=>{const root=motion.current;if(!root)return;if(proxy){if(diagnosticStart.current===null)diagnosticStart.current=performance.now();const t=(performance.now()-diagnosticStart.current)/1000;root.visible=true;root.position.set(0,0,Math.sin(t*.25)*18/placement.scale);root.rotation.y=0;return;}
+  const pose=service(trafficTime()),running=!editorMode&&!reduced&&settings.enabled&&!!pose;
   if(running&&pose){const dx=pose.position[0]-placement.position[0],dz=pose.position[2]-placement.position[2],c=Math.cos(placement.rotationY),s=Math.sin(placement.rotationY);local.set((dx*c-dz*s)/placement.scale,(pose.position[1]-placement.position[1])/placement.scale,(dx*s+dz*c)/placement.scale);root.position.copy(local);root.rotation.y=pose.yaw-placement.rotationY;root.visible=pose.visible;root.userData.destination=pose.destination;model.setDestination(pose.destination);if(!pose.stopped&&pose.visible)model.mixer.update(delta*settings.speed/(8*placement.scale));}
   else{root.visible=true;root.position.set(0,0,0);root.rotation.y=0;if(road&&parkOnRoad)root.position.y=(road.height+.01)/placement.scale;model.setDestination(transitPose(placement,{objects:roads},0,road)?.destination??'TROO NORTH');}
   root.userData.moving=running&&!!pose?.visible&&!pose.stopped;root.userData.running=running;root.userData.stopped=pose?.stopped;root.userData.onBreak=pose?.onBreak;
