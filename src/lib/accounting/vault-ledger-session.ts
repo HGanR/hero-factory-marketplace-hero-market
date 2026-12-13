@@ -1,5 +1,6 @@
 import {verifiedVaultOwner} from "@/components/financial-readiness/encryptedPersistence";
 import {loadLedger,saveLedger} from "./ledger-storage";
+import {reconcileStatement,type StatementPeriod} from "./statement-reconciliation";
 import {reviseLedger} from "./encrypted-ledger";
 import type {SourceTransaction,EntityAllocation} from "./entity-allocations";
 export async function createVaultLedgerSession(owner:string,passphrase:string,signal:AbortSignal){
@@ -11,8 +12,13 @@ export async function createVaultLedgerSession(owner:string,passphrase:string,si
  let queue:Promise<unknown>=Promise.resolve();
  return {
  async load(){await verify();const result=await loadLedger(owner,key);await verify();return result;},
+ saveStatement(period:StatementPeriod,entries:{source:SourceTransaction;allocations:EntityAllocation[]}[],verified:boolean){
+ const batch=structuredClone(entries), statement=structuredClone(period);
+ const operation=queue.then(async()=>{await verify();if(!verified||!batch.length||new Set(batch.map(e=>e.source.sourceDocumentId)).size!==1||!reconcileStatement(statement,batch.map(e=>e.source)).reconciled)throw new Error("Verified reconciled single statement required");const current=await loadLedger(owner,key);let next=current.snapshot;for(const entry of batch)next=reviseLedger(next,entry.source,entry.allocations);await verify();return saveLedger(owner,key,next,current.revision);});
+ queue=operation.catch(()=>undefined);return operation;
+ },
  save(source:SourceTransaction,allocations:EntityAllocation[]){
- const operation=queue.then(async()=>{await verify();const current=await loadLedger(owner,key);const next=reviseLedger(current.snapshot,source,allocations);await verify();const revision=await saveLedger(owner,key,next,current.revision);await verify();return revision;});
+ const operation=Promise.reject(new Error("Individual posting disabled; reconciled statement required"));
  queue=operation.catch(()=>undefined);return operation;
  }
  };
