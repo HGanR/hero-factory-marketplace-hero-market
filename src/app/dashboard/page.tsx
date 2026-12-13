@@ -386,7 +386,7 @@ export default function DashboardPage() {
                 <div className="text-xs text-slate-400">
                   Logged in as: {userInfo.username}
                 </div>
-                <WorkspaceSelector />
+                <a href="#client-workspace" className="text-cyan-100">Workspace ▾</a>
                 <button
                   type="button"
                   onClick={() => setAssessmentOpen(true)}
@@ -497,7 +497,7 @@ export default function DashboardPage() {
           </section>
         )}
 
-        <div className="hf-command-grid mx-6 mt-3"><div className="min-w-0 space-y-3"><section className="hf-client space-y-2" aria-label="Client workspace micro terminal (binds to header workspace selector)">
+        <div className="hf-command-grid mx-6 mt-3"><div className="min-w-0 space-y-3"><section id="client-workspace" className="hf-client space-y-2" aria-label="Client workspace micro terminal (binds to header workspace selector)">
           <ActiveClientIndicator compact />
           <DashboardMicroTerminal showTools={allowed("dashboard-tools")} showProgress={false}/>
         </section>
@@ -507,10 +507,10 @@ export default function DashboardPage() {
             {allowed("dashboard-mission") && <DashboardMissionControl />}
           {(allowed("nft-studio") || allowed("sovereign-identification")) && (
             <section className="hf-studios rounded-2xl border border-cyan-400/40 bg-slate-950/60 p-3 shadow-[0_0_20px_rgba(34,211,238,0.12)]" aria-label="Member studios">
-              <h2 className="mb-2 text-lg font-semibold text-cyan-100">Member Studios</h2>
+              <h2 className="mb-2 text-lg font-semibold text-cyan-100">◇ MEMBER STUDIOS</h2>
               <div className="grid gap-3 sm:grid-cols-2">
-                {allowed("nft-studio") && <Link href="/dashboard/nft-studio" className="rounded-xl border border-cyan-400/40 bg-slate-900/60 p-4 text-cyan-100 transition hover:border-cyan-300 hover:bg-cyan-950/60">NFT Studio</Link>}
-                {allowed("sovereign-identification") && <Link href="/dashboard/sovereign-identification" className="rounded-xl border border-cyan-400/40 bg-slate-900/60 p-4 text-cyan-100 transition hover:border-cyan-300 hover:bg-cyan-950/60">Sovereign ID Studio</Link>}
+                {allowed("nft-studio") && <Link href="/dashboard/nft-studio" className="rounded-xl border border-cyan-400/40 bg-slate-900/60 p-4 text-cyan-100 transition hover:border-cyan-300 hover:bg-cyan-950/60"><span aria-hidden="true">◇</span> <span><strong>NFT Studio</strong><small>Create · Mint · Manage NFTs</small></span><span aria-hidden="true">›</span></Link>}
+                {allowed("sovereign-identification") && <Link href="/dashboard/sovereign-identification" className="rounded-xl border border-cyan-400/40 bg-slate-900/60 p-4 text-cyan-100 transition hover:border-cyan-300 hover:bg-cyan-950/60"><span aria-hidden="true">▣</span> <span><strong>Sovereign ID Studio</strong><small>Create Your Sovereign Identity</small></span><span aria-hidden="true">›</span></Link>}
               </div>
             </section>
           )}
@@ -1052,7 +1052,18 @@ export default function DashboardPage() {
           clip: auto;
           white-space: normal;
         }
-      `}</style>
+      `}
+.hf-active-client{display:flex;align-items:center;gap:6px;padding:2px 8px}
+.hf-guide-links{display:grid;gap:5px}
+.hf-guide-links a,.hf-studios a{display:flex;align-items:center;gap:8px;border:1px solid #8ceaff;border-radius:8px;background:linear-gradient(120deg,#174c77,#081d36);padding:6px 9px;box-shadow:inset 0 0 9px #5acfff44}
+.hf-studios a{justify-content:space-between}
+.hf-studios a small{display:block;font-size:10px;color:#c4eaff}
+.hf-sidebar>div>div{padding:14px}
+.hf-dashboard .hf-tool-grid{align-items:stretch}
+.hf-dashboard .hf-tool-column{align-self:stretch}
+@media(min-width:1280px){.hf-tool-grid:has(>div:only-child)>div{grid-column:1/-1;grid-row:auto}}
+.hf-dashboard .hf-mission-tile{min-height:105px;background:radial-gradient(ellipse at 12% 5%,#b7f5ff88,transparent 15%),radial-gradient(ellipse at 85% 85%,#31baff66,transparent 38%),linear-gradient(145deg,#174779,#071b36 65%,#195a87)!important}
+</style>
 
       <Dialog open={!!openCertificate} onOpenChange={(open) => (open ? null : setOpenCertificate(null))}>
         <DialogContent className="max-w-5xl bg-slate-950 text-slate-100 border border-cyan-500/30">
