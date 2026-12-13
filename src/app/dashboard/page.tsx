@@ -914,6 +914,11 @@ export default function DashboardPage() {
 
       <style jsx global>{`
         .hf-dashboard { padding-bottom: 32px; }
+.hf-workspace-strip{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px}
+.hf-active-client,.hf-workspace-create{border:1px solid #8deaff;border-radius:8px;padding:7px 10px;background:linear-gradient(145deg,#17496c,#071b32);box-shadow:inset 0 0 8px #42cfff44}
+.hf-workspace-create{display:flex;align-items:center;gap:6px}
+.hf-client-details{margin-top:5px}
+.hf-client-details[open]{padding-bottom:8px}
 .hf-command-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
 @media(min-width:1024px){.hf-command-grid{grid-template-columns:minmax(0,1fr) 280px}}
 .hf-client .rounded-2xl{padding:10px 14px!important}
