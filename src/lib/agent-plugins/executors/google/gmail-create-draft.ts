@@ -26,6 +26,9 @@ function toBase64Url(buf: Buffer): string {
 
 function buildRfc2822(input: GmailCreateDraftInput): string {
   const subject = typeof input.subject === "string" ? input.subject.trim() : "(no subject)";
+  if (/[\r\n]/.test(subject) || (typeof input.to === "string" && /[\r\n]/.test(input.to))) {
+    throw new Error("Email recipient and subject must not contain line breaks.");
+  }
   const body = typeof input.bodyText === "string" ? input.bodyText : "";
   const lines: string[] = [];
   if (typeof input.to === "string" && input.to.trim()) {
