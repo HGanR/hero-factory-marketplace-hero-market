@@ -471,7 +471,12 @@ export default function DashboardPage() {
         </div>
       </header>
 
-      <main id="main-content" className="relative z-0 max-w-7xl mx-auto">
+      <main id="main-content" className="hf-dashboard relative z-0 max-w-[1600px] mx-auto">        <section className="hf-profile" aria-label="Profile banner">
+          <div className="hf-panorama">{bannerDataUrl ? <img src={bannerDataUrl} alt="Profile banner" /> : <div className="hf-banner-art"><span>TROOTHHURTZ™</span><small>HERO FACTORY</small><em>CREATE · OWN · OPERATE · TRANSACT</em></div>}</div>
+          <div className="hf-profilebar"><div className="hf-avatar" aria-label="Account avatar">{userInfo?.username?.slice(0,1).toUpperCase() || "U"}</div><strong>{userInfo?.username}</strong><label className="hf-edit">Edit Banner<input type="file" accept=".jpg,.jpeg,.png,.svg" onChange={onPickBanner} className="sr-only"/></label></div>
+          {errorMessage && <p role="alert">{errorMessage}</p>}{successMessage && <p role="status">{successMessage}</p>}
+        </section>
+
         {/* Token Gate Warning */}
         {isWalletConnected && onPolygon && !isCheckingTokens && !passesTokenGate && (
           <section className="px-6 mt-6" role="alert">
@@ -497,90 +502,19 @@ export default function DashboardPage() {
           <DashboardMicroTerminal showTools={allowed("dashboard-tools")}/>
         </section>
 
-        {/* Banner builder */}
-        <section className="px-6 mt-6" aria-labelledby="banner-heading">
-          <HolographicCard accent="both" className="p-6">
-            <div className="flex items-center justify-between gap-4 flex-wrap">
-              <div>
-                <h2 id="banner-heading" className="text-lg font-semibold">
-                  Profile Banner
-                </h2>
-                <div className="text-xs text-slate-400">
-                  Upload your custom banner image. It will be saved to your connected
-                  wallet address.
-                </div>
+          {/* Mission Control HUD */}
+          <nav className="hf-mission px-6 mt-6 space-y-6" aria-label="Mission Control">
+            {allowed("dashboard-mission") && <DashboardMissionControl />}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              <div className="lg:col-span-2">
+                <DashboardToolModules allTools={allowed("dashboard-tools")} advanced={allowed("dashboard-advanced")}/>
               </div>
-              <span
-                className="text-xs text-slate-400"
-                aria-label="Recommended banner dimensions"
-              >
-                Recommended: 1500×500
-              </span>
-            </div>
-
-            <div className="mt-3">
-              {bannerDataUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={bannerDataUrl}
-                  alt={`Profile banner for ${
-                    address
-                      ? address.slice(0, 6) + "..." + address.slice(-4)
-                      : "your wallet"
-                  }`}
-                  className="w-full h-48 md:h-56 object-cover rounded-xl"
-                />
-              ) : (
-                <div
-                  className="w-full h-48 md:h-56 rounded-xl bg-white/[0.03] backdrop-blur-sm border border-white/[0.06] grid place-items-center text-slate-400 text-sm text-center px-4"
-                  role="img"
-                  aria-label="No banner uploaded yet"
-                >
-                  {address
-                    ? "No banner uploaded yet. Upload an image below to set your profile banner."
-                    : "Connect your wallet to upload a banner"}
-                </div>
-              )}
-            </div>
-
-            <div className="mt-3">
-              <label
-                htmlFor="banner-upload"
-                className="block text-sm font-medium text-slate-300 mb-2"
-              >
-                Upload Profile Banner
-              </label>
-              <input
-                id="banner-upload"
-                type="file"
-                accept=".jpg,.jpeg,.png,.svg"
-                onChange={onPickBanner}
-                className="block w-full text-sm file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-slate-700 file:text-slate-100 focus:ring-2 focus:ring-cyan-300 focus:outline-none"
-                aria-describedby="banner-upload-hint"
-                aria-invalid={errorMessage ? "true" : "false"}
-              />
-              <div id="banner-upload-hint" className="text-xs text-slate-400 mt-1">
-                Accepted formats: JPEG, JPG, PNG, or SVG. Recommended size: 1500×500
-                pixels.
+              <div className="space-y-6">
+                {allowed("dashboard-mission") && <DashboardProgressHUD />}
+                {allowed("dashboard-mission") && allowed("dashboard-tools") && <DashboardAIGuide />}
               </div>
-              {errorMessage && (
-                <div
-                  id="banner-error"
-                  role="alert"
-                  className="text-xs text-red-400 mt-2"
-                  aria-live="assertive"
-                >
-                  {errorMessage}
-                </div>
-              )}
-              {successMessage && (
-                <div role="status" className="text-xs text-green-400 mt-2" aria-live="polite">
-                  {successMessage}
-                </div>
-              )}
             </div>
-          </HolographicCard>
-        </section>
+          </nav>
 
         {/* NFT repository */}
         <section className="px-6 mt-8 pb-20" aria-labelledby="nft-heading">
@@ -705,20 +639,6 @@ export default function DashboardPage() {
               </div>
             </section>
           )}
-
-          {/* Mission Control HUD */}
-          <nav className="mt-8 space-y-6" aria-label="Mission Control">
-            {allowed("dashboard-mission") && <DashboardMissionControl />}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="lg:col-span-2">
-                <DashboardToolModules allTools={allowed("dashboard-tools")} advanced={allowed("dashboard-advanced")}/>
-              </div>
-              <div className="space-y-6">
-                {allowed("dashboard-mission") && <DashboardProgressHUD />}
-                {allowed("dashboard-mission") && allowed("dashboard-tools") && <DashboardAIGuide />}
-              </div>
-            </div>
-          </nav>
 
           {showCertificates && (
             <div className="mt-8 space-y-3">
@@ -995,6 +915,23 @@ export default function DashboardPage() {
       </main>
 
       <style jsx global>{`
+        .hf-dashboard { padding-bottom: 32px; }
+        .hf-profile { margin: 12px 24px 24px; border: 1px solid #78dfff; border-radius: 18px; overflow: hidden; background: linear-gradient(110deg,#061525,#123b60,#061525); box-shadow: 0 0 24px #00bfff33,inset 0 0 18px #54d9ff44; }
+        .hf-panorama { height: clamp(180px,23vw,340px); position:relative; overflow:hidden; background: radial-gradient(ellipse at 75% 70%,#1b9ee388,transparent 48%),linear-gradient(115deg,#061a36,#125a88,#06132d); }
+        .hf-panorama img { width:100%;height:100%;object-fit:cover; }
+        .hf-banner-art {height:100%;display:flex;flex-direction:column;justify-content:center;padding: 6%;background: repeating-linear-gradient(115deg,transparent 0 90px,#a1efff13 91px 92px,transparent 94px 160px);text-shadow:0 0 22px #55dfff;}
+        .hf-banner-art span {font-size:clamp(24px,4vw,60px);font-weight:800;letter-spacing:.08em;}
+        .hf-banner-art small {font-size:clamp(12px,2vw,26px);letter-spacing:.35em;}
+        .hf-banner-art em {font-size:11px;letter-spacing:.18em;font-style:normal;margin-top:12px;}
+        .hf-profilebar {display:flex;align-items:center;gap:20px;padding:12px 24px;min-height:76px;position:relative;}
+        .hf-avatar {width:112px;height:112px;flex:none;margin-top:-58px;border-radius:50%;display:grid;place-items:center;font-size:48px;font-weight:700;color:#e4faff;background:radial-gradient(circle at 35% 25%,#368cbb,#06172f 70%);border:3px solid #b5f5ff;box-shadow:0 0 0 5px #1a91d777,0 0 28px #29dfff,inset 0 0 25px #21baff;}
+        .hf-profilebar strong {font-size:clamp(20px,3vw,32px);overflow-wrap:anywhere;}
+        .hf-edit {margin-left:auto;cursor:pointer;border:1px solid #80dfff;border-radius:9px;padding:8px 14px;background:linear-gradient(#17476b,#09233e);white-space:nowrap;}
+        .hf-dashboard .rounded-2xl,.hf-dashboard .rounded-xl {border-color:#65cfff66;box-shadow:inset 0 1px 1px #c7f6ff33,inset 0 -2px 12px #1d9bff18,0 0 12px #00aaff15;background-image:linear-gradient(135deg,#65cfff13,transparent 45%,#0d74b51c);}
+        .hf-dashboard a,.hf-dashboard button {transition:box-shadow .2s,border-color .2s,filter .2s;}
+        .hf-dashboard a:hover,.hf-dashboard button:hover {box-shadow:0 0 18px #27cfff66;filter:brightness(1.12);}
+        @media(max-width:640px){.hf-profile{margin:8px 12px 16px}.hf-profilebar{gap:12px;padding:12px}.hf-avatar{width:76px;height:76px;margin-top:-38px;font-size:32px}.hf-edit{font-size:12px;padding:6px 8px}}
+
         @keyframes electricPulse {
           0%,
           100% {
