@@ -22,6 +22,12 @@ import { TrooTownEvanaPanel } from "./TrooTownEvanaPanel";
 import { StephonSiteBuilderPanel } from "./StephonSiteBuilderPanel";
 import { ExecutiveBentleyCampaignHud } from "./ExecutiveBentleyCampaignHud";
 
+import {
+  ExecutiveOperationsHudModule,
+  type ExecutiveOperationsSidebarProps,
+} from "./ExecutiveOperationsSidebar";
+
+
 type DailyBriefingView = {
   headline?: string;
   priorities?: Array<{ title: string; detail: string }>;
