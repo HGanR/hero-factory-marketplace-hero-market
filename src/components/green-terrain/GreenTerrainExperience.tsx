@@ -21,7 +21,7 @@ import type {InteriorItem} from '@/lib/world-assets/interior';
 import {STOREFRONT,STOREFRONTS} from '@/lib/world-assets/storefront';
 
 import NeonBulletExpress from "./NeonBulletExpress";
-import { useState, useCallback, useEffect, useRef, useMemo, Suspense } from "react";
+import { useState, useCallback, useEffect, useRef, useMemo, Suspense, lazy } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, Html, Text, useProgress } from "@react-three/drei";
 import * as THREE from "three";
@@ -63,11 +63,11 @@ import type { AgentData } from "@/data/greenTerrainBuildingData";
 import { BUILDING_CONFIG, getAgentsByFloor } from "@/data/greenTerrainBuildingData";
 
 const StadiumAdmission = dynamic(() => import('./StadiumAdmission'), {ssr:false});
-const CorporateBuilding = dynamic(() => import("@/components/green-terrain/CorporateBuilding"), { ssr: false });
-const MeridianTower = dynamic(() => import("@/components/green-terrain/MeridianTower"), { ssr: false });
-const TroothhertzTower = dynamic(() => import("@/components/green-terrain/TroothhertzTower"), { ssr: false });
-const StadiumElyseum = dynamic(() => import("@/components/green-terrain/StadiumElyseum"), { ssr: false });
-const VeritasSchool = dynamic(() => import("@/components/green-terrain/VeritasSchool"), { ssr: false });
+const CorporateBuilding = lazy(() => import("@/components/green-terrain/CorporateBuilding"));
+const MeridianTower = lazy(() => import("@/components/green-terrain/MeridianTower"));
+const TroothhertzTower = lazy(() => import("@/components/green-terrain/TroothhertzTower"));
+const StadiumElyseum = lazy(() => import("@/components/green-terrain/StadiumElyseum"));
+const VeritasSchool = lazy(() => import("@/components/green-terrain/VeritasSchool"));
 
 // ─── Terrain helpers ──────────────────────────────────────────────────────────
 function fade(t: number) { return t * t * t * (t * (t * 6 - 15) + 10); }
@@ -922,11 +922,13 @@ function Scene(props: SceneProps) {
       />)}
       </BuildingPresentation>
       <BuildingPresentation footprintKey="veritas-school" onSelect={props.cameraState==="world"?props.onSelectVeritas:undefined} state={props.layout.buildings["veritas-school"]} >
+      <Suspense fallback={null}>
       <VeritasSchool
         position={props.veritasPos}
         isSelected={!props.isEditorMode&&props.veritasSelected}
         onSelect={props.onSelectVeritas}
       />
+      </Suspense>
       {props.cameraState === "world" && props.veritasSelected && (<VeritasLabel
         position={props.veritasPos}
         isSelected={props.veritasSelected}
