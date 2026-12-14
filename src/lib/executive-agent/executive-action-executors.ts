@@ -814,6 +814,17 @@ export const EXECUTIVE_ACTION_EXECUTORS: Record<ExecutiveWriteActionName, Execut
   sendMemberOutreachEmail: async (ctx, payload) => {
     const parsed = SendMemberOutreachEmailPayloadSchema.safeParse(payload);
     if (!parsed.success) return { ok: false, status: "failed", message: "Invalid single-member outreach payload." };
+    const [approval] = await ctx.db.select().from(executiveAgentApprovals).where(and(
+      eq(executiveAgentApprovals.id, ctx.approvalId),
+      eq(executiveAgentApprovals.adminUserId, ctx.adminUserId),
+      eq(executiveAgentApprovals.proposedAction, "sendMemberOutreachEmail"),
+      eq(executiveAgentApprovals.status, "approved"),
+    )).limit(1);
+    if (!approval || approval.executedAt) return { ok: false, status: "failed", message: "A current executive approval is required." };
+    const approved = SendMemberOutreachEmailPayloadSchema.safeParse(JSON.parse(approval.payloadJson));
+    if (!approved.success || JSON.stringify(approved.data) !== JSON.stringify(parsed.data)) {
+      return { ok: false, status: "failed", message: "Outreach does not match the approved message." };
+    }
     const { memberId, recipientEmail, subject, bodyText, purpose } = parsed.data;
     const [member] = await ctx.db.select({ email: schema.marketplaceUsers.email })
       .from(schema.marketplaceUsers).where(eq(schema.marketplaceUsers.id, memberId)).limit(1);
