@@ -25,7 +25,26 @@ export default function EmailsSentPage() {
   const [error, setError] = useState("");
   const [selectedAddress, setSelectedAddress] = useState<string | null>(null);
   const addressKey = (address: string) => address.trim().toLowerCase();
-  const addressHistory = selectedAddress === null ? [] : emails.filter(e => addressKey(e.recipientEmail) === selectedAddress);
+  const [history, setHistory] = useState<{ address: string; records: EmailRecord[]; error: string } | null>(null);
+  const addressHistory = history?.address === selectedAddress ? history?.records ?? [] : [];
+  useEffect(() => {
+    if (!selectedAddress) return;
+    const controller = new AbortController();
+    setHistory(null);
+    const address = selectedAddress;
+    async function loadHistory() {
+      try {
+        const res = await fetch("/api/admin/emails-sent?recipient=" + encodeURIComponent(address), { signal: controller.signal, cache: "no-store" });
+        const data = await res.json();
+        if (!res.ok || !Array.isArray(data.emails)) throw new Error("Unable to load recipient history.");
+        if (!controller.signal.aborted) setHistory({ address, records: data.emails, error: "" });
+      } catch {
+        if (!controller.signal.aborted) setHistory({ address, records: [], error: "Unable to load recipient history." });
+      }
+    }
+    void loadHistory();
+    return () => controller.abort();
+  }, [selectedAddress]);
 
   useEffect(() => {
     const isAdmin = localStorage.getItem("adminLoggedIn") === "true";
@@ -84,10 +103,12 @@ export default function EmailsSentPage() {
               <h2 className="font-semibold break-all">{selectedAddress} — outbound correspondence</h2>
               <button type="button" onClick={() => setSelectedAddress(null)} className="text-cyan-300 underline">Close history</button>
             </div>
-            <p className="text-xs text-slate-300 mt-2">Showing matching records from the latest 500 outbound emails. Incoming replies are not connected yet. SENT means submitted to the provider, not confirmed delivered.</p>
+            <p className="text-xs text-slate-300 mt-2">Showing up to 500 outbound records for this address. Incoming replies are not connected yet. SENT means submitted to the provider, not confirmed delivered.</p>
+            {history?.address !== selectedAddress ? <p role="status">Loading correspondence…</p> : history.error ? <p role="alert" className="text-red-300">{history.error}</p> : addressHistory.length === 0 ? <p>No outbound records found.</p> : null}
             {addressHistory.map(record => (
               <div key={record.id} className="mt-3 border-t border-slate-700 pt-3">
                 <div className="text-sm font-medium">{record.subject}</div>
+                {record.emailType === "SKIPPER_OUTREACH" && <details className="mt-2"><summary className="cursor-pointer text-cyan-300">Read message</summary><p className="whitespace-pre-wrap break-words text-sm mt-2">{record.body}</p></details>}
                 <div className="text-xs text-slate-300">{new Date(record.sentAt ?? record.createdAt).toLocaleString()} · {record.status}</div>
                 {(record.status === "FAILED" || record.status === "BOUNCED") && <div role="alert" className="text-sm text-red-300 mt-1">Delivery alert: {record.failureReason || record.status}</div>}
               </div>
