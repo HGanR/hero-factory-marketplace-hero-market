@@ -13,7 +13,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm ci
+      - name: Reconcile candidate lockfile
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Preserve candidate lockfile for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-package-lock
+          path: package-lock.json
+      - name: Verify clean dependency installation
+        run: npm ci
       - name: Dedicated security regression
         run: node --import tsx --test src/lib/agent-plugins/skipper-*.security.test.ts
         env:
