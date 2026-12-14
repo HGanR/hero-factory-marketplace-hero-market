@@ -7,6 +7,7 @@ import * as schema from "@/lib/db/schema";
 import { aiAgents, campaigns, clients, clientNotes, executiveAgentApprovals } from "@/lib/db/schema";
 import { buildSpecializedAgentSpec } from "@/lib/executive-agent/agent-factory";
 import {
+  SendMemberOutreachEmailPayloadSchema,
   AssignFollowUpPayloadSchema,
   assertSafeExecutiveCampaignSyncInput,
   CreateSiteBuilderTaskPayloadSchema,
@@ -810,11 +811,11 @@ export const EXECUTIVE_ACTION_EXECUTORS: Record<ExecutiveWriteActionName, Execut
   recordSmartTrustResolutionCheckpoint: runRecordSmartTrustResolutionCheckpoint,
   delegateOperationalTask: runDelegateOperationalTask,
   escalateOperationalTask: runEscalateOperationalTask,
-  sendMemberOutreachEmail: async () => ({
-    ok: false,
-    status: "not_configured",
-    message: "SKIPPER outreach is disabled until mailbox binding, recipient checks and duplicate protection are configured.",
-  }),
+  sendMemberOutreachEmail: async (_ctx, payload) => {
+    const parsed = SendMemberOutreachEmailPayloadSchema.safeParse(payload);
+    if (!parsed.success) return { ok: false, status: "failed", message: "Invalid single-member outreach payload." };
+    return { ok: false, status: "not_configured", message: "SKIPPER outreach is disabled until mailbox binding, recipient checks and duplicate protection are configured." };
+  },
   updateClientStatus: async () => ({
     ok: false,
     status: "failed",
