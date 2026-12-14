@@ -10,6 +10,7 @@ import { verifyAgentPluginOAuthState } from "@/lib/agent-plugins/oauth-state";
 import { getGoogleAgentClientId, getGoogleAgentClientSecret, getGoogleAgentRedirectUri } from "@/lib/agent-plugins/google-config";
 import { getSkipperGoogleConfig } from "@/lib/executive-agent/skipper-google-config";
 import { encryptToken } from "@/lib/social/encrypt";
+import { assertSkipperOAuthEncryption, encryptSkipperOAuthToken } from "@/lib/agent-plugins/skipper-oauth-encryption";
 import { getDb } from "@/lib/db";
 import { ensureAgentTables } from "@/lib/db/agents-ensure";
 import { agentPluginCredentials } from "@/lib/db/schema";
@@ -60,6 +61,7 @@ export async function GET(req: NextRequest) {
     if (!ok) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
     const dedicated = agentId === process.env.SKIPPER_OUTREACH_AGENT_ID?.trim() ? getSkipperGoogleConfig() : null;
+    if (dedicated) assertSkipperOAuthEncryption();
     let verifier: string | undefined;
 
     if (Boolean(dedicated) !== Boolean(state.skipperChallenge)) {
@@ -194,9 +196,9 @@ export async function GET(req: NextRequest) {
       )
       .limit(1);
 
-    const accessEnc = encryptToken(tokenJson.access_token);
+    const accessEnc = dedicated ? encryptSkipperOAuthToken(tokenJson.access_token, agentId, "access") : encryptToken(tokenJson.access_token);
     const refreshEnc = refresh
-      ? encryptToken(refresh)
+      ? (dedicated ? encryptSkipperOAuthToken(refresh, agentId, "refresh") : encryptToken(refresh))
       : existing?.refreshTokenEnc ?? null;
 
     const rowId = existing?.id ?? crypto.randomUUID();
