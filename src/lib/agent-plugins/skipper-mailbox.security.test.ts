@@ -73,7 +73,45 @@ Module._load = function(
   request: string,
   ...args: any[]
 ) {
+  // Standalone Node test environment only.
+  if (request === "server-only") {
+    return {};
+  }
+
+  // SKIPPER_TEST_ISOLATED_DB
+  if (
+    request ===
+    "@/lib/executive-agent/skipper-correspondence-db"
+  ) {
+    return {
+      async withSkipperCorrespondenceDb(
+        signal: AbortSignal,
+        run: (db: any) => Promise<unknown>
+      ) {
+        signal.throwIfAborted();
+
+        const db = await getSyntheticSkipperDb();
+
+        const result = await run(db);
+
+        signal.throwIfAborted();
+
+        return result;
+      },
+    };
+  }
+
   if (request === "@/lib/db") {
+    return {
+      getDb: async () => {
+        throw new Error(
+          "TEST GUARD: SKIPPER accessed shared database."
+        );
+      },
+    };
+  }
+
+  if (request === "SKIPPER_TEST_SYNTHETIC_DB") {
     return {
       getDb: async () => fakeDb,
     };
@@ -133,12 +171,12 @@ globalThis.fetch = async (input, init) => {
   throw new Error("TEST GUARD: Unexpected HTTP request");
 };
 
-async function resolve() {
+async function resolve(signal?: AbortSignal) {
   const {
     getValidSkipperGoogleAccessToken,
   } = await import("./google-token");
 
-  return getValidSkipperGoogleAccessToken();
+  return getValidSkipperGoogleAccessToken(signal);
 }
 
 describe("SKIPPER mailbox and scope enforcement", () => {
@@ -270,3 +308,175 @@ describe("SKIPPER mailbox and scope enforcement", () => {
     );
   });
 });
+
+
+describe("SKIPPER cancellation enforcement", () => {
+  beforeEach(() => {
+    row = {
+      id: "test-credential",
+      agentId: AGENT,
+      provider: "skipper_google",
+      refreshTokenEnc: "enc:test-refresh",
+      accessTokenEnc: "enc:test-access",
+      expiresAt: new Date(0),
+      scopesJson: JSON.stringify(SCOPES),
+    };
+
+    calls = [];
+    reads = [];
+    writes = [];
+  });
+
+  it("rejects an already cancelled request", async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    await assert.rejects(() => resolve(controller.signal));
+
+    assert.equal(reads.length, 0);
+    assert.equal(calls.length, 0);
+    assert.equal(writes.length, 0);
+  });
+
+  it("propagates cancellation during OAuth refresh", async () => {
+    const originalFetch = globalThis.fetch;
+    const controller = new AbortController();
+
+    try {
+      globalThis.fetch = async (input, init) => {
+        calls.push(String(input));
+
+        assert.equal(init?.redirect, "error");
+        assert.ok(init?.signal);
+
+        controller.abort();
+        init.signal.throwIfAborted();
+
+        throw new Error("Unexpected continuation");
+      };
+
+      await assert.rejects(() => resolve(controller.signal));
+
+      assert.equal(calls.length, 1);
+      assert.equal(writes.length, 0);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("rejects cancellation during response parsing", async () => {
+    const originalFetch = globalThis.fetch;
+    const controller = new AbortController();
+
+    try {
+      globalThis.fetch = async (input, init) => {
+        calls.push(String(input));
+
+        return {
+          ok: true,
+          status: 200,
+          json: async () => {
+            controller.abort();
+            init?.signal?.throwIfAborted();
+          },
+        } as Response;
+      };
+
+      await assert.rejects(() => resolve(controller.signal));
+
+      assert.equal(calls.length, 1);
+      assert.equal(writes.length, 0);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("rejects malformed dedicated OAuth responses", async () => {
+    const originalFetch = globalThis.fetch;
+
+    try {
+      globalThis.fetch = async () =>
+        new Response("invalid-json", { status: 200 });
+
+      await assert.rejects(() => resolve());
+
+      assert.equal(writes.length, 0);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("fails closed when mailbox verification is cancelled", async () => {
+    const originalFetch = globalThis.fetch;
+    const controller = new AbortController();
+
+    row.expiresAt = new Date(Date.now() + 3600000);
+
+    try {
+      globalThis.fetch = async (input, init) => {
+        calls.push(String(input));
+
+        assert.equal(init?.redirect, "error");
+        assert.ok(init?.signal);
+
+        controller.abort();
+        init.signal.throwIfAborted();
+
+        throw new Error("Unexpected continuation");
+      };
+
+      assert.equal(await resolve(controller.signal), null);
+      assert.equal(calls.length, 1);
+      assert.equal(writes.length, 0);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("enforces the independent OAuth request timeout", async () => {
+    const originalFetch = globalThis.fetch;
+    const keepAlive = setInterval(() => {}, 1000);
+
+    try {
+      globalThis.fetch = async (input, init) => {
+        calls.push(String(input));
+
+        const signal = init?.signal;
+        assert.ok(signal);
+
+        return await new Promise<Response>((_, reject) => {
+          if (signal.aborted) {
+            reject(signal.reason);
+            return;
+          }
+
+          signal.addEventListener(
+            "abort",
+            () => reject(signal.reason),
+            { once: true }
+          );
+        });
+      };
+
+      await assert.rejects(
+        () => resolve(),
+        { name: "TimeoutError" }
+      );
+
+      assert.equal(calls.length, 1);
+      assert.equal(writes.length, 0);
+    } finally {
+      clearInterval(keepAlive);
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
+
+
+async function getSyntheticSkipperDb() {
+  const synthetic = require(
+    "SKIPPER_TEST_SYNTHETIC_DB"
+  );
+
+  return synthetic.getDb();
+}

@@ -18,14 +18,134 @@ type EmailRecord = {
   createdAt: string;
 };
 
+type IncomingCorrespondence = {
+  id: string;
+  subject: string;
+  bodyText: string;
+  receivedAt: string;
+  classification: string;
+  reviewStatus: string;
+  gmailThreadId: string;
+};
+
 export default function EmailsSentPage() {
   const router = useRouter();
   const [emails, setEmails] = useState<EmailRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [syncStatus, setSyncStatus] = useState("");
+  const [syncCursor, setSyncCursor] = useState<string | null>(null);
+  const [incomingRevision, setIncomingRevision] = useState(0);
+
+  async function syncMailbox() {
+    if (syncing) return;
+
+    setSyncing(true);
+    setSyncStatus("Retrieving SKIPPER correspondence...");
+
+    try {
+      const response = await fetch(
+        "/api/admin/emails-sent/sync",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pageToken: syncCursor }),
+          cache: "no-store",
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || "Mailbox synchronization unavailable."
+        );
+      }
+
+      setSyncCursor(
+        typeof data.nextPageToken === "string"
+          ? data.nextPageToken
+          : null
+      );
+
+      setSyncStatus(
+        `${data.processed} messages processed. ` +
+        (data.nextPageToken
+          ? "More correspondence is available."
+          : "Mailbox page retrieval complete.")
+      );
+
+      setIncomingRevision(value => value + 1);
+
+    } catch (error) {
+      setSyncStatus(
+        error instanceof Error
+          ? error.message
+          : "Mailbox synchronization unavailable."
+      );
+    } finally {
+      setSyncing(false);
+    }
+  }
   const [error, setError] = useState("");
   const [selectedAddress, setSelectedAddress] = useState<string | null>(null);
   const addressKey = (address: string) => address.trim().toLowerCase();
   const [history, setHistory] = useState<{ address: string; records: EmailRecord[]; error: string } | null>(null);
+  const [incoming, setIncoming] = useState<{
+    address: string;
+    messages: IncomingCorrespondence[];
+    truncated: boolean;
+    error: string;
+  } | null>(null);
+
+  useEffect(() => {
+    setIncoming(null);
+    if (!selectedAddress) return;
+
+    const address = selectedAddress;
+    const controller = new AbortController();
+
+    async function loadIncoming() {
+      try {
+        const response = await fetch(
+          "/api/admin/emails-sent/incoming?recipient=" +
+            encodeURIComponent(address),
+          {
+            signal: controller.signal,
+            cache: "no-store",
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok || !Array.isArray(data.messages)) {
+          throw new Error("Incoming correspondence unavailable.");
+        }
+
+        if (!controller.signal.aborted) {
+          setIncoming({
+            address,
+            messages: data.messages,
+            truncated: data.truncated === true,
+            error: "",
+          });
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setIncoming({
+            address,
+            messages: [],
+            truncated: false,
+            error: "Incoming correspondence is unavailable.",
+          });
+        }
+      }
+    }
+
+    void loadIncoming();
+    return () => controller.abort();
+  }, [selectedAddress, incomingRevision]);
+
   const addressHistory = history?.address === selectedAddress ? history?.records ?? [] : [];
   useEffect(() => {
     if (!selectedAddress) return;
@@ -97,13 +217,45 @@ export default function EmailsSentPage() {
         </Link>
       </div>
       <div className="p-6">
+        <div className="mb-5 rounded-lg border border-cyan-500/40 bg-black/40 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-semibold text-cyan-300">
+                SKIPPER Mailbox
+              </h2>
+              <p className="mt-1 text-xs text-slate-400">
+                Read-only correspondence synchronization.
+                No emails will be transmitted.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={syncMailbox}
+              className="rounded-lg border border-cyan-400/50 px-4 py-2 text-sm text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-50"
+            >
+              {syncing
+                ? "Synchronizing..."
+                : syncCursor
+                  ? "Retrieve Next Page"
+                  : "Sync SKIPPER Mailbox"}
+            </button>
+          </div>
+
+          {syncStatus && (
+            <p role="status" className="mt-3 text-sm text-slate-300">
+              {syncStatus}
+            </p>
+          )}
+        </div>
         {selectedAddress !== null && !loading && !error && (
           <section className="mb-6 rounded-lg border border-cyan-500/40 bg-black/40 p-4">
             <div className="flex items-center justify-between gap-3 flex-wrap">
-              <h2 className="font-semibold break-all">{selectedAddress} — outbound correspondence</h2>
+              <h2 className="font-semibold break-all">{selectedAddress} — correspondence history</h2>
               <button type="button" onClick={() => setSelectedAddress(null)} className="text-cyan-300 underline">Close history</button>
             </div>
-            <p className="text-xs text-slate-300 mt-2">Showing up to 500 outbound records for this address. Incoming replies are not connected yet. SENT means submitted to the provider, not confirmed delivered.</p>
+            <p className="text-xs text-slate-300 mt-2">Showing up to 500 outbound records for this address. SENT means submitted to the provider, not confirmed delivered.</p>
             {history?.address !== selectedAddress ? <p role="status">Loading correspondence…</p> : history.error ? <p role="alert" className="text-red-300">{history.error}</p> : addressHistory.length === 0 ? <p>No outbound records found.</p> : null}
             {addressHistory.map(record => (
               <div key={record.id} className="mt-3 border-t border-slate-700 pt-3">
@@ -113,6 +265,80 @@ export default function EmailsSentPage() {
                 {(record.status === "FAILED" || record.status === "BOUNCED") && <div role="alert" className="text-sm text-red-300 mt-1">Delivery alert: {record.failureReason || record.status}</div>}
               </div>
             ))}
+            <div className="mt-6 border-t border-cyan-500/40 pt-5">
+              <h3 className="text-lg font-semibold text-cyan-300">
+                Incoming correspondence
+              </h3>
+
+              <p className="mt-1 text-xs text-slate-400">
+                Sender matches are not proof of authenticated identity.
+                Payment claims require independent verification.
+              </p>
+
+              {incoming?.address !== selectedAddress ? (
+                <p role="status" className="mt-3 text-sm">
+                  Loading incoming correspondence...
+                </p>
+              ) : incoming.error ? (
+                <p role="alert" className="mt-3 text-sm text-amber-300">
+                  {incoming.error}
+                </p>
+              ) : (
+                <>
+                  {incoming.messages.length === 0 && (
+                    <p className="mt-3 text-sm text-slate-300">
+                      No stored incoming correspondence found.
+                    </p>
+                  )}
+
+                  {incoming.messages.map(message => (
+                    <article
+                      key={message.id}
+                      className="mt-3 rounded-lg border border-cyan-500/20 bg-slate-900/60 p-4"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-cyan-300">
+                          INCOMING
+                        </span>
+                        <span className="text-xs text-slate-400">
+                          {new Date(message.receivedAt).toLocaleString()}
+                        </span>
+                      </div>
+
+                      <h4 className="mt-2 font-medium break-words">
+                        {message.subject || "(No subject)"}
+                      </h4>
+
+                      <div className="mt-2 text-xs text-slate-400">
+                        {message.classification === "THREAD_ADDRESS_MATCH"
+                          ? "Associated outreach thread"
+                          : "Registered sender address match"}
+                        {" · "}
+                        {message.reviewStatus === "PENDING"
+                          ? "Awaiting review"
+                          : message.reviewStatus}
+                      </div>
+
+                      <details className="mt-3">
+                        <summary className="cursor-pointer text-sm text-cyan-300">
+                          Read incoming message
+                        </summary>
+                        <p className="mt-3 whitespace-pre-wrap break-words text-sm text-slate-200">
+                          {message.bodyText || "No plain-text content available."}
+                        </p>
+                      </details>
+                    </article>
+                  ))}
+
+                  {incoming.truncated && (
+                    <p className="mt-3 text-xs text-amber-300">
+                      Showing the latest 100 incoming messages.
+                      Older correspondence is not displayed.
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
           </section>
         )}
         {loading ? (
