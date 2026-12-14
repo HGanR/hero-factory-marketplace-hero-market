@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id";
-import { getDb } from "@/lib/db";
+import { getSchemaDb as getDb } from "@/lib/db";
 import { ExecutiveChatBodySchema } from "@/lib/executive-agent/executive-agent-chat-request";
 import { runExecutiveOrchestrator } from "@/lib/executive-agent/executive-agent-orchestrator";
 import { insertExecutiveQuestionHistory } from "@/lib/executive-agent/executive-question-history-store";

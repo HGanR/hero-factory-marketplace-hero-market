@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id";
-import { getDb } from "@/lib/db";
+import { getSchemaDb as getDb } from "@/lib/db";
 import { insertExecutiveAgentAuditLog } from "@/lib/executive-agent/executive-agent-audit";
 import { buildPendingClientsClaudeHandoff } from "@/lib/executive-agent/pending-clients-handoff";
 import { listPendingClientsQueue } from "@/lib/executive-agent/pending-clients-queue";

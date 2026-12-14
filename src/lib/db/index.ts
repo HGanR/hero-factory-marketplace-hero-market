@@ -1,5 +1,6 @@
 // src/lib/db/index.ts
 import { drizzle } from "drizzle-orm/mysql2";
+import * as schema from "./schema";
 import mysql from "mysql2/promise";
 import { mysql2ConnectionOptionsFromUrl } from "@/lib/db/mysql2-connection-options";
 
@@ -55,14 +56,24 @@ export const getDb = async () => {
   return drizzle(conn);
 };
 
+// Explicit schema-aware access without changing the shared getDb contract.
+export const getSchemaDb = async () => {
+  const conn = await getConnection();
+  return drizzle(conn, { schema, mode: "default" });
+};
+
 export { withDbTimeout } from "@/lib/db/db-timeout";
 
 
 
 // Dedicated connection for atomic operations; never share a transaction with another request.
-export async function withIsolatedDb<T>(run: (db: ReturnType<typeof drizzle>) => Promise<T>): Promise<T> {
+function createIsolatedDrizzle(conn: mysql.Connection) {
+  return drizzle(conn);
+}
+
+export async function withIsolatedDb<T>(run: (db: ReturnType<typeof createIsolatedDrizzle>) => Promise<T>): Promise<T> {
   if (!process.env.DATABASE_URL) throw new Error("Database unavailable");
   const options = mysql2ConnectionOptionsFromUrl(process.env.DATABASE_URL);
   const conn = typeof options === "string" ? await mysql.createConnection(options) : await mysql.createConnection(options);
-  try { return await run(drizzle(conn)); } finally { await conn.end(); }
+  try { return await run(createIsolatedDrizzle(conn)); } finally { await conn.end(); }
 }

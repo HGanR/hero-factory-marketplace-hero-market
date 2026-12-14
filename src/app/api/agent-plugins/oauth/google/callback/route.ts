@@ -1,7 +1,10 @@
+import { consumeSkipperOAuthState } from "@/lib/agent-plugins/skipper-oauth-replay";
+import { getSkipperOAuthSessionBinding } from "@/lib/agent-plugins/skipper-oauth-session";
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { and, eq } from "drizzle-orm";
 import { requireUserId } from "@/lib/auth";
+import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id";
 import { canAccessAgent } from "@/lib/agents/agent-access";
 import { verifyAgentPluginOAuthState } from "@/lib/agent-plugins/oauth-state";
 import { getGoogleAgentClientId, getGoogleAgentClientSecret, getGoogleAgentRedirectUri } from "@/lib/agent-plugins/google-config";
@@ -13,6 +16,7 @@ import { agentPluginCredentials } from "@/lib/db/schema";
 import { sanitizeOAuthReturnPath } from "@/lib/social/oauth-return-to";
 
 const PROVIDER_GOOGLE = "google";
+const PROVIDER_SKIPPER_GOOGLE = "skipper_google";
 
 export async function GET(req: NextRequest) {
   try {
@@ -37,10 +41,73 @@ export async function GET(req: NextRequest) {
     }
 
     const agentId = state.agentId;
+    // Dedicated SKIPPER OAuth requires executive authority.
+    if (agentId === process.env.SKIPPER_OUTREACH_AGENT_ID?.trim()) {
+      const executiveAdminId = await getExecutiveAdminUserId(req);
+
+      if (
+        executiveAdminId == null ||
+        String(executiveAdminId) !== String(userId)
+      ) {
+        return NextResponse.json(
+          { error: "Executive administrator authorization required" },
+          { status: 403 }
+        );
+      }
+    }
+
     const ok = await canAccessAgent(agentId, userId);
     if (!ok) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
     const dedicated = agentId === process.env.SKIPPER_OUTREACH_AGENT_ID?.trim() ? getSkipperGoogleConfig() : null;
+    let verifier: string | undefined;
+
+    if (Boolean(dedicated) !== Boolean(state.skipperChallenge)) {
+      return NextResponse.json(
+        { error: "OAuth mode mismatch" },
+        { status: 400 }
+      );
+    }
+
+    if (dedicated) {
+      verifier = req.cookies.get("__Host-skipper-oauth")?.value;
+
+      if (!verifier || !/^[A-Za-z0-9_-]{43}$/.test(verifier)) {
+        return NextResponse.json(
+          { error: "Missing OAuth browser verification" },
+          { status: 400 }
+        );
+      }
+
+      const challenge = crypto.createHash("sha256")
+        .update(verifier).digest("base64url");
+
+      if (challenge !== state.skipperChallenge) {
+        return NextResponse.json(
+          { error: "Invalid OAuth browser verification" },
+          { status: 400 }
+        );
+      }
+    }
+
+    if (dedicated) {
+      const binding = state.skipperChallenge
+        ? getSkipperOAuthSessionBinding(req, state.skipperChallenge)
+        : null;
+
+      if (!binding || !state.skipperSessionBinding ||
+          binding !== state.skipperSessionBinding) {
+        return NextResponse.json(
+          { error: "OAuth session verification failed" },
+          { status: 403 }
+        );
+      }
+    }
+
+    const provider = dedicated
+      ? PROVIDER_SKIPPER_GOOGLE
+      : PROVIDER_GOOGLE;
+
     const clientId = dedicated?.clientId ?? getGoogleAgentClientId();
     const clientSecret = dedicated?.clientSecret ?? getGoogleAgentClientSecret();
     if (!clientId || !clientSecret) {
@@ -54,6 +121,21 @@ export async function GET(req: NextRequest) {
       redirect_uri: dedicated?.redirectUri ?? getGoogleAgentRedirectUri(),
       grant_type: "authorization_code",
     });
+
+    if (dedicated) {
+      const consumed = await consumeSkipperOAuthState(stateRaw);
+
+      if (!consumed) {
+        return NextResponse.json(
+          {
+            error: "OAuth state already consumed or verification unavailable. Restart authorization."
+          },
+          { status: 409 }
+        );
+      }
+    }
+
+    if (verifier) body.set("code_verifier", verifier);
 
     const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
@@ -108,7 +190,7 @@ export async function GET(req: NextRequest) {
       .select()
       .from(agentPluginCredentials)
       .where(
-        and(eq(agentPluginCredentials.agentId, agentId), eq(agentPluginCredentials.provider, PROVIDER_GOOGLE))
+        and(eq(agentPluginCredentials.agentId, agentId), eq(agentPluginCredentials.provider, provider))
       )
       .limit(1);
 
@@ -124,7 +206,7 @@ export async function GET(req: NextRequest) {
       .values({
         id: rowId,
         agentId,
-        provider: PROVIDER_GOOGLE,
+        provider,
         refreshTokenEnc: refreshEnc,
         accessTokenEnc: accessEnc,
         expiresAt,
@@ -145,7 +227,22 @@ export async function GET(req: NextRequest) {
     const returnTo = sanitizeOAuthReturnPath(state.returnTo, "/app/agents");
     const sep = returnTo.includes("?") ? "&" : "?";
     const url = `${returnTo}${sep}google_connected=1&agent=${encodeURIComponent(agentId)}`;
-    return NextResponse.redirect(new URL(url, req.url).toString());
+    const response = NextResponse.redirect(
+      new URL(url, req.url).toString()
+    );
+
+    if (dedicated) {
+      response.cookies.set("__Host-skipper-oauth", "", {
+        httpOnly: true,
+        secure: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 0,
+      });
+    }
+
+    response.headers.set("Cache-Control", "no-store");
+    return response;
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Unauthorized";
     if (msg === "Unauthorized") return NextResponse.json({ error: msg }, { status: 401 });

@@ -18,17 +18,36 @@ async function matchesMailbox(token: string, mailbox: string): Promise<boolean> 
 }
 
 const PROVIDER_GOOGLE = "google";
+const PROVIDER_SKIPPER_GOOGLE = "skipper_google";
 
 /**
  * OAuth tokens for agent plugins are keyed strictly by `agentId`.
  * Never mix tokens across agents — all reads/writes filter `agentId` + `provider`.
  */
 export async function getValidGoogleAccessTokenForAgent(agentId: string): Promise<string | null> {
+  const skipperId = process.env.SKIPPER_OUTREACH_AGENT_ID?.trim();
+  if (skipperId && agentId === skipperId) return null;
+  return resolveGoogleAccessToken(agentId, null);
+}
+
+export async function getValidSkipperGoogleAccessToken(): Promise<string | null> {
+  const config = getSkipperGoogleConfig();
+  return resolveGoogleAccessToken(config.agentId, config);
+}
+
+async function resolveGoogleAccessToken(
+  agentId: string,
+  dedicated: ReturnType<typeof getSkipperGoogleConfig> | null,
+): Promise<string | null> {
+  const provider = dedicated
+    ? PROVIDER_SKIPPER_GOOGLE
+    : PROVIDER_GOOGLE;
+
   const db = await getDb();
   const [row] = await db
     .select()
     .from(agentPluginCredentials)
-    .where(and(eq(agentPluginCredentials.agentId, agentId), eq(agentPluginCredentials.provider, PROVIDER_GOOGLE)))
+    .where(and(eq(agentPluginCredentials.agentId, agentId), eq(agentPluginCredentials.provider, provider)))
     .limit(1);
 
   if (!row?.refreshTokenEnc) return null;
@@ -36,7 +55,6 @@ export async function getValidGoogleAccessTokenForAgent(agentId: string): Promis
   const refreshPlain = decryptToken(row.refreshTokenEnc);
   if (!refreshPlain) return null;
 
-  const dedicated = agentId === process.env.SKIPPER_OUTREACH_AGENT_ID?.trim() ? getSkipperGoogleConfig() : null;
   if (dedicated) {
     let scopes: unknown;
     try { scopes = JSON.parse(row.scopesJson ?? "[]"); } catch { return null; }
@@ -83,7 +101,11 @@ export async function getValidGoogleAccessTokenForAgent(agentId: string): Promis
         lastError: code,
         updatedAt: new Date(),
       })
-      .where(eq(agentPluginCredentials.id, row.id));
+      .where(and(
+        eq(agentPluginCredentials.id, row.id),
+        eq(agentPluginCredentials.agentId, agentId),
+        eq(agentPluginCredentials.provider, provider)
+      ));
     return null;
   }
 
@@ -106,7 +128,11 @@ export async function getValidGoogleAccessTokenForAgent(agentId: string): Promis
       lastError: null,
       updatedAt: new Date(),
     })
-    .where(eq(agentPluginCredentials.id, row.id));
+    .where(and(
+        eq(agentPluginCredentials.id, row.id),
+        eq(agentPluginCredentials.agentId, agentId),
+        eq(agentPluginCredentials.provider, provider)
+      ));
 
   return json.access_token;
 }

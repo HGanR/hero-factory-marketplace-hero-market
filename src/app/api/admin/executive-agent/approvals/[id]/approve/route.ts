@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id";
-import { getDb } from "@/lib/db";
+import { getSchemaDb as getDb } from "@/lib/db";
 import { executeExecutiveApprovedAction } from "@/lib/executive-agent/executive-action-executors";
 import {
   getExecutiveApprovalById,

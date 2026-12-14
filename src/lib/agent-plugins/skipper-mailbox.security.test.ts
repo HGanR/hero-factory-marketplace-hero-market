@@ -1,0 +1,272 @@
+import assert from "node:assert/strict";
+import { describe, it, beforeEach } from "node:test";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const Module = require("node:module");
+
+const AGENT = "skipper-test-agent";
+const MAILBOX = "skipper@example.invalid";
+
+const SCOPES = [
+  "https://www.googleapis.com/auth/gmail.readonly",
+  "https://www.googleapis.com/auth/gmail.compose",
+];
+
+Object.assign(process.env, {
+  NODE_ENV: "production",
+  SKIPPER_OUTREACH_AGENT_ID: AGENT,
+  SKIPPER_OUTREACH_MAILBOX: MAILBOX,
+  SKIPPER_GOOGLE_CLIENT_ID: "dedicated-test-client",
+  SKIPPER_GOOGLE_CLIENT_SECRET: "dedicated-test-secret",
+  SKIPPER_GOOGLE_REDIRECT_URI:
+    "https://example.invalid/api/agent-plugins/oauth/google/callback",
+  GOOGLE_AGENT_CLIENT_ID: "shared-test-client",
+  GOOGLE_AGENT_CLIENT_SECRET: "shared-test-secret",
+  SKIPPER_OUTREACH_SEND_ENABLED: "false",
+});
+
+delete process.env.DATABASE_URL;
+
+let row: any;
+let mailbox: string;
+let refreshResponse: any;
+let profileStatus: number;
+let refreshStatus: number;
+let calls: string[];
+let reads: any[];
+let writes: any[];
+
+const fakeDb = {
+  select() {
+    return {
+      from() {
+        return {
+          where(condition: any) {
+            reads.push(condition);
+            return {
+              async limit() {
+                return row ? [row] : [];
+              },
+            };
+          },
+        };
+      },
+    };
+  },
+  update() {
+    return {
+      set(values: any) {
+        return {
+          async where(condition: any) {
+            writes.push({ values, condition });
+          },
+        };
+      },
+    };
+  },
+};
+
+const originalLoad = Module._load;
+
+Module._load = function(
+  request: string,
+  ...args: any[]
+) {
+  if (request === "@/lib/db") {
+    return {
+      getDb: async () => fakeDb,
+    };
+  }
+
+  if (request === "@/lib/social/encrypt") {
+    return {
+      encryptToken: (value: string) => "enc:" + value,
+      decryptToken: (value: string) =>
+        value?.startsWith("enc:")
+          ? value.slice(4)
+          : null,
+    };
+  }
+
+  return originalLoad.call(this, request, ...args);
+};
+
+globalThis.fetch = async (input, init) => {
+  const url = String(input);
+  calls.push(url);
+
+  if (url === "https://oauth2.googleapis.com/token") {
+    const body = new URLSearchParams(
+      String(init?.body)
+    );
+
+    assert.equal(
+      body.get("client_id"),
+      "dedicated-test-client"
+    );
+
+    assert.equal(
+      body.get("client_secret"),
+      "dedicated-test-secret"
+    );
+
+    assert.equal(
+      body.get("refresh_token"),
+      "test-refresh"
+    );
+
+    return Response.json(refreshResponse, {
+      status: refreshStatus,
+    });
+  }
+
+  if (
+    url ===
+    "https://gmail.googleapis.com/gmail/v1/users/me/profile"
+  ) {
+    return Response.json({
+      emailAddress: mailbox,
+    }, { status: profileStatus });
+  }
+
+  throw new Error("TEST GUARD: Unexpected HTTP request");
+};
+
+async function resolve() {
+  const {
+    getValidSkipperGoogleAccessToken,
+  } = await import("./google-token");
+
+  return getValidSkipperGoogleAccessToken();
+}
+
+describe("SKIPPER mailbox and scope enforcement", () => {
+  beforeEach(() => {
+    row = {
+      id: "test-credential",
+      agentId: AGENT,
+      provider: "skipper_google",
+      refreshTokenEnc: "enc:test-refresh",
+      accessTokenEnc: "enc:test-access",
+      expiresAt: new Date(Date.now() + 3600000),
+      scopesJson: JSON.stringify(SCOPES),
+    };
+
+    mailbox = MAILBOX;
+    profileStatus = 200;
+    refreshStatus = 200;
+
+    refreshResponse = {
+      access_token: "refreshed-access",
+      expires_in: 3600,
+      scope: SCOPES.join(" "),
+    };
+
+    calls = [];
+    reads = [];
+    writes = [];
+  });
+
+  it("accepts the verified dedicated mailbox", async () => {
+    assert.equal(await resolve(), "test-access");
+    assert.equal(reads.length, 1);
+    assert.equal(calls.length, 1);
+    assert.equal(writes.length, 0);
+  });
+
+  it("rejects an incorrect mailbox", async () => {
+    mailbox = "other@example.invalid";
+    assert.equal(await resolve(), null);
+    assert.equal(writes.length, 0);
+  });
+
+  it("rejects unavailable mailbox verification", async () => {
+    profileStatus = 403;
+    assert.equal(await resolve(), null);
+    assert.equal(writes.length, 0);
+  });
+
+  it("rejects missing credential records", async () => {
+    row = null;
+    assert.equal(await resolve(), null);
+    assert.equal(calls.length, 0);
+  });
+
+  it("rejects missing refresh credentials", async () => {
+    row.refreshTokenEnc = null;
+    assert.equal(await resolve(), null);
+    assert.equal(calls.length, 0);
+  });
+
+  it("rejects malformed stored scopes", async () => {
+    row.scopesJson = "invalid-json";
+    assert.equal(await resolve(), null);
+    assert.equal(calls.length, 0);
+  });
+
+  it("rejects insufficient stored scopes", async () => {
+    row.scopesJson = JSON.stringify([SCOPES[0]]);
+    assert.equal(await resolve(), null);
+    assert.equal(calls.length, 0);
+  });
+
+  it("rejects excessive stored scopes", async () => {
+    row.scopesJson = JSON.stringify([
+      ...SCOPES,
+      "https://mail.google.com/",
+    ]);
+
+    assert.equal(await resolve(), null);
+    assert.equal(calls.length, 0);
+  });
+
+  it("refreshes expired dedicated credentials", async () => {
+    row.expiresAt = new Date(0);
+
+    assert.equal(
+      await resolve(),
+      "refreshed-access"
+    );
+
+    assert.equal(calls.length, 2);
+    assert.equal(writes.length, 1);
+
+    assert.equal(
+      writes[0].values.accessTokenEnc,
+      "enc:refreshed-access"
+    );
+  });
+
+  it("rejects excessive refreshed scopes", async () => {
+    row.expiresAt = new Date(0);
+
+    refreshResponse.scope =
+      SCOPES.join(" ") + " https://mail.google.com/";
+
+    assert.equal(await resolve(), null);
+    assert.equal(writes.length, 0);
+  });
+
+  it("rejects incorrect refreshed mailbox", async () => {
+    row.expiresAt = new Date(0);
+    mailbox = "other@example.invalid";
+
+    assert.equal(await resolve(), null);
+    assert.equal(writes.length, 0);
+  });
+
+  it("fails closed when refresh is denied", async () => {
+    row.expiresAt = new Date(0);
+    refreshStatus = 400;
+    refreshResponse = { error: "invalid_grant" };
+
+    assert.equal(await resolve(), null);
+    assert.equal(writes.length, 1);
+    assert.ok(writes[0].values.lastError);
+    assert.equal(
+      writes[0].values.accessTokenEnc,
+      undefined
+    );
+  });
+});

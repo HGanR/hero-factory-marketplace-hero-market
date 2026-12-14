@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id";
-import { getDb } from "@/lib/db";
+import { getSchemaDb as getDb } from "@/lib/db";
 import { executeGovernedAutomationForAdmin } from "@/lib/executive-agent/executive-automation-service";
 
 export const dynamic = "force-dynamic";

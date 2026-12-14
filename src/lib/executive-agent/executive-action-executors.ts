@@ -1,7 +1,7 @@
 import "server-only";
 import { reserveSkipperSend } from "@/lib/executive-agent/skipper-send-reservation";
 import { getSkipperGoogleConfig } from "@/lib/executive-agent/skipper-google-config";
-import { getValidGoogleAccessTokenForAgent } from "@/lib/agent-plugins/google-token";
+import { getValidSkipperGoogleAccessToken } from "@/lib/agent-plugins/google-token";
 
 import { randomUUID } from "crypto";
 import { eq, and, or, sql } from "drizzle-orm";
@@ -848,7 +848,7 @@ export const EXECUTIVE_ACTION_EXECUTORS: Record<ExecutiveWriteActionName, Execut
       return { ok: false, status: "not_configured", message: "SKIPPER outreach transmission is disabled." };
     }
     const config = getSkipperGoogleConfig();
-    const token = await getValidGoogleAccessTokenForAgent(config.agentId);
+    const token = await getValidSkipperGoogleAccessToken();
     if (!token) return { ok: false, status: "failed", message: "Verified SKIPPER mailbox unavailable." };
     const reservationId = await reserveSkipperSend(ctx.db, { ...parsed.data, approvalId: ctx.approvalId });
     try {

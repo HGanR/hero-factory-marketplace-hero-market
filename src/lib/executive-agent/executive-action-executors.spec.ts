@@ -135,7 +135,9 @@ describe("executor registry", () => {
     const src = readFileSync(p, "utf8");
     const mapStart = src.indexOf("export const EXECUTIVE_ACTION_EXECUTORS");
     assert.ok(mapStart > 0);
-    const mapSlice = src.slice(mapStart, mapStart + 4000);
+    const mapEnd = src.indexOf("\n};", mapStart);
+    assert.ok(mapEnd > mapStart, "Executor registry closing boundary missing");
+    const mapSlice = src.slice(mapStart, mapEnd);
     for (const name of WRITE_ACTION_NAMES) {
       assert.match(mapSlice, new RegExp(`\\b${name}\\s*:`), `missing executor key: ${name}`);
     }

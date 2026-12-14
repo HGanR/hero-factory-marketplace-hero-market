@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id";
-import { getDb } from "@/lib/db";
+import { getSchemaDb as getDb } from "@/lib/db";
 import { insertExecutiveAgentAuditLog } from "@/lib/executive-agent/executive-agent-audit";
 import { insertExecutiveApproval } from "@/lib/executive-agent/executive-agent-approvals-store";
 import { isWriteAction } from "@/lib/executive-agent/executive-agent-policy";
