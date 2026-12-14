@@ -1,3 +1,4 @@
+import { assertSkipperOAuthEncryption, encryptSkipperOAuthToken, decryptSkipperOAuthToken } from "./skipper-oauth-encryption";
 import { eq, and, sql, isNull } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import {
@@ -68,6 +69,7 @@ export async function getValidSkipperGoogleAccessToken(
 ): Promise<string | null> {
   signal?.throwIfAborted();
 
+  assertSkipperOAuthEncryption();
   const config = getSkipperGoogleConfig();
 
   const deadline = AbortSignal.timeout(
@@ -171,7 +173,7 @@ async function resolveGoogleAccessToken(
       )
     : credentialIdentity;
 
-  const refreshPlain = decryptToken(row.refreshTokenEnc);
+  const refreshPlain = (dedicated ? decryptSkipperOAuthToken(row.refreshTokenEnc, agentId, "refresh") : decryptToken(row.refreshTokenEnc));
   if (!refreshPlain) return null;
 
   if (dedicated) {
@@ -188,7 +190,7 @@ async function resolveGoogleAccessToken(
   const expiresMs = row.expiresAt ? new Date(row.expiresAt).getTime() : 0;
 
   if (row.accessTokenEnc && expiresMs > now + skewMs) {
-    const access = decryptToken(row.accessTokenEnc);
+    const access = (dedicated ? decryptSkipperOAuthToken(row.accessTokenEnc, agentId, "access") : decryptToken(row.accessTokenEnc));
     if (access) {
       if (!dedicated) return access;
 
@@ -282,7 +284,7 @@ async function resolveGoogleAccessToken(
   }
   signal?.throwIfAborted();
 
-  const accessEnc = encryptToken(json.access_token);
+  const accessEnc = (dedicated ? encryptSkipperOAuthToken(json.access_token, agentId, "access") : encryptToken(json.access_token));
   const expSec = typeof json.expires_in === "number" ? json.expires_in : 3600;
   const newExpires = new Date(now + expSec * 1000);
 
