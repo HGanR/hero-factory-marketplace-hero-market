@@ -148,3 +148,12 @@ export function assertSafeExecutiveCampaignSyncInput(input: SyncBentleyLaunchInp
     throw new Error("INVARIANT: executive campaign sync must not set content360PlatformSchedule");
   }
 }
+
+/** Exact, single-recipient outreach proposal. Never accepts arbitrary headers or a Gmail draft ID. */
+export const SendMemberOutreachEmailPayloadSchema = z.object({
+  memberId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  recipientEmail: z.string().max(254).email().regex(/^[^\s,;<>\r\n]+$/),
+  subject: z.string().min(1).max(200).refine(v => v.trim().length > 0 && !/[\x00-\x1f\x7f]/.test(v)),
+  bodyText: z.string().min(1).max(12000).refine(v => v.trim().length > 0 && !v.includes("\0")),
+  purpose: z.enum(["initial_outreach", "follow_up"]),
+}).strict();
