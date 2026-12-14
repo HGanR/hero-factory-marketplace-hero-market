@@ -1,7 +1,7 @@
 import "server-only";
 
 import { randomUUID } from "crypto";
-import { eq, and } from "drizzle-orm";
+import { eq, and, or, sql } from "drizzle-orm";
 import type { MySql2Database } from "drizzle-orm/mysql2";
 import * as schema from "@/lib/db/schema";
 import { aiAgents, campaigns, clients, clientNotes, executiveAgentApprovals } from "@/lib/db/schema";
@@ -811,10 +811,25 @@ export const EXECUTIVE_ACTION_EXECUTORS: Record<ExecutiveWriteActionName, Execut
   recordSmartTrustResolutionCheckpoint: runRecordSmartTrustResolutionCheckpoint,
   delegateOperationalTask: runDelegateOperationalTask,
   escalateOperationalTask: runEscalateOperationalTask,
-  sendMemberOutreachEmail: async (_ctx, payload) => {
+  sendMemberOutreachEmail: async (ctx, payload) => {
     const parsed = SendMemberOutreachEmailPayloadSchema.safeParse(payload);
     if (!parsed.success) return { ok: false, status: "failed", message: "Invalid single-member outreach payload." };
-    return { ok: false, status: "not_configured", message: "SKIPPER outreach is disabled until mailbox binding, recipient checks and duplicate protection are configured." };
+    const { memberId, recipientEmail, subject, bodyText, purpose } = parsed.data;
+    const [member] = await ctx.db.select({ email: schema.marketplaceUsers.email })
+      .from(schema.marketplaceUsers).where(eq(schema.marketplaceUsers.id, memberId)).limit(1);
+    if (!member || member.email !== recipientEmail) {
+      return { ok: false, status: "failed", message: "Recipient does not match the registered member address." };
+    }
+    const history = await ctx.db.select({ status: schema.emailNotifications.status, emailType: schema.emailNotifications.emailType, subject: schema.emailNotifications.subject, body: schema.emailNotifications.body })
+      .from(schema.emailNotifications)
+      .where(or(eq(schema.emailNotifications.userId, memberId), sql`LOWER(TRIM(${schema.emailNotifications.recipientEmail})) = LOWER(${recipientEmail})`));
+    if (history.some(row => row.status === "BOUNCED")) {
+      return { ok: false, status: "failed", message: "Delivery bounce on record; review correspondence before outreach." };
+    }
+    if (history.some(row => row.emailType === "SKIPPER_OUTREACH" && (row.status === "PENDING" || row.status === "SENT") && (purpose === "initial_outreach" || (row.subject === subject && row.body === bodyText)))) {
+      return { ok: false, status: "failed", message: "Existing outreach found; review correspondence before proposing a new message." };
+    }
+    return { ok: false, status: "not_configured", message: "Recipient and historical checks passed. Sending remains disabled pending mailbox binding and atomic send reservation." };
   },
   updateClientStatus: async () => ({
     ok: false,
