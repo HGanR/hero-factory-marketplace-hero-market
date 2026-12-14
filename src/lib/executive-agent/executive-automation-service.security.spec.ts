@@ -31,12 +31,12 @@ describe("governed automation approval execution security", () => {
   });
 
   it("claims only pending approvals with one conditional database update", () => {
-    assert.match(storeSource, /claimExecutiveApproval[\\s\\S]*?transitionPendingExecutiveApproval/);
+    assert.match(storeSource, /claimExecutiveApproval[\s\S]*?transitionPendingExecutiveApproval/);
     assert.match(
       storeSource,
-      /eq\\(executiveAgentApprovals\\.status,\\s*"pending"\\)[\\s\\S]*?affectedRows\\s*===\\s*1/,
+      /eq\(executiveAgentApprovals\.status,\s*"pending"\)[\s\S]*?affectedRows\s*===\s*1/,
     );
-    assert.match(serviceSource, /claimExecutiveApproval\\(db,\\s*row\\.id,\\s*input\\.adminUserId\\)/);
+    assert.match(serviceSource, /claimExecutiveApproval\(db,\s*row\.id,\s*input\.adminUserId\)/);
   });
 
   it("returns conflict when another request already claimed the approval", () => {
@@ -46,7 +46,7 @@ describe("governed automation approval execution security", () => {
     assert.ok(claimIndex >= 0);
     assert.ok(conflictIndex > claimIndex);
     assert.ok(executeIndex > conflictIndex);
-    assert.match(serviceSource.slice(claimIndex, executeIndex), /if \\(!claimed\\)/);
+    assert.match(serviceSource.slice(claimIndex, executeIndex), /if \(!claimed\)/);
     assert.match(serviceSource.slice(claimIndex, executeIndex), /code: "INVALID_STATE"/);
   });
 
@@ -64,20 +64,20 @@ describe("governed automation approval execution security", () => {
   });
 
   it("never resets a claimed approval to pending in the governed execution service", () => {
-    assert.doesNotMatch(serviceSource, /setExecutiveApprovalStatus\\([\\s\\S]{0,180}?"pending"/);
+    assert.doesNotMatch(serviceSource, /setExecutiveApprovalStatus\([\s\S]{0,180}?"pending"/);
     assert.match(serviceSource, /claimExecutiveApproval/);
   });
 
   it("keeps the existing approval API on the same atomic claim helper", () => {
-    assert.match(approveRouteSource, /claimExecutiveApproval\\(db,\\s*id,\\s*adminUserId\\)/);
-    assert.match(approveRouteSource, /already claimed[\\s\\S]{0,100}409/);
+    assert.match(approveRouteSource, /claimExecutiveApproval\(db,\s*id,\s*adminUserId\)/);
+    assert.match(approveRouteSource, /already claimed[\s\S]{0,100}409/);
   });
 
   it("validates policy and human confirmation before consuming the approval", () => {
     const prepareIndex = serviceSource.indexOf("prepareGovernedAutomationExecution({");
     const claimIndex = serviceSource.indexOf("claimExecutiveApproval(db, row.id");
     assert.ok(prepareIndex >= 0 && claimIndex > prepareIndex);
-    assert.match(serviceSource.slice(prepareIndex, claimIndex), /humanConfirmed: input\\.humanConfirmed/);
-    assert.match(serviceSource.slice(prepareIndex, claimIndex), /if \\(!prepared\\.ok\\)/);
+    assert.match(serviceSource.slice(prepareIndex, claimIndex), /humanConfirmed: input\.humanConfirmed/);
+    assert.match(serviceSource.slice(prepareIndex, claimIndex), /if \(!prepared\.ok\)/);
   });
 });
