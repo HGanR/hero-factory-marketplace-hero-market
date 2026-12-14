@@ -4,17 +4,12 @@ import { canAccessAgent } from "@/lib/agents/agent-access";
 import { createAgentPluginOAuthState } from "@/lib/agent-plugins/oauth-state";
 import { GOOGLE_AGENT_SCOPES } from "@/lib/agent-plugins/registry";
 import { getGoogleAgentClientId, getGoogleAgentRedirectUri, isGoogleAgentOAuthConfigured } from "@/lib/agent-plugins/google-config";
+import { getSkipperGoogleConfig } from "@/lib/executive-agent/skipper-google-config";
 import { sanitizeOAuthReturnPath } from "@/lib/social/oauth-return-to";
 
 export async function GET(req: NextRequest) {
   try {
     const userId = requireUserId(req);
-    if (!isGoogleAgentOAuthConfigured()) {
-      return NextResponse.json(
-        { error: "Google agent OAuth is not configured (set GOOGLE_AGENT_CLIENT_ID and GOOGLE_AGENT_CLIENT_SECRET)." },
-        { status: 503 }
-      );
-    }
 
     const { searchParams } = new URL(req.url);
     const agentId = searchParams.get("agentId")?.trim() ?? "";
@@ -33,17 +28,23 @@ export async function GET(req: NextRequest) {
       returnTo,
     });
 
-    const clientId = getGoogleAgentClientId()!;
-    const redirectUri = getGoogleAgentRedirectUri();
+    const isSkipper = agentId === process.env.SKIPPER_OUTREACH_AGENT_ID?.trim();
+    const dedicated = isSkipper ? getSkipperGoogleConfig() : null;
+    if (!dedicated && !isGoogleAgentOAuthConfigured()) {
+      return NextResponse.json({ error: "Google agent OAuth is not configured." }, { status: 503 });
+    }
+    const clientId = dedicated?.clientId ?? getGoogleAgentClientId()!;
+    const redirectUri = dedicated?.redirectUri ?? getGoogleAgentRedirectUri();
 
     const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
     auth.searchParams.set("client_id", clientId);
     auth.searchParams.set("redirect_uri", redirectUri);
     auth.searchParams.set("response_type", "code");
-    auth.searchParams.set("scope", GOOGLE_AGENT_SCOPES.join(" "));
+    auth.searchParams.set("scope", (dedicated?.scopes ?? GOOGLE_AGENT_SCOPES).join(" "));
     auth.searchParams.set("access_type", "offline");
     auth.searchParams.set("prompt", "consent");
     auth.searchParams.set("state", state);
+    if (dedicated) auth.searchParams.set("login_hint", dedicated.mailbox);
 
     return NextResponse.redirect(auth.toString());
   } catch (e) {
