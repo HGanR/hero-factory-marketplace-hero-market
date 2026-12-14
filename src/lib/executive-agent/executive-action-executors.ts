@@ -810,6 +810,11 @@ export const EXECUTIVE_ACTION_EXECUTORS: Record<ExecutiveWriteActionName, Execut
   recordSmartTrustResolutionCheckpoint: runRecordSmartTrustResolutionCheckpoint,
   delegateOperationalTask: runDelegateOperationalTask,
   escalateOperationalTask: runEscalateOperationalTask,
+  sendMemberOutreachEmail: async () => ({
+    ok: false,
+    status: "not_configured",
+    message: "SKIPPER outreach is disabled until mailbox binding, recipient checks and duplicate protection are configured.",
+  }),
   updateClientStatus: async () => ({
     ok: false,
     status: "failed",
