@@ -1,4 +1,7 @@
 import "server-only";
+import { reserveSkipperSend } from "@/lib/executive-agent/skipper-send-reservation";
+import { getSkipperGoogleConfig } from "@/lib/executive-agent/skipper-google-config";
+import { getValidGoogleAccessTokenForAgent } from "@/lib/agent-plugins/google-token";
 
 import { randomUUID } from "crypto";
 import { eq, and, or, sql } from "drizzle-orm";
@@ -840,7 +843,43 @@ export const EXECUTIVE_ACTION_EXECUTORS: Record<ExecutiveWriteActionName, Execut
     if (history.some(row => row.emailType === "SKIPPER_OUTREACH" && (row.status === "PENDING" || row.status === "SENT") && (purpose === "initial_outreach" || (row.subject === subject && row.body === bodyText)))) {
       return { ok: false, status: "failed", message: "Existing outreach found; review correspondence before proposing a new message." };
     }
-    return { ok: false, status: "not_configured", message: "Recipient and historical checks passed. Sending remains disabled pending mailbox binding and atomic send reservation." };
+    // Transport remains explicitly disabled until the isolated release is validated.
+    if (process.env.SKIPPER_OUTREACH_SEND_ENABLED !== "true") {
+      return { ok: false, status: "not_configured", message: "SKIPPER outreach transmission is disabled." };
+    }
+    const config = getSkipperGoogleConfig();
+    const token = await getValidGoogleAccessTokenForAgent(config.agentId);
+    if (!token) return { ok: false, status: "failed", message: "Verified SKIPPER mailbox unavailable." };
+    const reservationId = await reserveSkipperSend(ctx.db, { ...parsed.data, approvalId: ctx.approvalId });
+    try {
+      const encodedSubject = "=?UTF-8?B?" + Buffer.from(subject, "utf8").toString("base64") + "?=";
+      const raw = Buffer.from([
+        "To: " + recipientEmail,
+        "Subject: " + encodedSubject,
+        "MIME-Version: 1.0",
+        "Content-Type: text/plain; charset=UTF-8",
+        "Content-Transfer-Encoding: base64",
+        "",
+        Buffer.from(bodyText, "utf8").toString("base64").match(/.{1,76}/g)?.join("\r\n") ?? "",
+      ].join("\r\n"), "utf8").toString("base64url");
+      const response = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify({ raw }),
+        redirect: "error",
+        signal: AbortSignal.timeout(20000),
+      });
+      const result = await response.json() as { id?: string; threadId?: string };
+      if (!response.ok || !result.id) throw new Error("Provider acceptance unconfirmed");
+      await ctx.db.update(schema.emailNotifications).set({
+        status: "SENT", sentAt: new Date(),
+        metadata: JSON.stringify({ approvalId: ctx.approvalId, purpose, gmailMessageId: result.id, gmailThreadId: result.threadId, reconciliationRequired: false }),
+      }).where(eq(schema.emailNotifications.id, reservationId));
+      return { ok: true, status: "executed", message: "Gmail accepted the approved message.", data: { reservationId, gmailMessageId: result.id } };
+    } catch {
+      // Preserve PENDING reservation on any ambiguous outcome. Never retry automatically.
+      return { ok: false, status: "failed", message: "Transmission outcome requires manual reconciliation. Do not resend.", data: { reservationId } };
+    }
   },
   updateClientStatus: async () => ({
     ok: false,
