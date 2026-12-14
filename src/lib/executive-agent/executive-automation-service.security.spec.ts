@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 import { validateApprovalGate } from "@/lib/executive-agent/approval-gated-execution";
+import { claimExecutiveApproval } from "@/lib/executive-agent/executive-agent-approvals-store";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const serviceSource = readFileSync(join(__dirname, "executive-automation-service.ts"), "utf8");
@@ -27,6 +28,47 @@ describe("governed automation approval execution security", () => {
     if (!result.ok) {
       assert.equal(result.code, "FORBIDDEN");
       assert.equal(result.httpStatus, 403);
+    }
+  });
+
+  it("allows only one concurrent claimant against the atomic pending-state update", async () => {
+    let status: "pending" | "approved" = "pending";
+    const db = {
+      update: () => ({
+        set: () => ({
+          where: async () => {
+            // Simulates the database's atomic UPDATE ... WHERE status = 'pending'.
+            if (status !== "pending") return [{ affectedRows: 0 }];
+            status = "approved";
+            return [{ affectedRows: 1 }];
+          },
+        }),
+      }),
+    } as never;
+
+    const results = await Promise.all([
+      claimExecutiveApproval(db, "approval-1", 11),
+      claimExecutiveApproval(db, "approval-1", 11),
+    ]);
+
+    assert.equal(results.filter(Boolean).length, 1);
+    assert.equal(results.filter((result) => !result).length, 1);
+    assert.equal(status, "approved");
+  });
+
+  it("rejects a repeated execution after the approval has been claimed", () => {
+    const result = validateApprovalGate({
+      approvalId: "approval-1",
+      status: "approved",
+      proposedAction: "createTodo",
+      adminUserId: 11,
+      approvalOwnerAdminUserId: 11,
+      humanConfirmed: true,
+    });
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.code, "INVALID_STATE");
+      assert.equal(result.httpStatus, 409);
     }
   });
 
