@@ -13,17 +13,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Check React Native candidate compatibility
+        run: npm view react-native@0.83.1 peerDependencies --json
+      - name: Pin transitive React Native in candidate manifest only
+        run: npm pkg set overrides.react-native=0.83.1
       - name: Reconcile candidate lockfile
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Preserve candidate lockfile for review
         uses: actions/upload-artifact@v4
         with:
           name: candidate-package-lock
-          path: package-lock.json
+          path: |
+            package.json
+            package-lock.json
       - name: Verify clean dependency installation
         run: npm ci
       - name: Dedicated security regression
-        run: node --import tsx --test src/lib/agent-plugins/skipper-*.security.test.ts
+        run: node --import tsx --test src/lib/agent-plugins/skipper-*.security.test.ts src/lib/executive-agent/skipper-outreach.security.test.ts
         env:
           SKIPPER_OUTREACH_SEND_ENABLED: 'false'
           SKIPPER_CORRESPONDENCE_SYNC_ENABLED: 'false'
