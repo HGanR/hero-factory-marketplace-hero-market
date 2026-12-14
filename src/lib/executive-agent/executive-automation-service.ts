@@ -5,8 +5,12 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import type { MySql2Database } from "drizzle-orm/mysql2";
 import * as schema from "@/lib/db/schema";
 import { executiveAgentAuditLogs } from "@/lib/db/schema";
-import { executeExecutiveApprovedAction } from "@/lib/executive-agent/executive-action-executors";
 import {
+  executeExecutiveApprovedAction,
+  type ExecutiveActionExecutorResult,
+} from "@/lib/executive-agent/executive-action-executors";
+import {
+  claimExecutiveApproval,
   getExecutiveApprovalById,
   setExecutiveApprovalStatus,
 } from "@/lib/executive-agent/executive-agent-approvals-store";
@@ -111,12 +115,35 @@ export async function executeGovernedAutomationForAdmin(
   const executionId = randomUUID();
   const executedAt = new Date().toISOString();
 
-  await setExecutiveApprovalStatus(db, row.id, input.adminUserId, "approved");
+  // The conditional UPDATE is the concurrency boundary. Validation above is
+  // intentionally performed before claiming so policy denials do not consume
+  // an approval; only one request can transition pending -> approved.
+  const claimed = await claimExecutiveApproval(db, row.id, input.adminUserId);
+  if (!claimed) {
+    return {
+      ok: false,
+      error: "This approval is no longer pending or has already been claimed.",
+      code: "INVALID_STATE",
+      httpStatus: 409,
+    };
+  }
 
-  const exec = await executeExecutiveApprovedAction(db, {
-    adminUserId: input.adminUserId,
-    approval: { ...row, status: "approved" },
-  });
+  // Once claimed, the approval is never reset to pending. Convert unexpected
+  // executor exceptions into a terminal failed result so the claim is closed.
+  let exec: ExecutiveActionExecutorResult;
+  try {
+    exec = await executeExecutiveApprovedAction(db, {
+      adminUserId: input.adminUserId,
+      approval: { ...row, status: "approved" },
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unexpected execution failure.";
+    exec = {
+      ok: false,
+      status: "failed",
+      message: message.slice(0, 500),
+    };
+  }
 
   await setExecutiveApprovalStatus(db, row.id, input.adminUserId, exec.ok ? "executed" : "failed", {
     executedAt: new Date(),
