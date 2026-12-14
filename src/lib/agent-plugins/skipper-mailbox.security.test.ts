@@ -15,6 +15,7 @@ const SCOPES = [
 
 Object.assign(process.env, {
   NODE_ENV: "production",
+  SKIPPER_OAUTH_ENCRYPTION_KEY: "ab".repeat(32),
   SKIPPER_OUTREACH_AGENT_ID: AGENT,
   SKIPPER_OUTREACH_MAILBOX: MAILBOX,
   SKIPPER_GOOGLE_CLIENT_ID: "dedicated-test-client",
@@ -60,6 +61,7 @@ const fakeDb = {
         return {
           async where(condition: any) {
             writes.push({ values, condition });
+            return [{ affectedRows: 1 }];
           },
         };
       },
@@ -130,6 +132,8 @@ Module._load = function(
   return originalLoad.call(this, request, ...args);
 };
 
+const { encryptSkipperOAuthToken, decryptSkipperOAuthToken } = require("./skipper-oauth-encryption");
+
 globalThis.fetch = async (input, init) => {
   const url = String(input);
   calls.push(url);
@@ -185,8 +189,10 @@ describe("SKIPPER mailbox and scope enforcement", () => {
       id: "test-credential",
       agentId: AGENT,
       provider: "skipper_google",
-      refreshTokenEnc: "enc:test-refresh",
-      accessTokenEnc: "enc:test-access",
+      refreshTokenEnc: encryptSkipperOAuthToken("test-refresh", AGENT, "refresh"),
+      accessTokenEnc: encryptSkipperOAuthToken("test-access", AGENT, "access"),
+      lastError: null,
+      updatedAt: new Date(),
       expiresAt: new Date(Date.now() + 3600000),
       scopesJson: JSON.stringify(SCOPES),
     };
@@ -208,7 +214,7 @@ describe("SKIPPER mailbox and scope enforcement", () => {
 
   it("accepts the verified dedicated mailbox", async () => {
     assert.equal(await resolve(), "test-access");
-    assert.equal(reads.length, 1);
+    assert.equal(reads.length, 2);
     assert.equal(calls.length, 1);
     assert.equal(writes.length, 0);
   });
@@ -271,8 +277,8 @@ describe("SKIPPER mailbox and scope enforcement", () => {
     assert.equal(writes.length, 1);
 
     assert.equal(
-      writes[0].values.accessTokenEnc,
-      "enc:refreshed-access"
+      decryptSkipperOAuthToken(writes[0].values.accessTokenEnc, AGENT, "access"),
+      "refreshed-access"
     );
   });
 
@@ -316,8 +322,10 @@ describe("SKIPPER cancellation enforcement", () => {
       id: "test-credential",
       agentId: AGENT,
       provider: "skipper_google",
-      refreshTokenEnc: "enc:test-refresh",
-      accessTokenEnc: "enc:test-access",
+      refreshTokenEnc: encryptSkipperOAuthToken("test-refresh", AGENT, "refresh"),
+      accessTokenEnc: encryptSkipperOAuthToken("test-access", AGENT, "access"),
+      lastError: null,
+      updatedAt: new Date(),
       expiresAt: new Date(0),
       scopesJson: JSON.stringify(SCOPES),
     };
