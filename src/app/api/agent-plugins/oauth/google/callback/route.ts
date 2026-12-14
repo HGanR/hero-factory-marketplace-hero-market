@@ -5,6 +5,7 @@ import { requireUserId } from "@/lib/auth";
 import { canAccessAgent } from "@/lib/agents/agent-access";
 import { verifyAgentPluginOAuthState } from "@/lib/agent-plugins/oauth-state";
 import { getGoogleAgentClientId, getGoogleAgentClientSecret, getGoogleAgentRedirectUri } from "@/lib/agent-plugins/google-config";
+import { getSkipperGoogleConfig } from "@/lib/executive-agent/skipper-google-config";
 import { encryptToken } from "@/lib/social/encrypt";
 import { getDb } from "@/lib/db";
 import { ensureAgentTables } from "@/lib/db/agents-ensure";
@@ -39,8 +40,9 @@ export async function GET(req: NextRequest) {
     const ok = await canAccessAgent(agentId, userId);
     if (!ok) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-    const clientId = getGoogleAgentClientId();
-    const clientSecret = getGoogleAgentClientSecret();
+    const dedicated = agentId === process.env.SKIPPER_OUTREACH_AGENT_ID?.trim() ? getSkipperGoogleConfig() : null;
+    const clientId = dedicated?.clientId ?? getGoogleAgentClientId();
+    const clientSecret = dedicated?.clientSecret ?? getGoogleAgentClientSecret();
     if (!clientId || !clientSecret) {
       return NextResponse.json({ error: "OAuth not configured" }, { status: 503 });
     }
@@ -49,7 +51,7 @@ export async function GET(req: NextRequest) {
       code,
       client_id: clientId,
       client_secret: clientSecret,
-      redirect_uri: getGoogleAgentRedirectUri(),
+      redirect_uri: dedicated?.redirectUri ?? getGoogleAgentRedirectUri(),
       grant_type: "authorization_code",
     });
 
@@ -68,7 +70,7 @@ export async function GET(req: NextRequest) {
     };
 
     if (!tokenRes.ok || !tokenJson.access_token) {
-      console.error("[google/callback] token error", tokenJson);
+      console.error("[google/callback] token exchange failed", tokenRes.status);
       return NextResponse.redirect(
         new URL(
           `/app/agents?google_error=${encodeURIComponent(tokenJson.error ?? "token_exchange")}`,
@@ -82,6 +84,20 @@ export async function GET(req: NextRequest) {
       .split(/\s+/)
       .map((s) => s.trim())
       .filter(Boolean);
+
+    if (dedicated) {
+      if (!refresh || scopes.length !== dedicated.scopes.length || !dedicated.scopes.every(scope => scopes.includes(scope))) {
+        return NextResponse.json({ error: "SKIPPER requires dedicated Gmail scopes and a fresh refresh token" }, { status: 403 });
+      }
+      const profileRes = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/profile", {
+        headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+        cache: "no-store",
+      });
+      const profile = await profileRes.json().catch(() => ({})) as { emailAddress?: string };
+      if (!profileRes.ok || profile.emailAddress?.trim().toLowerCase() !== dedicated.mailbox.trim().toLowerCase()) {
+        return NextResponse.json({ error: "Unauthorized SKIPPER mailbox" }, { status: 403 });
+      }
+    }
 
     const expiresIn = typeof tokenJson.expires_in === "number" ? tokenJson.expires_in : 3600;
     const expiresAt = new Date(Date.now() + expiresIn * 1000);
