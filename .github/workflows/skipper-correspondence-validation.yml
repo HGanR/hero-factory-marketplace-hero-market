@@ -55,7 +55,7 @@ jobs:
         run: |
           node --conditions=react-server --import tsx --test \
             src/lib/agent-plugins/skipper-*.security.test.ts \
-            src/lib/executive-agent/skipper-outreach.security.test.ts
+            src/lib/executive-agent/skipper-outreach.security.test.ts src/lib/executive-agent/skipper-outreach-proposal.security.test.ts src/lib/executive-agent/skipper-outreach-routing.security.test.ts
         env:
           SKIPPER_OAUTH_ENCRYPTION_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
 

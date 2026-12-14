@@ -1,5 +1,16 @@
 import "server-only";
 
+import {
+  isSkipperEmailRequest,
+  filterSkipperCorrespondenceActions,
+} from "./skipper-outreach-routing";
+
+
+import {
+  resolveSkipperOutreachProposal,
+} from "./skipper-outreach-proposal";
+
+
 import { randomUUID } from "crypto";
 import type { MySql2Database } from "drizzle-orm/mysql2";
 import * as schema from "@/lib/db/schema";
@@ -436,15 +447,44 @@ export async function runExecutiveOrchestrator(
     });
   }
 
-  const proposedWrites = intentPlan.proposedActions.filter((w) => isWriteAction(w.action));
+  const emailRequested = isSkipperEmailRequest(input.prompt);
+
+  const proposedWrites = filterSkipperCorrespondenceActions(
+    input.prompt,
+    intentPlan.proposedActions.filter((w) => isWriteAction(w.action)),
+  );
+
+  const correspondenceIssues: string[] = [];
+
+  if (emailRequested && proposedWrites.length !== 1) {
+    proposedWrites.length = 0;
+    correspondenceIssues.push(
+      "Unable to prepare a single correspondence proposal. Specify one registered recipient and the intended message."
+    );
+  }
   let dryRunWriteDetected = false;
   for (const w of proposedWrites) {
-    const payload = enrichProposedWritePayload(
+    let payload = enrichProposedWritePayload(
       w.action,
       w.payload,
       input.selectedClientId,
       input.selectedCampaignId,
     );
+    if (w.action === "sendMemberOutreachEmail") {
+      const resolved = await resolveSkipperOutreachProposal(
+        db,
+        input.prompt,
+        payload,
+      );
+
+      if (!resolved.ok) {
+        correspondenceIssues.push(resolved.message);
+        continue;
+      }
+
+      payload = resolved.payload;
+    }
+
     const approvalId = randomUUID();
     const title = w.title?.trim() || `Approve: ${w.action}`;
     if (!input.dryRun) {
@@ -480,7 +520,9 @@ export async function runExecutiveOrchestrator(
   }
 
   const answer = composeExecutiveOrchestratorAnswer({
-    reasoningSummary: intentPlan.reasoningSummary,
+    reasoningSummary: correspondenceIssues.length
+      ? correspondenceIssues.join(" ")
+      : intentPlan.reasoningSummary,
     insights: insights.map((i) => ({ title: i.title, detail: i.detail })),
     requiresApprovalCount: requiresApproval.length,
     dryRunWriteDetected,

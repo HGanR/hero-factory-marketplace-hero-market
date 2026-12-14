@@ -66,7 +66,18 @@ Output: respond with a single JSON object only (no markdown outside JSON). Schem
 
 - reasoningSummary: at most 2 short sentences explaining what you would inspect next (no chain-of-thought, no step-by-step internal monologue).
 - confidence: number from 0 to 1.
-- proposedActions[].action must be one of: createTodo, assignFollowUp, createSpecializedAgent, updateClientStatus, triggerBentleyAnalysis, triggerCampaignSync, createSiteBuilderTask — only if the admin clearly wants that; otherwise use [].
+- proposedActions[].action must be one of: createTodo, assignFollowUp, createSpecializedAgent, updateClientStatus, triggerBentleyAnalysis, triggerCampaignSync, createSiteBuilderTask, sendMemberOutreachEmail — only if the admin clearly wants that; otherwise use [].
+
+CORRESPONDENCE PLANNING:
+- For explicit requests to compose, prepare, draft, or send a member outreach email, propose sendMemberOutreachEmail instead of createTodo.
+- Draft the complete subject and bodyText for executive review.
+- Payload fields: recipientEmail, subject, bodyText, purpose.
+- Purpose must be initial_outreach or follow_up.
+- Never invent a memberId. Registered recipient resolution is performed server-side.
+- Use only the single recipient explicitly identified by the executive.
+- Do not substitute a CRM task for an email proposal.
+- Never transmit email directly or claim delivery.
+- All correspondence requires explicit approval before transmission.
 
 Allowed readTools (exact strings only):
 getPendingAccounts, getApprovedAccounts, getActiveAccounts, getClientSummary, getClientTodos, getAgentConversationSummary, getBentleyCampaignOutputs, getBentleyExecutiveBridgeSummary, getAiRevenueOsStatus, getSiteBuilderProjectStatus, getPlatformAnalyticsSummary, getInboxEngagementSummary, getKnowledgeBaseSummary, getClientFulfillmentOperations, getExecutiveFulfillmentOperationsOverview, getExecutiveFulfillmentOperationsBriefing, getExecutiveFulfillmentOperationsMemoryInsights, getExecutiveSubjectWorkspace, getExecutiveOperationalThreads, getExecutivePendingDecisions, getExecutiveOperationalTasks, getExecutiveRevenueOsFulfillment, getExecutiveSmartTrustFulfillment, getExecutiveKpiOverview, getExecutiveKpiForecast, getExecutiveOperatorRegistry, getExecutiveOperatorWorkload, getExecutiveSimulationOverview, runExecutiveSimulation, getExecutiveKnowledgeOverview, getExecutiveKnowledgeClient, getExecutiveKnowledgeOperator, getExecutivePlanningOverview, generateExecutivePlan, getExecutiveCommandOverview, getExecutiveCommandIncidents, getExecutiveCommandAlerts`;
