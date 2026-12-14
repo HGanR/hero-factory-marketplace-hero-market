@@ -1,0 +1,21 @@
+name: SKIPPER correspondence validation
+on:
+  push:
+    branches: [handoff/skipper-correspondence-20261214]
+permissions:
+  contents: read
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Dedicated security regression
+        run: node --import tsx --test src/lib/agent-plugins/skipper-*.security.test.ts
+        env:
+          SKIPPER_OUTREACH_SEND_ENABLED: 'false'
+          SKIPPER_CORRESPONDENCE_SYNC_ENABLED: 'false'
