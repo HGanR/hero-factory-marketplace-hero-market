@@ -31,3 +31,26 @@ export async function markSkipperRegistrationOutreachForReview(memberId: number)
     WHERE memberId = ${memberId} AND status = 'processing'
   `);
 }
+
+/** Finalize only when the existing executor persisted a matching accepted send. */
+export async function finalizeSkipperRegistrationOutreach(memberId: number, reservationId: string): Promise<boolean> {
+  if (!Number.isSafeInteger(memberId) || memberId <= 0 || typeof reservationId !== "string" || !reservationId.trim()) return false;
+  const db = await getDb();
+  const [result] = await db.execute(sql`
+    UPDATE skipper_registration_outreach_queue q
+    SET q.status = 'sent'
+    WHERE q.memberId = ${memberId} AND q.status = 'processing'
+      AND EXISTS (
+        SELECT 1 FROM email_notifications e
+        WHERE e.id = ${reservationId}
+          AND e.userId = q.memberId
+          AND e.emailType = 'SKIPPER_OUTREACH'
+          AND e.status = 'SENT'
+          AND e.sentAt IS NOT NULL
+          AND JSON_VALID(e.metadata)
+          AND JSON_UNQUOTE(JSON_EXTRACT(e.metadata, '$.purpose')) = 'initial_outreach'
+          AND LENGTH(JSON_UNQUOTE(JSON_EXTRACT(e.metadata, '$.gmailMessageId'))) > 0
+      )
+  `);
+  return (result as unknown as { affectedRows: number }).affectedRows === 1;
+}
