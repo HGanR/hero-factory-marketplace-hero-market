@@ -281,14 +281,16 @@ export default function AdminPage() {
     }
   };
 
-  const deleteUser = async (userId: number) => {
-    const confirmDelete = window.confirm("Delete this user account? This cannot be undone.");
+  const deleteUser = async (user: User) => {
+    if (user.isApproved || user.isActive) return;
+    const userId = user.id;
+    const confirmDelete = window.confirm(`Permanently delete pending account ${user.username} (${user.email})? This cannot be undone.`);
     if (!confirmDelete) return;
     try {
       const res = await fetch("/api/admin/users/delete", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId }),
+        body: JSON.stringify({ userId, email: user.email }),
         ...fetchCred,
       });
       const data = await res.json();
@@ -297,6 +299,7 @@ export default function AdminPage() {
         return;
       }
       setUsers((prev) => prev.filter((u) => u.id !== userId));
+      await fetchUsers();
     } catch (err) {
       alert("Failed to delete user");
     }
@@ -865,12 +868,19 @@ export default function AdminPage() {
                 {activeTab === "approved" && <ProductAccessPanel userId={user.id} active={user.isActive}/>}
                 <div className="account-actions">                      <div className="account-field"><div className="account-label">Actions</div>
                         {!user.isApproved ? (
+                          <div className="flex items-center gap-2 flex-wrap">
                           <button
                             onClick={() => generatePassword(user.id)}
                             className="px-3 py-1 bg-cyan-500 text-black text-sm rounded hover:bg-cyan-400"
                           >
                             Generate Password
                           </button>
+                          <button type="button" disabled={user.isActive}
+                            onClick={() => deleteUser(user)}
+                            className="px-3 py-1 text-sm rounded bg-red-600 text-white hover:bg-red-500 disabled:opacity-50">
+                            Delete
+                          </button>
+                          </div>
                         ) : (
                           <div className="flex flex-col gap-2 items-start">
                             <div className="flex items-center gap-2 flex-wrap">
@@ -884,12 +894,7 @@ export default function AdminPage() {
                               >
                                 {user.isActive ? "Revoke" : "Restore"}
                               </button>
-                              <button
-                                onClick={() => deleteUser(user.id)}
-                                className="px-3 py-1 text-sm rounded bg-red-600 text-white hover:bg-red-500"
-                              >
-                                Delete
-                              </button>
+
                             </div>
                             {activeTab === "approved" && (
                               <div className="flex flex-col gap-2 items-stretch w-full max-w-full">
