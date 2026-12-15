@@ -281,6 +281,27 @@ export default function AdminPage() {
     }
   };
 
+  const deletePendingUser = async (user: User) => {
+    if (user.isApproved || !window.confirm("Permanently delete pending account " + user.email + "? This cannot be undone.")) return;
+    try {
+      const res = await fetch("/api/admin/users/delete-pending", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: user.id, confirmed: true }),
+        ...fetchCred,
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        alert(data?.error || "Failed to delete pending account");
+        void fetchUsers();
+        return;
+      }
+      setUsers(prev => prev.filter(u => u.id !== user.id));
+    } catch {
+      alert("Failed to delete pending account");
+    }
+  };
+
   const deleteUser = async (userId: number) => {
     const confirmDelete = window.confirm("Delete this user account? This cannot be undone.");
     if (!confirmDelete) return;
@@ -865,12 +886,15 @@ export default function AdminPage() {
                 {activeTab === "approved" && <ProductAccessPanel userId={user.id} active={user.isActive}/>}
                 <div className="account-actions">                      <div className="account-field"><div className="account-label">Actions</div>
                         {!user.isApproved ? (
+                          <div className="flex flex-wrap gap-2">
                           <button
                             onClick={() => generatePassword(user.id)}
                             className="px-3 py-1 bg-cyan-500 text-black text-sm rounded hover:bg-cyan-400"
                           >
                             Generate Password
                           </button>
+                          <button type="button" onClick={() => void deletePendingUser(user)} className="px-3 py-1 text-sm rounded bg-red-600 text-white hover:bg-red-500">Delete</button>
+                          </div>
                         ) : (
                           <div className="flex flex-col gap-2 items-start">
                             <div className="flex items-center gap-2 flex-wrap">
