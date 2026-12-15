@@ -125,10 +125,13 @@ export function associateSkipperCorrespondence(
     return {
       ...result,
       memberId: member.id,
+      // All matching outbound records have already passed
+      // member and recipient conflict checks above.
+      // Select a stable reference for continuous conversations.
       outboundNotificationId:
-        threadMatches.length === 1
-          ? threadMatches[0].id
-          : null,
+        [...threadMatches]
+          .map(record => record.id)
+          .sort()[0],
       classification: "THREAD_ADDRESS_MATCH",
     };
   }

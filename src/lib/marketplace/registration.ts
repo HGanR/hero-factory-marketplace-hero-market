@@ -1,3 +1,4 @@
+import { enqueueSkipperRegistrationOutreach } from "@/lib/executive-agent/skipper-registration-outreach-queue";
 import { randomUUID } from 'node:crypto';
 export type RegistrationSource = 'website' | 'mobile';
 export interface RegistrationConnection { execute(sql: string, values?: any[]): Promise<any>; }
@@ -23,5 +24,8 @@ export async function registerPendingAccount(db: RegistrationConnection, input: 
     eventId,'registration:'+id,'registration:'+id,input.source==='mobile'?'/mobile':'/','conversion_intent',input.source,'account_registration','',
     JSON.stringify({eventName:'account.registration.'+input.source,label:input.source==='mobile'?'Mobile app account registered — pending approval':'Website account registered — pending approval',registrationSource:input.source,marketplaceUserId:String(id),accountStatus:'pending',paymentVerified:false}),
   ]);
+  if (process.env.SKIPPER_REGISTRATION_OUTREACH_QUEUE_ENABLED === "true") {
+    await enqueueSkipperRegistrationOutreach(db, id);
+  }
   return {success:true,pending:true,analyticsRecorded:true,message:'Registration received. Your account is pending administrator approval. Use the generated password after approval.'};
 }

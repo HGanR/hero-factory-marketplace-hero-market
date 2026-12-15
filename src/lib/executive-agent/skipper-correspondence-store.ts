@@ -1,4 +1,12 @@
 import "server-only";
+import type {
+  SkipperCommercialPilotScope,
+} from "./skipper-commercial-pilot-scope";
+
+import {
+  requestsSkipperCorrespondenceSuppression,
+} from "./skipper-correspondence-suppression";
+
 import { createHash } from "node:crypto";
 import {
   acquireSkipperSyncReservation,
@@ -254,6 +262,78 @@ async function persistSkipperIncomingMessage(
         throw new Error("SKIPPER correspondence persistence not confirmed.");
       }
 
+      // Honor explicit opt-out requests independently of
+      // commercial generation and automatic transmission.
+      signal.throwIfAborted();
+
+      if (
+        association.classification === "THREAD_ADDRESS_MATCH" &&
+        association.memberId !== null &&
+        association.senderEmail &&
+        association.outboundNotificationId &&
+        (
+          requestsSkipperCorrespondenceSuppression(
+            message.subject
+          ) ||
+          requestsSkipperCorrespondenceSuppression(
+            message.bodyText
+          )
+        )
+      ) {
+        const memberId = association.memberId;
+        const recipientEmail = association.senderEmail;
+
+        if (
+          typeof memberId !== "number" ||
+          !Number.isSafeInteger(memberId) ||
+          memberId <= 0 ||
+          typeof recipientEmail !== "string" ||
+          recipientEmail.length > 254
+        ) {
+          throw new Error("Invalid suppression identity.");
+        }
+
+        await db.execute(sql`
+          INSERT INTO skipper_correspondence_preferences (
+            memberId,
+            recipientEmail,
+            consentRecordedAt,
+            suppressedAt
+          )
+          VALUES (
+            ${memberId},
+            ${recipientEmail},
+            NULL,
+            UTC_TIMESTAMP()
+          )
+          ON DUPLICATE KEY UPDATE
+            suppressedAt = CASE
+              WHEN BINARY recipientEmail = ${recipientEmail}
+              THEN COALESCE(suppressedAt, UTC_TIMESTAMP())
+              ELSE suppressedAt
+            END
+        `);
+
+        signal.throwIfAborted();
+
+        const [suppressionRows] = await db.execute(sql`
+          SELECT memberId
+          FROM skipper_correspondence_preferences
+          WHERE memberId = ${memberId}
+            AND BINARY recipientEmail = ${recipientEmail}
+            AND suppressedAt IS NOT NULL
+          LIMIT 1
+        `);
+
+        if (
+          !Array.isArray(suppressionRows) ||
+          suppressionRows.length !== 1
+        ) {
+          throw new Error("Correspondence suppression not confirmed.");
+        }
+      }
+
+
       signal.throwIfAborted();
 
       if (
@@ -268,7 +348,8 @@ async function persistSkipperIncomingMessage(
 
 export async function syncSkipperCorrespondencePage(
   pageToken?: string,
-  parentSignal?: AbortSignal
+  parentSignal?: AbortSignal,
+  pilotScope?: SkipperCommercialPilotScope
 ): Promise<{
   processed: number;
   nextPageToken: string | null;
@@ -307,7 +388,8 @@ export async function syncSkipperCorrespondencePage(
 
     const page = await readSkipperIncomingMail(
       pageToken,
-      signal
+      signal,
+      pilotScope
     );
 
     signal.throwIfAborted();

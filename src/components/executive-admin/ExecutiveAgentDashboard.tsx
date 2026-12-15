@@ -1,6 +1,7 @@
 "use client";
 
 import { SkipperVaultControl } from "./SkipperVaultControl";
+import { SkipperCommercialMockPanel } from "./SkipperCommercialMockPanel";
 import { advanceTrustConversation, confirmedTrustAssignment, isTrustDelegationRequest, type TrustConversation } from "@/lib/skipper/conversational-trust";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ExecutiveCollapsibleTile } from "./ExecutiveCollapsibleTile";
@@ -3292,6 +3293,7 @@ export function ExecutiveAgentDashboard() {
             hudContent={
               <>
               <SkipperVaultControl onLock={onVaultLock}/>
+              <SkipperCommercialMockPanel />
               {activeCommandPromptId ? (
                 <ExecutiveCommandHudContent
                   activePromptId={activeCommandPromptId}

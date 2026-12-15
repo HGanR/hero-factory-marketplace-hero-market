@@ -5,6 +5,7 @@ import type {
   Connection as PromiseConnection,
 } from "mysql2/promise";
 import { drizzle } from "drizzle-orm/mysql2";
+import * as schema from "@/lib/db/schema";
 import {
   mysql2ConnectionOptionsFromUrl,
 } from "@/lib/db/mysql2-connection-options";
@@ -33,7 +34,7 @@ function activeTransport(
 }
 
 function createSkipperDb(conn: PromiseConnection) {
-  return drizzle(conn);
+  return drizzle(conn, { schema, mode: "default" });
 }
 
 function awaitWithCancellation<T>(
@@ -190,6 +191,15 @@ export async function withSkipperCorrespondenceDb<T>(
         onAbort
       );
     }
+
+    signal.throwIfAborted();
+
+    // Keep DATETIME comparisons and authorization
+    // timestamp conversions consistently in UTC.
+    await awaitWithCancellation(
+      connection.query("SET SESSION time_zone = '+00:00'"),
+      signal
+    );
 
     signal.throwIfAborted();
 

@@ -8,12 +8,71 @@ import * as schema from "@/lib/db/schema";
  * The caller must verify approval, recipient and mailbox before calling.
  */
 export async function reserveSkipperSend(
-  db: MySql2Database<typeof schema>,
-  input: { approvalId: string; memberId: number; recipientEmail: string; subject: string; bodyText: string; purpose: string },
+  db: Pick<
+    MySql2Database<typeof schema>,
+    "insert"
+  >,
+  input: { approvalId: string; memberId: number; recipientEmail: string; subject: string; bodyText: string; purpose: string;
+    promotionalAttachment?: {
+      assetId: string;
+      filename: string;
+      sha256: string;
+    };
+    automaticRegistration?: {
+      claimId: string;
+      authorizedBy: number;
+    };
+    automaticReply?: {
+      incomingId: string;
+      authorizedBy: number;
+      gmailThreadId: string;
+    };
+  },
 ): Promise<string> {
-  const key = input.purpose === "initial_outreach"
-    ? [input.memberId, "initial"]
-    : [input.memberId, "followup", input.subject, input.bodyText];
+  const reply = input.automaticReply;
+  const registration = input.automaticRegistration;
+
+  if (registration && (
+    reply ||
+    input.purpose !== "initial_outreach" ||
+    !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
+      .test(registration.claimId) ||
+    !Number.isSafeInteger(registration.authorizedBy) ||
+    registration.authorizedBy <= 0 ||
+    input.approvalId !== "standing-" + registration.claimId
+  )) {
+    throw new Error("Invalid registration reservation.");
+  }
+
+  const promo = input.promotionalAttachment;
+
+  if (promo && (
+    !reply ||
+    !["introduction", "trust_education", "smart_trust", "trust_vault"]
+      .includes(promo.assetId) ||
+    !/^[a-zA-Z0-9_-]{1,80}\.jpg$/.test(promo.filename) ||
+    !/^[a-f0-9]{64}$/.test(promo.sha256)
+  )) {
+    throw new Error("Invalid promotional reservation.");
+  }
+
+
+  if (reply && (
+    input.purpose !== "follow_up" ||
+    !/^[a-f0-9]{64}$/.test(reply.incomingId) ||
+    !Number.isSafeInteger(reply.authorizedBy) ||
+    reply.authorizedBy <= 0 ||
+    !/^[a-zA-Z0-9_-]{1,191}$/.test(reply.gmailThreadId)
+  )) {
+    throw new Error("Invalid automatic reply reservation.");
+  }
+
+  const key = reply
+    ? ["incoming_reply", reply.incomingId]
+    : input.purpose === "initial_outreach"
+      ? [input.memberId, "initial"]
+      : [input.memberId, "followup", input.subject, input.bodyText];
+
   const id = "skipper-" + createHash("sha256").update(JSON.stringify(key)).digest("hex");
   // A duplicate primary key or any database failure must abort transmission.
   await db.insert(schema.emailNotifications).values({
@@ -24,7 +83,27 @@ export async function reserveSkipperSend(
     body: input.bodyText,
     emailType: "SKIPPER_OUTREACH",
     status: "PENDING",
-    metadata: JSON.stringify({ approvalId: input.approvalId, purpose: input.purpose, reconciliationRequired: true }),
+    metadata: JSON.stringify({
+      approvalId: input.approvalId,
+      purpose: input.purpose,
+      ...(registration ? {
+        authorizationMode: "standing_registration",
+        registrationClaimId: registration.claimId,
+        authorizedBy: registration.authorizedBy,
+      } : {}),
+      ...(reply ? {
+        authorizationMode: "standing_incoming_reply",
+        authorizedBy: reply.authorizedBy,
+        incomingId: reply.incomingId,
+        gmailThreadId: reply.gmailThreadId,
+      } : {}),
+      ...(promo ? {
+        promotionalAssetId: promo.assetId,
+        promotionalAttachmentFilename: promo.filename,
+        promotionalAttachmentSha256: promo.sha256,
+      } : {}),
+      reconciliationRequired: true,
+    }),
   });
   return id;
 }
