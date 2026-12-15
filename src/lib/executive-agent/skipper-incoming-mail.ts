@@ -1,4 +1,8 @@
 import "server-only";
+import type {
+  SkipperCommercialPilotScope,
+} from "./skipper-commercial-pilot-scope";
+import { readSkipperBoundedJson } from "./skipper-bounded-json";
 
 import {
   SKIPPER_SYNC_PAGE_SIZE,
@@ -68,7 +72,9 @@ async function readGoogle(
     );
   }
 
-  return response.json();
+  return readSkipperBoundedJson(
+    response, 4 * 1024 * 1024, signal
+  );
 }
 
 function header(
@@ -120,7 +126,8 @@ export async function readSkipperIncomingMail(
   pageToken?: string,
   signal: AbortSignal = AbortSignal.timeout(
     SKIPPER_SYNC_READ_DEADLINE_MS
-  )
+  ),
+  pilotScope?: SkipperCommercialPilotScope
 ): Promise<{
   messages: SkipperIncomingMessage[];
   nextPageToken: string | null;
@@ -152,7 +159,26 @@ export async function readSkipperIncomingMail(
     "maxResults",
     String(SKIPPER_SYNC_PAGE_SIZE)
   );
-  listUrl.searchParams.set("q", "in:inbox");
+  if (pilotScope) {
+    if (
+      typeof pilotScope.recipientEmail !== "string" ||
+      pilotScope.recipientEmail.length > 254 ||
+      !/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,63}$/
+        .test(pilotScope.recipientEmail) ||
+      !Number.isSafeInteger(pilotScope.authorizedAfter) ||
+      pilotScope.authorizedAfter <= 0
+    ) {
+      throw new Error("Invalid pilot mailbox scope.");
+    }
+
+    listUrl.searchParams.set(
+      "q",
+      "in:inbox from:" + pilotScope.recipientEmail +
+      " after:" + Math.max(0, pilotScope.authorizedAfter - 1)
+    );
+  } else {
+    listUrl.searchParams.set("q", "in:inbox");
+  }
 
   if (pageToken) {
     listUrl.searchParams.set("pageToken", pageToken);
@@ -191,6 +217,27 @@ export async function readSkipperIncomingMail(
     const receivedAt = new Date(Number(message.internalDate));
 
     if (!Number.isFinite(receivedAt.getTime())) continue;
+
+    if (pilotScope) {
+      const fromHeaders = (message.payload?.headers ?? [])
+        .filter(h => h.name.toLowerCase() === "from");
+
+      if (fromHeaders.length !== 1) continue;
+
+      const raw = fromHeaders[0].value.trim();
+      const bracketed = raw.match(/^[^<>]*<([^<>]+)>$/);
+
+      const sender = (bracketed ? bracketed[1] : raw)
+        .trim().toLowerCase();
+
+      if (
+        sender !== pilotScope.recipientEmail ||
+        receivedAt.getTime() <
+          pilotScope.authorizedAfter * 1000 ||
+        message.labelIds?.includes("SPAM") ||
+        message.labelIds?.includes("TRASH")
+      ) continue;
+    }
 
     messages.push({
       agentId: config.agentId,

@@ -1,4 +1,14 @@
 import "server-only";
+import { readSkipperBoundedJson } from "./skipper-bounded-json";
+import { withSkipperCommercialDb } from "./skipper-commercial-db";
+import {
+  assertSkipperRegistrationClaim,
+} from "./skipper-registration-outreach-ownership";
+import { SKIPPER_REGISTRATION_TEMPLATE } from "./skipper-registration-outreach-template";
+import {
+  getActiveSkipperPilotAuthorization,
+} from "./skipper-automatic-correspondence-authorization";
+
 import { reserveSkipperSend } from "@/lib/executive-agent/skipper-send-reservation";
 import { getSkipperGoogleConfig } from "@/lib/executive-agent/skipper-google-config";
 import { getValidSkipperGoogleAccessToken } from "@/lib/agent-plugins/google-token";
@@ -76,7 +86,24 @@ type ExecCtx = {
   db: Db;
   adminUserId: number;
   approvalId: string;
+  signal?: AbortSignal;
 };
+
+type AutomaticRegistrationContext = {
+  db?: never;
+  adminUserId: number;
+  approvalId: string;
+  automaticRegistration: true;
+  registrationClaimId: string;
+  signal?: AbortSignal;
+};
+
+type OutreachExecutionContext =
+  | (ExecCtx & {
+      automaticRegistration?: never;
+      registrationClaimId?: never;
+    })
+  | AutomaticRegistrationContext;
 
 const SECRET_KEY_RE = /(apikey|api_key|secret|password|token|authorization)/i;
 
@@ -800,6 +827,263 @@ export type ExecutiveActionExecutor = (
   payload: unknown
 ) => Promise<ExecutiveActionExecutorResult>;
 
+async function executeSkipperMemberOutreach(
+  ctx: OutreachExecutionContext,
+  payload: unknown
+): Promise<ExecutiveActionExecutorResult> {
+    ctx.signal?.throwIfAborted();
+    const parsed = SendMemberOutreachEmailPayloadSchema.safeParse(payload);
+    if (!parsed.success) return { ok: false, status: "failed", message: "Invalid single-member outreach payload." };
+    if (ctx.automaticRegistration) {
+      if (
+        parsed.data.purpose !== SKIPPER_REGISTRATION_TEMPLATE.purpose ||
+        parsed.data.subject !== SKIPPER_REGISTRATION_TEMPLATE.subject ||
+        parsed.data.bodyText !== SKIPPER_REGISTRATION_TEMPLATE.bodyText
+      ) {
+        return { ok: false, status: "failed",
+          message: "Automatic registration scope rejected." };
+      }
+      const grant = await getActiveSkipperPilotAuthorization(
+        "registration_outreach",
+        parsed.data.memberId,
+        parsed.data.recipientEmail
+      );
+      if (!grant || grant.authorizedBy !== ctx.adminUserId) {
+        return { ok: false, status: "failed",
+          message: "Standing authorization unavailable." };
+      }
+    } else {
+      const [approval] = await ctx.db.select().from(executiveAgentApprovals).where(and(
+        eq(executiveAgentApprovals.id, ctx.approvalId),
+        eq(executiveAgentApprovals.adminUserId, ctx.adminUserId),
+        eq(executiveAgentApprovals.proposedAction, "sendMemberOutreachEmail"),
+        eq(executiveAgentApprovals.status, "approved"),
+      )).limit(1);
+      if (!approval || approval.executedAt) return { ok: false, status: "failed", message: "A current executive approval is required." };
+      const approved = SendMemberOutreachEmailPayloadSchema.safeParse(JSON.parse(approval.payloadJson));
+      if (!approved.success || JSON.stringify(approved.data) !== JSON.stringify(parsed.data)) {
+        return { ok: false, status: "failed", message: "Outreach does not match the approved message." };
+      }
+    }
+    const { memberId, recipientEmail, subject, bodyText, purpose } = parsed.data;
+
+    const runDb = <T>(operation: (db: Db) => Promise<T>): Promise<T> =>
+      ctx.automaticRegistration
+        ? withSkipperCommercialDb(operation, ctx.signal)
+        : operation(ctx.db);
+    if (ctx.automaticRegistration) {
+      if (
+        !ctx.registrationClaimId ||
+        ctx.approvalId !== "standing-" + ctx.registrationClaimId
+      ) {
+        return {
+          ok: false,
+          status: "failed",
+          message: "Registration claim identifier required."
+        };
+      }
+
+      await assertSkipperRegistrationClaim(
+        memberId,
+        ctx.registrationClaimId,
+        recipientEmail,
+        ctx.signal
+      );
+    }
+
+    const [member] = await runDb(db =>
+      db.select({ email: schema.marketplaceUsers.email })
+        .from(schema.marketplaceUsers)
+        .where(eq(schema.marketplaceUsers.id, memberId))
+        .limit(1)
+    );
+    if (!member || member.email !== recipientEmail) {
+      return { ok: false, status: "failed", message: "Recipient does not match the registered member address." };
+    }
+    const history = await runDb(db =>
+      db.select({ status: schema.emailNotifications.status, emailType: schema.emailNotifications.emailType, subject: schema.emailNotifications.subject, body: schema.emailNotifications.body })
+        .from(schema.emailNotifications)
+        .where(or(eq(schema.emailNotifications.userId, memberId), sql`LOWER(TRIM(${schema.emailNotifications.recipientEmail})) = LOWER(${recipientEmail})`))
+    );
+    if (history.some(row => row.status === "BOUNCED")) {
+      return { ok: false, status: "failed", message: "Delivery bounce on record; review correspondence before outreach." };
+    }
+    if (history.some(row => row.emailType === "SKIPPER_OUTREACH" && (row.status === "PENDING" || row.status === "SENT") && (purpose === "initial_outreach" || (row.subject === subject && row.body === bodyText)))) {
+      return { ok: false, status: "failed", message: "Existing outreach found; review correspondence before proposing a new message." };
+    }
+    // Transport remains explicitly disabled until the isolated release is validated.
+    if (process.env.SKIPPER_OUTREACH_SEND_ENABLED !== "true") {
+      return { ok: false, status: "not_configured", message: "SKIPPER outreach transmission is disabled." };
+    }
+    const config = getSkipperGoogleConfig();
+    const token = await getValidSkipperGoogleAccessToken(ctx.signal);
+    if (!token) return { ok: false, status: "failed", message: "Verified SKIPPER mailbox unavailable." };
+    ctx.signal?.throwIfAborted();
+    const reservationId = ctx.automaticRegistration
+      ? await withSkipperCommercialDb(
+          db => db.transaction(async tx => {
+            const claimId = ctx.registrationClaimId!;
+
+            const pendingId = await reserveSkipperSend(tx, {
+              ...parsed.data,
+              approvalId: ctx.approvalId,
+              automaticRegistration: {
+                claimId,
+                authorizedBy: ctx.adminUserId,
+              },
+            });
+
+            const [linked] = await tx.execute(sql`
+              UPDATE skipper_registration_outreach_queue q
+              INNER JOIN marketplace_users m
+                ON m.id = q.memberId
+              SET q.reservationId = ${pendingId}
+              WHERE q.memberId = ${memberId}
+                AND q.claimId = ${claimId}
+                AND q.status = 'processing'
+                AND q.reservationId IS NULL
+                AND BINARY m.email = ${recipientEmail}
+            `);
+
+            if (
+              (linked as unknown as { affectedRows?: number })
+                .affectedRows !== 1
+            ) {
+              throw new Error("Registration reservation not linked.");
+            }
+
+            return pendingId;
+          }),
+          ctx.signal
+        )
+      : await reserveSkipperSend(ctx.db, {
+          ...parsed.data,
+          approvalId: ctx.approvalId
+        });
+    try {
+      const encodedSubject = "=?UTF-8?B?" + Buffer.from(subject, "utf8").toString("base64") + "?=";
+      const raw = Buffer.from([
+        "To: " + recipientEmail,
+        "Subject: " + encodedSubject,
+        "MIME-Version: 1.0",
+        "Content-Type: text/plain; charset=UTF-8",
+        "Content-Transfer-Encoding: base64",
+        "",
+        Buffer.from(bodyText, "utf8").toString("base64").match(/.{1,76}/g)?.join("\r\n") ?? "",
+      ].join("\r\n"), "utf8").toString("base64url");
+      if (ctx.automaticRegistration) {
+        const grant = await getActiveSkipperPilotAuthorization(
+          "registration_outreach", memberId, recipientEmail
+        );
+        if (!grant || grant.authorizedBy !== ctx.adminUserId) {
+          return { ok: false, status: "failed",
+            message: "Standing authorization no longer active.",
+            data: { reservationId } };
+        }
+      }
+
+      if (ctx.automaticRegistration) {
+        await assertSkipperRegistrationClaim(
+          memberId,
+          ctx.registrationClaimId!,
+          recipientEmail,
+          ctx.signal
+        );
+
+        const [linked] = await withSkipperCommercialDb(
+          db => db.execute(sql`
+            SELECT memberId
+            FROM skipper_registration_outreach_queue
+            WHERE memberId = ${memberId}
+              AND claimId = ${ctx.registrationClaimId}
+              AND reservationId = ${reservationId}
+              AND status = 'processing'
+            LIMIT 2
+          `),
+          ctx.signal
+        );
+
+        if (!Array.isArray(linked) || linked.length !== 1) {
+          throw new Error("Registration reservation ownership lost.");
+        }
+      }
+
+      if (process.env.SKIPPER_OUTREACH_SEND_ENABLED !== "true") {
+        throw new Error("Transmission disabled.");
+      }
+
+      ctx.signal?.throwIfAborted();
+      const response = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify({ raw }),
+        redirect: "error",
+        signal: ctx.signal
+          ? AbortSignal.any([
+              ctx.signal, AbortSignal.timeout(20000)
+            ])
+          : AbortSignal.timeout(20000),
+      });
+      const result = await readSkipperBoundedJson(
+        response, 65536, ctx.signal
+      ) as { id?: unknown; threadId?: unknown };
+
+      if (
+        !result ||
+        typeof result.id !== "string" ||
+        typeof result.threadId !== "string" ||
+        !/^[A-Za-z0-9_-]{1,191}$/.test(result.id) ||
+        !/^[A-Za-z0-9_-]{1,191}$/.test(result.threadId)
+      ) {
+        throw new Error("Provider acceptance unconfirmed");
+      }
+      const finalize = (db: Db) =>
+        db.update(schema.emailNotifications).set({
+        status: "SENT", sentAt: new Date(),
+        metadata: JSON.stringify({
+          approvalId: ctx.approvalId,
+          authorizationMode: ctx.automaticRegistration
+            ? "standing_registration" : "individual_approval",
+          authorizedBy: ctx.adminUserId,
+          ...(ctx.automaticRegistration ? {
+            registrationClaimId: ctx.registrationClaimId,
+          } : {}),
+          purpose, gmailMessageId: result.id, gmailThreadId: result.threadId, reconciliationRequired: false }),
+      }).where(sql`
+        ${schema.emailNotifications.id} = ${reservationId}
+        AND ${schema.emailNotifications.userId} = ${memberId}
+        AND BINARY ${schema.emailNotifications.recipientEmail} = ${recipientEmail}
+        AND ${schema.emailNotifications.emailType} = 'SKIPPER_OUTREACH'
+        AND ${schema.emailNotifications.status} = 'PENDING'
+      `);
+
+      const [updated] = ctx.automaticRegistration
+        ? await withSkipperCommercialDb(finalize)
+        : await finalize(ctx.db);
+
+      if (
+        (updated as unknown as { affectedRows?: number })
+          .affectedRows !== 1
+      ) {
+        throw new Error("Outreach finalization failed.");
+      }
+      return { ok: true, status: "executed", message: "Gmail accepted the approved message.", data: { reservationId, gmailMessageId: result.id } };
+    } catch {
+      // Preserve PENDING reservation on any ambiguous outcome. Never retry automatically.
+      return { ok: false, status: "failed", message: "Transmission outcome requires manual reconciliation. Do not resend.", data: { reservationId } };
+    }
+}
+
+export async function executeAutomaticSkipperRegistration(
+  ctx: Omit<AutomaticRegistrationContext, "automaticRegistration">,
+  payload: unknown
+): Promise<ExecutiveActionExecutorResult> {
+  return executeSkipperMemberOutreach({
+    ...ctx,
+    automaticRegistration: true,
+  }, payload);
+}
+
 export const EXECUTIVE_ACTION_EXECUTORS: Record<ExecutiveWriteActionName, ExecutiveActionExecutor> = {
   createTodo: runCreateTodo,
   assignFollowUp: runAssignFollowUp,
@@ -814,73 +1098,7 @@ export const EXECUTIVE_ACTION_EXECUTORS: Record<ExecutiveWriteActionName, Execut
   recordSmartTrustResolutionCheckpoint: runRecordSmartTrustResolutionCheckpoint,
   delegateOperationalTask: runDelegateOperationalTask,
   escalateOperationalTask: runEscalateOperationalTask,
-  sendMemberOutreachEmail: async (ctx, payload) => {
-    const parsed = SendMemberOutreachEmailPayloadSchema.safeParse(payload);
-    if (!parsed.success) return { ok: false, status: "failed", message: "Invalid single-member outreach payload." };
-    const [approval] = await ctx.db.select().from(executiveAgentApprovals).where(and(
-      eq(executiveAgentApprovals.id, ctx.approvalId),
-      eq(executiveAgentApprovals.adminUserId, ctx.adminUserId),
-      eq(executiveAgentApprovals.proposedAction, "sendMemberOutreachEmail"),
-      eq(executiveAgentApprovals.status, "approved"),
-    )).limit(1);
-    if (!approval || approval.executedAt) return { ok: false, status: "failed", message: "A current executive approval is required." };
-    const approved = SendMemberOutreachEmailPayloadSchema.safeParse(JSON.parse(approval.payloadJson));
-    if (!approved.success || JSON.stringify(approved.data) !== JSON.stringify(parsed.data)) {
-      return { ok: false, status: "failed", message: "Outreach does not match the approved message." };
-    }
-    const { memberId, recipientEmail, subject, bodyText, purpose } = parsed.data;
-    const [member] = await ctx.db.select({ email: schema.marketplaceUsers.email })
-      .from(schema.marketplaceUsers).where(eq(schema.marketplaceUsers.id, memberId)).limit(1);
-    if (!member || member.email !== recipientEmail) {
-      return { ok: false, status: "failed", message: "Recipient does not match the registered member address." };
-    }
-    const history = await ctx.db.select({ status: schema.emailNotifications.status, emailType: schema.emailNotifications.emailType, subject: schema.emailNotifications.subject, body: schema.emailNotifications.body })
-      .from(schema.emailNotifications)
-      .where(or(eq(schema.emailNotifications.userId, memberId), sql`LOWER(TRIM(${schema.emailNotifications.recipientEmail})) = LOWER(${recipientEmail})`));
-    if (history.some(row => row.status === "BOUNCED")) {
-      return { ok: false, status: "failed", message: "Delivery bounce on record; review correspondence before outreach." };
-    }
-    if (history.some(row => row.emailType === "SKIPPER_OUTREACH" && (row.status === "PENDING" || row.status === "SENT") && (purpose === "initial_outreach" || (row.subject === subject && row.body === bodyText)))) {
-      return { ok: false, status: "failed", message: "Existing outreach found; review correspondence before proposing a new message." };
-    }
-    // Transport remains explicitly disabled until the isolated release is validated.
-    if (process.env.SKIPPER_OUTREACH_SEND_ENABLED !== "true") {
-      return { ok: false, status: "not_configured", message: "SKIPPER outreach transmission is disabled." };
-    }
-    const config = getSkipperGoogleConfig();
-    const token = await getValidSkipperGoogleAccessToken();
-    if (!token) return { ok: false, status: "failed", message: "Verified SKIPPER mailbox unavailable." };
-    const reservationId = await reserveSkipperSend(ctx.db, { ...parsed.data, approvalId: ctx.approvalId });
-    try {
-      const encodedSubject = "=?UTF-8?B?" + Buffer.from(subject, "utf8").toString("base64") + "?=";
-      const raw = Buffer.from([
-        "To: " + recipientEmail,
-        "Subject: " + encodedSubject,
-        "MIME-Version: 1.0",
-        "Content-Type: text/plain; charset=UTF-8",
-        "Content-Transfer-Encoding: base64",
-        "",
-        Buffer.from(bodyText, "utf8").toString("base64").match(/.{1,76}/g)?.join("\r\n") ?? "",
-      ].join("\r\n"), "utf8").toString("base64url");
-      const response = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
-        method: "POST",
-        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-        body: JSON.stringify({ raw }),
-        redirect: "error",
-        signal: AbortSignal.timeout(20000),
-      });
-      const result = await response.json() as { id?: string; threadId?: string };
-      if (!response.ok || !result.id) throw new Error("Provider acceptance unconfirmed");
-      await ctx.db.update(schema.emailNotifications).set({
-        status: "SENT", sentAt: new Date(),
-        metadata: JSON.stringify({ approvalId: ctx.approvalId, purpose, gmailMessageId: result.id, gmailThreadId: result.threadId, reconciliationRequired: false }),
-      }).where(eq(schema.emailNotifications.id, reservationId));
-      return { ok: true, status: "executed", message: "Gmail accepted the approved message.", data: { reservationId, gmailMessageId: result.id } };
-    } catch {
-      // Preserve PENDING reservation on any ambiguous outcome. Never retry automatically.
-      return { ok: false, status: "failed", message: "Transmission outcome requires manual reconciliation. Do not resend.", data: { reservationId } };
-    }
-  },
+  sendMemberOutreachEmail: executeSkipperMemberOutreach,
   updateClientStatus: async () => ({
     ok: false,
     status: "failed",

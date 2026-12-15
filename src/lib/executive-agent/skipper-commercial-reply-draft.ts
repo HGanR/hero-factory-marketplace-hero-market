@@ -15,11 +15,32 @@ export async function generateSkipperMockCommercialReply(
     membership: { subject: "Community", bodyText: "What learning communities are available and how much do they cost?" },
   };
   if (!Object.prototype.hasOwnProperty.call(fixtures, scenario)) throw new Error("Unknown mock scenario.");
-  const messages = buildSkipperCommercialReplyMessages(fixtures[scenario]);
+  return generateSkipperCommercialReplyDraft(
+    fixtures[scenario], invoke
+  );
+}
+
+/**
+ * Draft generation only.
+ * Production callers must independently verify recipient scope,
+ * standing authorization and provider privacy before invocation.
+ * This function cannot transmit email or execute privileged tools.
+ */
+export async function generateSkipperCommercialReplyDraft(
+  input: CommercialReplyInput,
+  invoke: typeof invokeLlmForAgent = invokeLlmForAgent,
+): Promise<string> {
+  const messages = buildSkipperCommercialReplyMessages(input);
   const result = await invoke(messages);
   const draft = result?.trim();
-  if (!draft || draft.length > 12000 || draft.includes("\\u0000") || draft.includes(String.fromCharCode(0))) {
+
+  if (
+    !draft ||
+    draft.length > 12000 ||
+    draft.includes(String.fromCharCode(0))
+  ) {
     throw new Error("Commercial reply draft unavailable or invalid.");
   }
+
   return draft;
 }
