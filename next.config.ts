@@ -6,11 +6,17 @@ process.env.BASELINE_BROWSER_MAPPING_IGNORE_OLD_DATA = "true";
 process.env.BROWSERSLIST_IGNORE_OLD_DATA = "true";
 
 const nextConfig: NextConfig = {
+  experimental: {
+    webpackMemoryOptimizations: true,
+    webpackBuildWorker: true,
+  },
   typescript: { ignoreBuildErrors: true },
   transpilePackages: ["three"],
   // Required when multiple lockfiles exist (parent workspace); prevents wrong root inference
   turbopack: { root: __dirname },
   webpack: (config) => {
+    // Limit concurrent compilation to reduce peak build memory.
+    config.parallelism = 20;
     config.resolve = config.resolve || {};
     config.resolve.alias = {
       ...(config.resolve.alias || {}),
