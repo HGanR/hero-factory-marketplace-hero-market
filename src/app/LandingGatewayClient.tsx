@@ -6,7 +6,7 @@ import { landingCtaMetadata, LANDING_HOME_SITE_EVENTS } from "@/lib/analytics/la
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ChevronRight, Eye, EyeOff, ShieldCheck, Fingerprint, Monitor, TrendingUp, Bot, Landmark, Boxes, Globe, GraduationCap } from "lucide-react";
+import { ChevronRight, Eye, EyeOff, ShieldCheck, Fingerprint, Monitor, TrendingUp, Bot, Landmark, Boxes, Globe, GraduationCap, Youtube, CalendarDays, FileText } from "lucide-react";
 import { LandingParallaxDepth } from "@/components/landing/LandingParallaxDepth";
 import { LandingAmbientChips } from "@/components/landing/LandingAmbientChips";
 import { LandingRotatingTagline } from "@/components/landing/LandingRotatingTagline";
@@ -246,8 +246,8 @@ function HomePageContent() {
     router.refresh();
   };
 
-  const portalIcons = [ShieldCheck,Fingerprint,Monitor,TrendingUp,Bot,Landmark,Boxes,Globe,GraduationCap];
-  const portals = [["Digital Trust","Establish and structure your trust","/consultations"],["Sovereign ID","Digital identity and verification","/digital-sovereignty"],["Smart Trust OS","Trust administration software","/smart-trust-os"],["Business Growth","Marketing and revenue systems","/revenue-os"],["AI Agent Studio","Create agents, avatars and automation","/ai-agent-services"],["Financial Readiness","Organize financial records","/financial-readiness"],["NFT Studio & Digital Assets","Explore NFTs, Sovereign ID and Soulbound Tokens","/nft-marketplace"],["Digital Presence","AI-powered websites","/ai-agent-services"],["Education & Community","Learn and connect","/fiduciary-academy"]];
+  const portalIcons = [ShieldCheck,Fingerprint,Monitor,TrendingUp,Bot,Landmark,Boxes,Globe,GraduationCap,Youtube,CalendarDays,FileText];
+  const portals = [["Digital Trust","Establish and structure your trust","/consultations"],["Sovereign ID","Digital identity and verification","/digital-sovereignty"],["Smart Trust OS","Trust administration software","/smart-trust-os"],["Business Growth","Marketing and revenue systems","/revenue-os"],["AI Agent Studio","Create agents, avatars and automation","/ai-agent-services"],["Financial Readiness","Organize financial records","/financial-readiness"],["NFT Studio & Digital Assets","Explore NFTs, Sovereign ID and Soulbound Tokens","/nft-marketplace"],["Digital Presence","AI-powered websites","/ai-agent-services"],["Education & Community","Learn and connect","/fiduciary-academy"],["YouTube","Explore our official channel and platform demonstrations","https://www.youtube.com/@officialtroothhurtz"],["Consultations","Schedule a conversation about your goals","/consultations"],["Mission Statement","Discover the purpose behind our ecosystem","/mission-statement"]];
  const LINK_PILL =
     "relative inline-flex items-center px-3 py-1 rounded-full border border-cyan-400 text-cyan-100 font-semibold " +
     "shadow-[0_0_10px_rgba(56,189,248,0.6)] hover:shadow-[0_0_16px_rgba(56,189,248,0.9)] " +
@@ -258,7 +258,7 @@ function HomePageContent() {
       <div className="absolute inset-0 z-0 bg-slate-950" aria-hidden="true" />
       <div
         className="absolute inset-0 z-0 bg-cover bg-center bg-no-repeat"
-        style={{ backgroundImage: "url('/landing-background.png')" }}
+        style={{ backgroundImage: "radial-gradient(ellipse at 72% 35%, #18356a 0%, #17122f 32%, #050918 72%)" }}
         aria-hidden="true"
       />
       <LandingParallaxDepth />
@@ -703,30 +703,31 @@ function HomePageContent() {
         </nav>
 
         <section className="relative mx-auto max-w-[1500px] px-5 py-4">
-<div className="grid lg:grid-cols-2 gap-5 items-center rounded-3xl border border-cyan-400/40 bg-gradient-to-br from-blue-950/70 via-slate-950/70 to-indigo-950/70 overflow-hidden p-5 shadow-[0_0_40px_#00bfff22]">
-<div className="relative space-y-3 pl-0 xl:pl-[155px]"><button type="button" onClick={()=>setRealityOpen(v=>v+1)} className="hidden xl:flex absolute left-0 top-2 w-[140px] flex-col items-center gap-2" aria-label="Talk to Reality"><img src="/reality-avatar.png" alt="Reality AI concierge" className="w-36 h-36 object-cover rounded-full border border-cyan-300 shadow-[0_0_35px_#00cfff66] motion-safe:animate-pulse"/><span className="text-xs tracking-widest text-cyan-200">REALITY · ONLINE</span></button><p className="text-cyan-300 tracking-[.2em] text-xs">YOUR DIGITAL TRUST ECOSYSTEM</p><h1 className="spatial-headline text-4xl md:text-5xl font-bold text-white">Build. Automate.<br/><span className="text-cyan-300">Own your future.</span></h1><p className="text-slate-200">Trusts, digital identity, AI agents, business growth and financial readiness.</p><div className="flex flex-wrap gap-3"><button className={LINK_PILL} onClick={()=>setRealityOpen(v=>v+1)}>Start your journey</button><Link className={LINK_PILL} href="/welcome-center">Explore Welcome Center</Link></div><div aria-live="polite" className="rounded-xl border border-cyan-400/40 bg-slate-900/60 p-3"><h2 className="text-xl text-cyan-200 font-bold">{portals[portal][0]}</h2><p className="text-slate-200 text-sm my-2">{portals[portal][1]}</p><Link className={LINK_PILL} href={portals[portal][2]} onClick={()=>trackLandingCta("gateway_service_click","gateway",portals[portal][0],portals[portal][2])}>Explore service</Link></div></div>
-<div className="relative min-h-[230px] lg:h-[230px] rounded-2xl overflow-hidden border border-cyan-400/30"><iframe title="Live 3D ecosystem showcase" src="/welcome-center/scene.html" loading="lazy" className="absolute inset-0 w-full h-full pointer-events-none" tabIndex={-1} aria-hidden="true"/></div></div>
-<h2 className="text-center text-white font-bold text-lg mt-4 mb-3">WHAT WOULD YOU LIKE TO ACCOMPLISH?</h2>
-<div className="relative mx-auto max-w-[1440px]" aria-label="Explore services">
-<div className="relative h-[350px] md:h-[390px] overflow-hidden" style={{perspective:1100}}>
-{portals.map((p,i)=>{const Icon=portalIcons[i];const offset=((i-portal+13)%9)-4;return <div key={p[0]} className="absolute left-1/2 top-1/2 spatial-slot w-[min(76vw,340px)] transition-all duration-700 motion-reduce:transition-none" style={{transform:`translate(-50%,-50%) translateX(${offset*365}px) translateZ(${-Math.abs(offset)*170}px) rotateY(${offset*-16}deg)`,zIndex:10-Math.abs(offset),opacity:Math.abs(offset)>2?0:1,pointerEvents:Math.abs(offset)>2?"none":"auto"}}>
-<div className="spatial-card group relative min-h-[220px] flex flex-col justify-center rounded-3xl border-[3px] border-cyan-300 bg-gradient-to-br from-blue-900/80 via-slate-950/90 to-violet-950/80 p-5 text-center text-white shadow-[0_0_25px_#00cfff88,inset_0_0_25px_#00cfff33] backdrop-blur-md">
-<div aria-hidden="true" className="spatial-plasma pointer-events-none absolute inset-0">{Array.from({length:28},(_,j)=><i key={j} style={{left:`${(j*37)%100}%`,top:`${(j*19)%100}%`,animationDelay:`${-(j%9)*.31}s`}} />)}</div>
-<button type="button" tabIndex={Math.abs(offset)>2?-1:0} aria-pressed={portal===i} onClick={()=>setPortal(i)} onFocus={()=>setPortal(i)} className="relative w-full"><Icon aria-hidden="true" className="mx-auto mb-3 h-10 w-10 text-cyan-200"/><span className="block text-xl font-bold">{p[0]}</span><span className="mt-2 block text-sm text-slate-200">{p[1]}</span></button>
-{portal===i&&<button type="button" className={LINK_PILL+" relative mt-4"} onClick={()=>setRealityOpen(v=>v+1)}>Learn More</button>}
-</div></div>})}
+<div className="v4-layout">
+<div className="v4-copy">
+<details className="v4-welcome spatial-headline"><summary className="cursor-pointer text-cyan-100 font-semibold">Build. Automate. Own your future.</summary><p className="my-3 text-slate-200">Your digital trust ecosystem</p><button className={LINK_PILL} onClick={()=>setRealityOpen(v=>v+1)}>Enter Reality's office</button><Link className={LINK_PILL} href="/welcome-center">Welcome Center</Link></details>
+<div key={portal} className="v4-description" aria-live="polite"><p className="text-cyan-300 tracking-widest text-xs">DISCOVER YOUR POSSIBILITIES</p><h1 className="text-4xl xl:text-6xl font-bold text-white my-4">{portals[portal][0]}</h1><p className="text-lg text-slate-200 mb-6">{portals[portal][1]}</p><Link className={LINK_PILL} href={portals[portal][2]} onClick={()=>trackLandingCta("gateway_service_click","gateway",portals[portal][0],portals[portal][2])}>{portal===9?"Visit official channel":portal===10?"Schedule consultation":portal===11?"Explore our mission":"Explore service"}</Link><button className={LINK_PILL} onClick={()=>setRealityOpen(v=>v+1)}>Ask Reality</button></div>
 </div>
-<div className="flex items-center justify-center gap-4"><button type="button" className={LINK_PILL} aria-label="Previous service" onClick={()=>setPortal(v=>(v+8)%9)}>←</button><span className="text-sm text-cyan-100">{portal+1} / {portals.length}</span><button type="button" className={LINK_PILL} aria-label="Next service" onClick={()=>setPortal(v=>(v+1)%9)}>→</button></div>
+<div className="v4-stage" aria-label="Explore twelve gateways">
+<div className="v4-orbit" aria-hidden="true"/><div className="v4-orbit v4-orbit-two" aria-hidden="true"/>
+{Array.from({length:48},(_,i)=><i key={i} aria-hidden="true" className="v4-star" style={{left:`${(i*37)%100}%`,top:`${(i*23)%100}%`,animationDelay:`-${i%7}s`}}/>)}
+{portals.map((p,i)=>{const Icon=portalIcons[i];const active=i===portal;const rank=(i-portal+portals.length)%portals.length-1;const angle=rank*2*Math.PI/(portals.length-1)-Math.PI/2;return <div key={p[0]} className={`v4-slot ${active?"v4-active":""}`} style={{left:active?"50%":`${50+40*Math.cos(angle)}%`,top:active?"50%":`${50+40*Math.sin(angle)}%`,zIndex:active?20:5,transitionDelay:"0ms"}}><div className="v4-card" style={{animationDelay:`-${i*.43}s`}}><button type="button" aria-pressed={active} onClick={()=>setPortal(i)} className="v4-select"><Icon aria-hidden="true" className="v4-icon"/><span>{p[0]}</span></button>{active&&<Link className={LINK_PILL} href={p[2]} onClick={()=>trackLandingCta("gateway_service_click","gateway",p[0],p[2])}>Learn More</Link>}</div></div>})}
+</div></div>
+<div className="flex items-center justify-center gap-4"><button className={LINK_PILL} onClick={()=>setPortal(v=>(v+portals.length-1)%portals.length)} aria-label="Previous gateway">←</button><span className="text-cyan-100">{portal+1} / {portals.length}</span><button className={LINK_PILL} onClick={()=>setPortal(v=>(v+1)%portals.length)} aria-label="Next gateway">→</button></div>
 <style jsx global>{`
-.spatial-headline {animation: spatial-enter-left .85s cubic-bezier(.2,.8,.2,1) both;}\n.spatial-nav {animation: spatial-enter-right .9s cubic-bezier(.2,.8,.2,1) both;}\n@keyframes spatial-enter-left {from{opacity:0;transform:translateX(-65px)}to{opacity:1;transform:translateX(0)}}\n@keyframes spatial-enter-right {from{opacity:0;transform:translateX(55px)}to{opacity:1;transform:translateX(0)}}\n.spatial-card {animation:spatial-float 5s ease-in-out infinite;transition: box-shadow .35s, border-color .35s, scale .35s;}\n.spatial-slot:nth-child(2n) .spatial-card {animation-delay:-2s;}\n@keyframes spatial-float {0%,100%{transform:translateY(-5px)}50%{transform:translateY(7px)}}\n.spatial-card:hover,.spatial-card:focus-within {animation-play-state:paused;scale:1.035;}\n@media(max-width:767px){.spatial-slot:not(:has([aria-pressed=true])){visibility:hidden}}
-.spatial-card:hover {border-color:#e0faff;box-shadow:0 0 38px #00bfffaa,inset 0 0 30px #8055ff55;}
-.spatial-plasma {opacity:0;transition:opacity .4s;overflow:visible;}
-.spatial-card:hover .spatial-plasma,.spatial-card:focus-within .spatial-plasma {opacity:1;}
-.spatial-plasma i {position:absolute;width:2px;height:2px;border-radius:50%;background:#c5faff;box-shadow:0 0 5px 2px #00aaff;animation:plasma-rise 2.8s linear infinite;}
-@keyframes plasma-rise {0%{transform:translate(0,8px);opacity:0}25%{opacity:.8}100%{transform:translate(12px,-45px);opacity:0}}
-@media(prefers-reduced-motion:reduce){.spatial-plasma i,.spatial-headline,.spatial-nav,.spatial-card{animation:none}.spatial-card{transition:none}}
+.v4-layout{display:grid;grid-template-columns:minmax(240px, .65fr) minmax(0,1.35fr);align-items:center;gap:24px;min-height:580px}
+.v4-copy{padding:20px;display:grid;gap:40px}.v4-welcome{max-width:340px;padding:16px;border:1px solid #52cfff88;border-radius:16px;background:#11213b99}.v4-description{animation:v4-in .65s ease both;min-height:250px}.spatial-headline{animation:v4-in .8s ease both}.spatial-nav{animation:v4-nav .8s ease both}
+.v4-stage{position:relative;isolation:isolate;min-height:580px;perspective:1000px;background:radial-gradient(ellipse,#2879be33,transparent 65%);overflow:visible}
+.v4-orbit{position:absolute;inset:12% 7%;border:1px solid #52baff55;border-radius:50%;transform:rotate(-18deg);box-shadow:0 0 25px #008cff22}.v4-orbit-two{inset:20% 3%;transform:rotate(22deg);border-color:#b27aff55}
+.v4-star{position:absolute;width:2px;height:2px;background:#b4faff;border-radius:50%;box-shadow:0 0 8px #00cfff;animation:v4-twinkle 4s infinite alternate;pointer-events:none}
+.v4-slot{position:absolute;width:clamp(74px,10vw,124px);transform:translate(-50%,-50%);transition:left .8s cubic-bezier(.2,.8,.2,1),top .8s cubic-bezier(.2,.8,.2,1),width .6s ease}.v4-slot.v4-active{width:clamp(170px,23vw,280px)}
+.v4-card{display:flex;flex-direction:column;align-items:center;gap:12px;padding:10px 5px;border:1px solid #65caff;border-radius:18px;background:linear-gradient(145deg,#21496de8,#11132fe8);box-shadow:0 0 16px #00aaff55,inset 0 0 16px #60cfff22;animation:v4-float 5s ease-in-out infinite;transition:box-shadow .3s,scale .3s}.v4-card:hover,.v4-card:focus-within{scale:1.06;box-shadow:0 0 35px #00cfffaa}.v4-active .v4-card{padding:24px 12px;border:2px solid #a6faff;box-shadow:0 0 55px #00bfff88,inset 0 0 35px #7e6aff55}
+.v4-select{display:flex;flex-direction:column;align-items:center;gap:8px;width:100%;color:white;font-size:12px;font-weight:600;line-height:1.2;overflow-wrap:anywhere}.v4-icon{width:30px;height:30px;color:#a4faff;filter:drop-shadow(0 0 8px #00cfff)}.v4-active .v4-icon{width:70px;height:70px}.v4-active .v4-select{font-size:22px}
+@keyframes v4-in{from{opacity:0;transform:translateX(-35px)}to{opacity:1;transform:translateX(0)}}@keyframes v4-nav{from{opacity:0;transform:translateX(35px)}to{opacity:1;transform:translateX(0)}}@keyframes v4-float{0%,100%{transform:translateY(-4px)}50%{transform:translateY(5px)}}@keyframes v4-twinkle{from{opacity:.15}to{opacity:.9}}
+@media(max-width:1050px){.v4-layout{grid-template-columns:1fr}.v4-copy{gap:12px}.v4-description{min-height:0}.v4-stage{min-height:540px}}
+@media(max-width:600px){.v4-stage{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;min-height:0;padding:12px}.v4-slot,.v4-slot.v4-active{position:relative;left:auto!important;top:auto!important;transform:none;width:auto}.v4-slot.v4-active{grid-column:1/-1;grid-row:1}.v4-orbit{display:none}.v4-card{min-height:85px}.v4-copy{padding:8px}}
+@media(prefers-reduced-motion:reduce){.v4-card,.v4-star,.v4-description,.spatial-headline,.spatial-nav{animation:none}.v4-slot,.v4-card{transition:none}}
 `}</style>
-</div>
 <h2 className="text-center text-white font-bold mt-4 mb-2">EXPLORE OUR FEATURED DEMOS</h2><div className="flex gap-3 overflow-x-auto pb-2">{[["Realtors","/for-realtors"],["Salon Professionals","/for-salon-professionals"],["Insurance","/for-insurance-brokers"],["Transportation","/for-transportation-services"],["Tax Preparers","/for-tax-professionals"],["Barbershops","/for-barbershops"],["Auto Specialist","/for-mechanics"]].map(d=><Link key={d[1]} href={d[1]} onClick={()=>trackLandingCta(LANDING_HOME_SITE_EVENTS.DEMOS_INDUSTRY_CTA,"gateway_demos",d[0],d[1])} className="shrink-0 rounded-xl border border-cyan-500/50 bg-gradient-to-br from-blue-900/70 to-slate-950 p-4 text-white min-w-[170px] text-center hover:border-cyan-200">{d[0]}</Link>)}</div></section>
 <details className="mx-auto max-w-6xl px-5 text-cyan-200"><summary className="cursor-pointer">Explore more about our revenue systems and platform</summary><LandingRevenueMarketingSection /><LandingCommunityVideo /><LandingHomeScrollSections /></details>
 
