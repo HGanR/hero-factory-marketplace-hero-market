@@ -33,6 +33,22 @@ const LandingParticleBackground = dynamic(
   { ssr: false },
 );
 
+
+import { getSpatialBuilding } from
+  "@/components/landing/spatial-building-registry";
+
+const SpatialBuildingCanvas = dynamic(
+  () => import("@/components/landing/SpatialBuildingCanvas")
+    .then(m => m.SpatialBuildingCanvas),
+  { ssr: false }
+);
+
+const SpatialBuildingView = dynamic(
+  () => import("@/components/landing/SpatialBuildingCanvas")
+    .then(m => m.SpatialBuildingView),
+  { ssr: false }
+);
+
 const RealityChatBot = dynamic(
   () => import("@/components/landing/RealityChatBot"),
   { ssr: false },
@@ -711,12 +727,58 @@ function HomePageContent() {
 <div className="v4-stage" aria-label="Explore twelve gateways">
 <div className="v4-orbit" aria-hidden="true"/><div className="v4-orbit v4-orbit-two" aria-hidden="true"/>
 {Array.from({length:48},(_,i)=><i key={i} aria-hidden="true" className="v4-star" style={{left:`${(i*37)%100}%`,top:`${(i*23)%100}%`,animationDelay:`-${i%7}s`}}/>)}
-{portals.map((p,i)=>{const Icon=portalIcons[i];const active=i===portal;const rank=(i-portal+portals.length)%portals.length-1;const angle=rank*2*Math.PI/(portals.length-1)-Math.PI/2;return <div key={p[0]} className={`v4-slot ${active?"v4-active":""}`} style={{left:active?"50%":`${50+40*Math.cos(angle)}%`,top:active?"50%":`${50+40*Math.sin(angle)}%`,zIndex:active?20:5,transitionDelay:"0ms"}}><div className="v4-card" style={{animationDelay:`-${i*.43}s`}}><button type="button" aria-pressed={active} onClick={()=>setPortal(i)} className="v4-select"><Icon aria-hidden="true" className="v4-icon"/><span>{p[0]}</span></button>{active&&<Link className={LINK_PILL} href={p[2]} onClick={()=>trackLandingCta("gateway_service_click","gateway",p[0],p[2])}>Learn More</Link>}</div></div>})}
+{portals.map((p,i)=>{const Icon=portalIcons[i];const active=i===portal;const building=getSpatialBuilding(i);const rank=(i-portal+portals.length)%portals.length-1;const angle=rank*2*Math.PI/(portals.length-1)-Math.PI/2;return <div key={p[0]} className={`v4-slot ${active?"v4-active":""}`} style={{left:active?"50%":`${50+40*Math.cos(angle)}%`,top:active?"50%":`${50+40*Math.sin(angle)}%`,zIndex:active?20:5,transitionDelay:"0ms"}}><div className="v4-card" style={{animationDelay:`-${i*.43}s`}}><button type="button" aria-pressed={active} onClick={()=>setPortal(i)} className="v4-select">
+{building ? (
+  <div className="v5-building-frame">
+    <Icon
+      aria-hidden="true"
+      className="v5-building-fallback"
+    />
+    <SpatialBuildingView
+      url={building.modelUrl}
+      active={active}
+      phase={i * 0.71}
+    />
+  </div>
+) : (
+  <Icon aria-hidden="true" className="v4-icon"/>
+)}
+<span>{p[0]}</span></button>{active&&<Link className={LINK_PILL} href={p[2]} onClick={()=>trackLandingCta("gateway_service_click","gateway",p[0],p[2])}>Learn More</Link>}</div></div>})}
 </div></div>
 <div className="flex items-center justify-center gap-4"><button className={LINK_PILL} onClick={()=>setPortal(v=>(v+portals.length-1)%portals.length)} aria-label="Previous gateway">←</button><span className="text-cyan-100">{portal+1} / {portals.length}</span><button className={LINK_PILL} onClick={()=>setPortal(v=>(v+1)%portals.length)} aria-label="Next gateway">→</button></div>
 <style jsx global>{`
 .v4-layout{display:grid;grid-template-columns:minmax(240px, .65fr) minmax(0,1.35fr);align-items:center;gap:24px;min-height:580px}
 .v4-copy{padding:20px;display:grid;gap:40px}.v4-welcome{max-width:340px;padding:16px;border:1px solid #52cfff88;border-radius:16px;background:#11213b99}.v4-description{animation:v4-in .65s ease both;min-height:250px}.spatial-headline{animation:v4-in .8s ease both}.spatial-nav{animation:v4-nav .8s ease both}
+
+.v5-building-frame{
+  position:relative;
+  width:100%;
+  min-height:86px;
+  border-radius:12px;
+  background:radial-gradient(
+    ellipse at center,
+    #2375ad33,
+    transparent 72%
+  );
+}
+.v5-building-fallback{
+  position:absolute;
+  width:24px;
+  height:24px;
+  left:8px;
+  top:8px;
+  opacity:.35;
+  color:#a4faff;
+}
+.v4-active .v5-building-frame{
+  min-height:190px;
+}
+.v4-card{
+  border-width:2px!important;
+}
+.v4-card:hover{
+  border-color:#b8faff;
+}
 .v4-stage{position:relative;isolation:isolate;min-height:580px;perspective:1000px;background:radial-gradient(ellipse,#2879be33,transparent 65%);overflow:visible}
 .v4-orbit{position:absolute;inset:12% 7%;border:1px solid #52baff55;border-radius:50%;transform:rotate(-18deg);box-shadow:0 0 25px #008cff22}.v4-orbit-two{inset:20% 3%;transform:rotate(22deg);border-color:#b27aff55}
 .v4-star{position:absolute;width:2px;height:2px;background:#b4faff;border-radius:50%;box-shadow:0 0 8px #00cfff;animation:v4-twinkle 4s infinite alternate;pointer-events:none}
@@ -943,6 +1005,7 @@ function HomePageContent() {
 
 
         {/* REALITY Chatbot */}
+        <SpatialBuildingCanvas />
         <RealityChatBot openRequest={realityOpen} />
 
         <footer className="py-4 text-center text-slate-400 text-sm border-t border-white/10">
