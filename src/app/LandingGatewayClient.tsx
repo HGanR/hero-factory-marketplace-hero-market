@@ -247,14 +247,14 @@ function HomePageContent() {
   };
 
   const portalIcons = [ShieldCheck,Fingerprint,Monitor,TrendingUp,Bot,Landmark,Boxes,Globe,GraduationCap];
-  const portals = [["Digital Trust","Establish and structure your trust","/consultations"],["Sovereign ID","Explore digital identity","/digital-sovereignty"],["Smart Trust OS","Trust administration software","/smart-trust-os"],["Business Growth","Marketing and revenue systems","/revenue-os"],["AI Agents","Custom assistants and automation","/ai-agent-services"],["Financial Readiness","Organize financial records","/financial-readiness"],["Digital Assets","Explore digital assets","/nft-marketplace"],["Digital Presence","AI-powered websites","/ai-agent-services"],["Education & Community","Learn and connect","/fiduciary-academy"]];
+  const portals = [["Digital Trust","Establish and structure your trust","/consultations"],["Sovereign ID","Digital identity and verification","/digital-sovereignty"],["Smart Trust OS","Trust administration software","/smart-trust-os"],["Business Growth","Marketing and revenue systems","/revenue-os"],["AI Agent Studio","Create agents, avatars and automation","/ai-agent-services"],["Financial Readiness","Organize financial records","/financial-readiness"],["NFT Studio & Digital Assets","Explore NFTs, Sovereign ID and Soulbound Tokens","/nft-marketplace"],["Digital Presence","AI-powered websites","/ai-agent-services"],["Education & Community","Learn and connect","/fiduciary-academy"]];
  const LINK_PILL =
     "relative inline-flex items-center px-3 py-1 rounded-full border border-cyan-400 text-cyan-100 font-semibold " +
     "shadow-[0_0_10px_rgba(56,189,248,0.6)] hover:shadow-[0_0_16px_rgba(56,189,248,0.9)] " +
     "transition-all duration-200 hover:animate-pulse";
 
   return (
-    <div className="landing-home-root min-h-screen relative overflow-x-hidden">
+    <div className="landing-home-root min-h-screen relative overflow-x-hidden pb-28">
       <div className="absolute inset-0 z-0 bg-slate-950" aria-hidden="true" />
       <div
         className="absolute inset-0 z-0 bg-cover bg-center bg-no-repeat"
@@ -945,7 +945,7 @@ function HomePageContent() {
         <RealityChatBot openRequest={realityOpen} />
 
         <footer className="py-4 text-center text-slate-400 text-sm border-t border-white/10">
-          <div className="flex items-center justify-center gap-3 pb-3 flex-wrap">
+          <div className="fixed bottom-3 left-1/2 z-40 flex w-max max-w-[94vw] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-2xl border-2 border-cyan-400/80 bg-slate-950/85 px-4 py-3 shadow-[0_0_24px_#00bfff66] backdrop-blur-xl">
             <Link
               href="/consultations"
               className={LINK_PILL}
@@ -991,6 +991,7 @@ function HomePageContent() {
             >
               Mission Statement
             </Link>
+            <button type="button" className={LINK_PILL} onClick={()=>setRealityOpen(v=>v+1)}>Reality</button>
           </div>
           <p>© 2026 Hero Market. All rights reserved.</p>
         </footer>
