@@ -20,6 +20,12 @@ export const SPATIAL_BUILDINGS:
     "optimized": false,
     "enabled": true
   },
+  "Financial Readiness": {
+    "service": "Financial Readiness",
+    "modelUrl": "/models/world-assets/TAX_PREPARATION_CENTER_V1.glb",
+    "optimized": false,
+    "enabled": true
+  },
   "NFT Studio & Digital Assets": {
     "service": "NFT Studio & Digital Assets",
     "modelUrl": "/models/world-assets/NFT_STUDIO_V4.glb",
