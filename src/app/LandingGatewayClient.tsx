@@ -262,8 +262,74 @@ function HomePageContent() {
     router.refresh();
   };
 
-  const portalIcons = [ShieldCheck,Fingerprint,Monitor,TrendingUp,Bot,Landmark,Boxes,Globe,GraduationCap,Youtube,CalendarDays,FileText];
-  const portals = [["Digital Trust","Establish and structure your trust","/consultations"],["Sovereign ID","Digital identity and verification","/digital-sovereignty"],["Smart Trust OS","Trust administration software","/smart-trust-os"],["Business Growth","Marketing and revenue systems","/revenue-os"],["AI Agent Studio","Create agents, avatars and automation","/ai-agent-services"],["Financial Readiness","Organize financial records","/financial-readiness"],["NFT Studio & Digital Assets","Explore NFTs, Sovereign ID and Soulbound Tokens","/nft-marketplace"],["Digital Presence","AI-powered websites","/ai-agent-services"],["Education & Community","Learn and connect","/fiduciary-academy"],["YouTube","Explore our official channel and platform demonstrations","https://www.youtube.com/@officialtroothhurtz"],["Consultations","Schedule a conversation about your goals","/consultations"],["Mission Statement","Discover the purpose behind our ecosystem","/mission-statement"]];
+  const portalIcons = [Fingerprint, Monitor, TrendingUp, Bot, Landmark, Boxes, ShieldCheck, CalendarDays, Globe, GraduationCap, Youtube, CalendarDays, FileText];
+  const portals = [
+  [
+    "Sovereign ID",
+    "Digital identity and verification",
+    "/digital-sovereignty"
+  ],
+  [
+    "Digital Trust & Smart Trust OS",
+    "Establish, manage and administer your trust",
+    "/smart-trust"
+  ],
+  [
+    "Business Growth",
+    "Marketing and revenue systems",
+    "/revenue-os"
+  ],
+  [
+    "AI Agent Studio",
+    "Create agents, avatars and automation",
+    "/ai-agent-services"
+  ],
+  [
+    "Financial Readiness",
+    "Organize financial records",
+    "/financial-readiness"
+  ],
+  [
+    "NFT Studio & Digital Assets",
+    "Explore NFTs, Sovereign ID and Soulbound Tokens",
+    "/nft-marketplace"
+  ],
+  [
+    "Seal Maker Studio",
+    "Create distinctive seals and digital identity assets",
+    "/seal-maker"
+  ],
+  [
+    "Hosting & Virtual Events",
+    "Host meetings, concerts and immersive events",
+    "/troo-town/host-event"
+  ],
+  [
+    "Digital Presence",
+    "AI-powered websites",
+    "/ai-agent-services"
+  ],
+  [
+    "Education & Community",
+    "Learn and connect",
+    "/fiduciary-academy"
+  ],
+  [
+    "YouTube",
+    "Explore our official channel and platform demonstrations",
+    "https://www.youtube.com/@officialtroothhurtz"
+  ],
+  [
+    "Consultations",
+    "Schedule a conversation about your goals",
+    "/consultations"
+  ],
+  [
+    "Mission Statement",
+    "Discover the purpose behind our ecosystem",
+    "/mission-statement"
+  ]
+];
  const LINK_PILL =
     "relative inline-flex items-center px-3 py-1 rounded-full border border-cyan-400 text-cyan-100 font-semibold " +
     "shadow-[0_0_10px_rgba(56,189,248,0.6)] hover:shadow-[0_0_16px_rgba(56,189,248,0.9)] " +
@@ -277,7 +343,16 @@ function HomePageContent() {
         style={{ backgroundImage: "radial-gradient(ellipse at 72% 35%, #18356a 0%, #17122f 32%, #050918 72%)" }}
         aria-hidden="true"
       />
+
+      <div
+        className="v6-city-horizon"
+        aria-hidden="true"
+      >
+        <div className="v6-city-image" />
+        <div className="v6-city-atmosphere" />
+      </div>
       <LandingParallaxDepth />
+
       <LandingSiteAnalytics />
       <div className="absolute inset-0 z-[2]">
         <LandingParticleBackground />
@@ -722,12 +797,12 @@ function HomePageContent() {
 <div className="v4-layout">
 <div className="v4-copy">
 <details className="v4-welcome spatial-headline"><summary className="cursor-pointer text-cyan-100 font-semibold">Build. Automate. Own your future.</summary><p className="my-3 text-slate-200">Your digital trust ecosystem</p><button className={LINK_PILL} onClick={()=>setRealityOpen(v=>v+1)}>Enter Reality's office</button><Link className={LINK_PILL} href="/welcome-center">Welcome Center</Link></details>
-<div key={portal} className="v4-description" aria-live="polite"><p className="text-cyan-300 tracking-widest text-xs">DISCOVER YOUR POSSIBILITIES</p><h1 className="text-4xl xl:text-6xl font-bold text-white my-4">{portals[portal][0]}</h1><p className="text-lg text-slate-200 mb-6">{portals[portal][1]}</p><Link className={LINK_PILL} href={portals[portal][2]} onClick={()=>trackLandingCta("gateway_service_click","gateway",portals[portal][0],portals[portal][2])}>{portal===9?"Visit official channel":portal===10?"Schedule consultation":portal===11?"Explore our mission":"Explore service"}</Link><button className={LINK_PILL} onClick={()=>setRealityOpen(v=>v+1)}>Ask Reality</button></div>
+<div key={portal} className="v4-description" aria-live="polite"><p className="text-cyan-300 tracking-widest text-xs">DISCOVER YOUR POSSIBILITIES</p><h1 className="text-4xl xl:text-6xl font-bold text-white my-4">{portals[portal][0]}</h1><p className="text-lg text-slate-200 mb-6">{portals[portal][1]}</p><Link className={LINK_PILL} href={portals[portal][2]} onClick={()=>trackLandingCta("gateway_service_click","gateway",portals[portal][0],portals[portal][2])}>{portals[portal][0]==="YouTube"?"Visit official channel":portals[portal][0]==="Consultations"?"Schedule consultation":portals[portal][0]==="Mission Statement"?"Explore our mission":"Explore service"}</Link><button className={LINK_PILL} onClick={()=>setRealityOpen(v=>v+1)}>Ask Reality</button></div>
 </div>
-<div className="v4-stage" aria-label="Explore twelve gateways">
+<div className="v4-stage" aria-label="Explore thirteen gateways">
 <div className="v4-orbit" aria-hidden="true"/><div className="v4-orbit v4-orbit-two" aria-hidden="true"/>
 {Array.from({length:48},(_,i)=><i key={i} aria-hidden="true" className="v4-star" style={{left:`${(i*37)%100}%`,top:`${(i*23)%100}%`,animationDelay:`-${i%7}s`}}/>)}
-{portals.map((p,i)=>{const Icon=portalIcons[i];const active=i===portal;const building=getSpatialBuilding(i);const rank=(i-portal+portals.length)%portals.length-1;const angle=rank*2*Math.PI/(portals.length-1)-Math.PI/2;return <div key={p[0]} className={`v4-slot ${active?"v4-active":""}`} style={{left:active?"50%":`${50+40*Math.cos(angle)}%`,top:active?"50%":`${50+40*Math.sin(angle)}%`,zIndex:active?20:5,transitionDelay:"0ms"}}><div className="v4-card" style={{animationDelay:`-${i*.43}s`}}><button type="button" aria-pressed={active} onClick={()=>setPortal(i)} className="v4-select">
+{portals.map((p,i)=>{const Icon=portalIcons[i];const active=i===portal;const building=getSpatialBuilding(p[0]);const rank=(i-portal+portals.length)%portals.length-1;const angle=rank*2*Math.PI/(portals.length-1)-Math.PI/2;return <div key={p[0]} className={`v4-slot ${active?"v4-active":""}`} style={{left:active?"50%":`${50+40*Math.cos(angle)}%`,top:active?"50%":`${50+40*Math.sin(angle)}%`,zIndex:active?20:5,transitionDelay:"0ms"}}><div className="v4-card" style={{animationDelay:`-${i*.43}s`}}><button type="button" aria-pressed={active} onClick={()=>setPortal(i)} className="v4-select">
 {building ? (
   <div className="v5-building-frame">
     <Icon
@@ -779,6 +854,170 @@ function HomePageContent() {
 .v4-card:hover{
   border-color:#b8faff;
 }
+
+.v6-city-horizon{
+  position:absolute;
+  left:0;
+  right:0;
+  bottom:0;
+  height:clamp(220px,36vh,430px);
+  overflow:hidden;
+  pointer-events:none;
+  z-index:1;
+  isolation:isolate;
+  mask-image:linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 38%,
+    #000 100%
+  );
+}
+
+.v6-city-image{
+  position:absolute;
+  inset:0;
+  background-image:url('/landing-background.png');
+  background-size:cover;
+  background-position:center 72%;
+  opacity:.65;
+  filter:brightness(.68) saturate(1.2);
+}
+
+.v6-city-atmosphere{
+  position:absolute;
+  inset:0;
+  background:
+    linear-gradient(
+      to top,
+      #060c20 0%,
+      transparent 45%,
+      #10162f55 100%
+    ),
+    radial-gradient(
+      ellipse at 82% 65%,
+      #267dcb33,
+      transparent 60%
+    );
+}
+
+.v4-stage .v4-card{
+  position:relative;
+  transform-style:preserve-3d;
+  border:2px solid #72d9ff;
+  background:
+    linear-gradient(
+      135deg,
+      #8cdbff22 0%,
+      transparent 35%
+    ),
+    linear-gradient(
+      145deg,
+      #21496de8,
+      #11132fe8
+    );
+  box-shadow:
+    0 0 18px #00aaff66,
+    0 7px 0 #112b49,
+    0 9px 0 #42c8ff55,
+    0 15px 24px #0008,
+    inset 0 0 18px #60cfff33;
+  animation:v6-dimensional-float
+    7s ease-in-out infinite;
+}
+
+.v4-stage .v4-slot:nth-child(3n) .v4-card{
+  animation-direction:reverse;
+}
+
+.v4-stage .v4-slot:nth-child(4n) .v4-card{
+  animation-duration:9s;
+}
+
+.v4-stage .v4-card:hover,
+.v4-stage .v4-card:focus-within{
+  scale:1.08;
+  border-color:#c7faff;
+  box-shadow:
+    0 0 32px #00cfffaa,
+    0 7px 0 #183b60,
+    0 9px 0 #71dfff88,
+    0 16px 28px #0008,
+    inset 0 0 25px #69dfff44;
+}
+
+.v4-stage .v4-active .v4-card{
+  animation:v6-selected-float
+    6s ease-in-out infinite;
+  border:3px solid #b1f5ff;
+  box-shadow:
+    0 0 35px #00cfff88,
+    0 0 75px #357fff44,
+    0 9px 0 #173858,
+    0 11px 0 #5edbff88,
+    inset 0 0 35px #777aff55;
+}
+
+.v4-stage .v4-orbit{
+  opacity:.45;
+}
+
+.v4-stage .v5-building-frame{
+  min-height:94px;
+}
+
+.v4-stage .v4-active .v5-building-frame{
+  min-height:210px;
+}
+
+.v4-stage .v5-building-fallback{
+  width:18px;
+  height:18px;
+  opacity:.4;
+}
+
+@keyframes v6-dimensional-float{
+  0%,100%{
+    transform:
+      translateY(-3px)
+      rotateX(5deg)
+      rotateY(-7deg)
+      rotateZ(-1deg);
+  }
+  50%{
+    transform:
+      translateY(5px)
+      rotateX(-4deg)
+      rotateY(7deg)
+      rotateZ(1deg);
+  }
+}
+
+@keyframes v6-selected-float{
+  0%,100%{
+    transform:translateY(-3px);
+  }
+  50%{
+    transform:translateY(4px);
+  }
+}
+
+@media(max-width:600px){
+  .v6-city-horizon{
+    height:280px;
+  }
+  .v4-stage .v4-card{
+    animation:none;
+  }
+}
+
+@media(prefers-reduced-motion:reduce){
+  .v4-stage .v4-card,
+  .v4-stage .v4-active .v4-card{
+    animation:none;
+    transform:none;
+  }
+}
+
 .v4-stage{position:relative;isolation:isolate;min-height:580px;perspective:1000px;background:radial-gradient(ellipse,#2879be33,transparent 65%);overflow:visible}
 .v4-orbit{position:absolute;inset:12% 7%;border:1px solid #52baff55;border-radius:50%;transform:rotate(-18deg);box-shadow:0 0 25px #008cff22}.v4-orbit-two{inset:20% 3%;transform:rotate(22deg);border-color:#b27aff55}
 .v4-star{position:absolute;width:2px;height:2px;background:#b4faff;border-radius:50%;box-shadow:0 0 8px #00cfff;animation:v4-twinkle 4s infinite alternate;pointer-events:none}

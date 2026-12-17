@@ -1,3 +1,4 @@
+
 export type SpatialBuilding = {
   service: string;
   modelUrl: string;
@@ -5,37 +6,43 @@ export type SpatialBuilding = {
   enabled: boolean;
 };
 
-export const SPATIAL_BUILDINGS: Record<number, SpatialBuilding> = {
-  0: {
-    service: "Digital Trust",
-    modelUrl: "/models/world-assets/TROO_CENTER_V6.glb",
-    optimized: false,
-    enabled: false,
+export const SPATIAL_BUILDINGS:
+  Record<string, SpatialBuilding> = {
+  "Digital Trust & Smart Trust OS": {
+    "service": "Digital Trust & Smart Trust OS",
+    "modelUrl": "/models/world-assets/SMART_TRUST_HQ_V5.glb",
+    "optimized": false,
+    "enabled": true
   },
-  2: {
-    service: "Smart Trust OS",
-    modelUrl: "/models/world-assets/SMART_TRUST_HQ_V5.glb",
-    optimized: false,
-    enabled: true,
+  "AI Agent Studio": {
+    "service": "AI Agent Studio",
+    "modelUrl": "/models/world-assets/TROO_AI_STUDIOS_V7.glb",
+    "optimized": false,
+    "enabled": true
   },
-  4: {
-    service: "AI Agent Studio",
-    modelUrl: "/models/world-assets/TROO_AI_STUDIOS_V7.glb",
-    optimized: false,
-    enabled: false,
+  "NFT Studio & Digital Assets": {
+    "service": "NFT Studio & Digital Assets",
+    "modelUrl": "/models/world-assets/NFT_STUDIO_V4.glb",
+    "optimized": false,
+    "enabled": true
   },
-  6: {
-    service: "NFT Studio & Digital Assets",
-    modelUrl: "/models/world-assets/NFT_STUDIO_V4.glb",
-    optimized: false,
-    enabled: true,
+  "Seal Maker Studio": {
+    "service": "Seal Maker Studio",
+    "modelUrl": "/models/world-assets/SEAL_MAKER_STUDIOS_V1.glb",
+    "optimized": false,
+    "enabled": true
   },
+  "Hosting & Virtual Events": {
+    "service": "Hosting & Virtual Events",
+    "modelUrl": "/models/world-assets/stadium-elyseum.glb",
+    "optimized": false,
+    "enabled": true
+  }
 };
 
 export function getSpatialBuilding(
-  index: number
+  service: string
 ): SpatialBuilding | undefined {
-  const building = SPATIAL_BUILDINGS[index];
-
+  const building = SPATIAL_BUILDINGS[service];
   return building?.enabled ? building : undefined;
 }

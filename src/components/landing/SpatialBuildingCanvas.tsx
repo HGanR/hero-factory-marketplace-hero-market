@@ -95,13 +95,13 @@ export function SpatialBuildingView({
         className="spatial-building-view"
         style={{
           width: "100%",
-          height: active ? 190 : 86,
+          height: active ? 210 : 94,
           pointerEvents: "none",
         }}
       >
         <PerspectiveCamera
           makeDefault
-          position={[0, 0.65, 5.8]}
+          position={[0, 0.25, 4.8]}
           fov={40}
           near={0.1}
           far={100}
