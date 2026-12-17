@@ -36,12 +36,14 @@ function GlbBuilding(props: Props) {
 
 function ArchitecturalModel({
   scene,
+  url,
   active = false,
   hovered = false,
   reducedMotion = false,
   phase = 0,
 }: Props & { scene: THREE.Object3D }) {
   const pivot = useRef<THREE.Group>(null);
+  const isStadium = url.endsWith("/stadium-elyseum.glb");
 
   const model = useMemo(() => {
     const root = scene.clone(true);
@@ -77,7 +79,7 @@ function ArchitecturalModel({
       throw new Error("Invalid landing building bounds");
     }
 
-    const normalization = 2.4 / dimension;
+    const normalization = (isStadium ? 2.7 : 2.4) / dimension;
 
     const centered = new THREE.Group();
     centered.add(root);
@@ -87,7 +89,7 @@ function ArchitecturalModel({
       object: centered,
       scale: normalization,
     };
-  }, [scene]);
+  }, [scene, isStadium]);
 
   useFrame(({ clock }, delta) => {
     const group = pivot.current;
@@ -99,9 +101,10 @@ function ArchitecturalModel({
 
     const emphasis = active ? 1.18 : hovered ? 1.08 : 1;
 
+    const baseYaw = isStadium ? 0.72 : 0.55;
     const yaw = reducedMotion
-      ? 0.55
-      : 0.55 + Math.sin(t * 0.32) * 0.45;
+      ? baseYaw
+      : baseYaw + Math.sin(t * 0.32) * (isStadium ? 0.28 : 0.45);
 
     group.rotation.y = THREE.MathUtils.damp(
       group.rotation.y,
@@ -110,9 +113,10 @@ function ArchitecturalModel({
       delta
     );
 
+    const basePitch = isStadium ? 0.38 : 0.08;
     group.rotation.x = reducedMotion
-      ? 0.08
-      : 0.08 + Math.sin(t * 0.41) * 0.035;
+      ? basePitch
+      : basePitch + Math.sin(t * 0.41) * 0.035;
 
     group.rotation.z = reducedMotion
       ? 0

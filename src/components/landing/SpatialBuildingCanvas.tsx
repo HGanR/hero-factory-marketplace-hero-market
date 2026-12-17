@@ -73,6 +73,7 @@ export function SpatialBuildingView({
   phase = 0,
 }: BuildingViewProps) {
   const [reducedMotion, setReducedMotion] = useState(true);
+  const isStadium = url.endsWith("/stadium-elyseum.glb");
 
   useEffect(() => {
     const query = window.matchMedia(
@@ -102,20 +103,20 @@ export function SpatialBuildingView({
       >
         <PerspectiveCamera
           makeDefault
-          position={[0, 0.25, 4.8]}
+          position={isStadium ? [0, 0.65, 5.1] : [0, 0.25, 4.8]}
           fov={40}
           near={0.1}
           far={100}
         />
 
         <hemisphereLight
-          args={["#d9edff", "#27213f", 2]}
+          args={["#d9edff", isStadium ? "#8396ba" : "#27213f", isStadium ? 3 : 2]}
         />
 
         <directionalLight
           position={[4, 6, 5]}
           color="#e2f5ff"
-          intensity={2.5}
+          intensity={isStadium ? 3.5 : 2.5}
         />
 
         <directionalLight

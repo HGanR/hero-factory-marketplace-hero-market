@@ -1,7 +1,7 @@
 // src/app/page.tsx - Register, Login, Welcome menu (Admin, Consultations, etc.)
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { landingCtaMetadata, LANDING_HOME_SITE_EVENTS } from "@/lib/analytics/landing-site-event-metadata";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -82,6 +82,7 @@ function HomePageContent() {
  const [portal,setPortal]=useState(0);
  const [hoverPortal,setHoverPortal]=useState<number|null>(null);
  const displayedPortal=hoverPortal ?? portal;
+ const pointerPosition=useRef<{x:number;y:number}|null>(null);
  const [realityOpen,setRealityOpen]=useState(0);
   const requestedAuth = searchParams.get("auth");
   const [isRegistering, setIsRegistering] = useState(requestedAuth !== "login");
@@ -812,7 +813,10 @@ animationDuration:`${2.6+(j%5)*.45}s`
 </div>
 <div className="v4-stage"
 aria-label="Explore thirteen gateways"
-onPointerLeave={()=>setHoverPortal(null)}>
+onPointerLeave={()=>{
+      pointerPosition.current=null;
+      setHoverPortal(null);
+    }}>
 <div className="v4-orbit" aria-hidden="true"/><div className="v4-orbit v4-orbit-two" aria-hidden="true"/>
 {Array.from({length:48},(_,i)=><i key={i} aria-hidden="true" className="v4-star" style={{left:`${(i*37)%100}%`,top:`${(i*23)%100}%`,animationDelay:`-${i%7}s`}}/>)}
 {portals.map((original,i)=>{
@@ -820,7 +824,7 @@ const active=i===portal;
 const shownIndex=active?displayedPortal:i;
 const p=portals[shownIndex];
 const Icon=portalIcons[shownIndex];
-const building=getSpatialBuilding(p[0]);const rank=(i-portal+portals.length)%portals.length-1;const angle=rank*2*Math.PI/(portals.length-1)-Math.PI/2;return <div key={original[0]} className={`v4-slot ${active?"v4-active":""}`} style={{left:active?"50%":`${50+40*Math.cos(angle)}%`,top:active?"50%":`${50+40*Math.sin(angle)}%`,zIndex:active?20:5,transitionDelay:"0ms"}}><div className="v4-card" style={{animationDelay:`-${i*.43}s`}}><span className="v72-plasma" aria-hidden="true">
+const building=getSpatialBuilding(p[0]);const rank=(i-portal+portals.length)%portals.length-1;const angle=rank*2*Math.PI/(portals.length-1)-Math.PI/2;return <div key={original[0]} className={`v4-slot ${active?"v4-active":""}`} style={{left:active?"50%":`${50+43*Math.cos(angle)}%`,top:active?"50%":`${50+43*Math.sin(angle)}%`,zIndex:active?20:5,transitionDelay:"0ms"}}><div className="v4-card" style={{animationDelay:`-${i*.43}s`}}><span className="v72-plasma" aria-hidden="true">
 {Array.from({length:12},(_,j)=><i key={j}
 style={{
 left:`${8+(j*37)%84}%`,
@@ -830,13 +834,27 @@ animationDuration:`${2.6+(j%5)*.45}s`
 </span>
 <button type="button"
 aria-pressed={shownIndex===portal}
-onPointerEnter={e=>{
-if(e.pointerType==="mouse" && !active)
-setHoverPortal(i);
+onPointerMove={e=>{
+  if(e.pointerType!=="mouse") return;
+  const previous=pointerPosition.current;
+  const next={x:e.clientX,y:e.clientY};
+
+  if(previous &&
+    Math.hypot(next.x-previous.x,next.y-previous.y)<8)
+    return;
+
+  pointerPosition.current=next;
+
+  if(!active) setHoverPortal(i);
 }}
-onClick={()=>{
-setPortal(shownIndex);
-setHoverPortal(null);
+onClick={e=>{
+  pointerPosition.current={
+    x:e.clientX,
+    y:e.clientY
+  };
+
+  setPortal(active?displayedPortal:i);
+  setHoverPortal(null);
 }}
 className="v4-select">
 {building ? (
@@ -1292,9 +1310,9 @@ className="v4-select">
   border:1px solid #83eaffbb;
   border-radius:22px;
   background:linear-gradient(
-    145deg,#163b5988,#10152b99
+    145deg,#163b5938,#10152b48
   );
-  backdrop-filter:blur(12px);
+  backdrop-filter:blur(5px);
   box-shadow:
     0 0 24px #00cfff55,
     0 0 55px #537cff22,
