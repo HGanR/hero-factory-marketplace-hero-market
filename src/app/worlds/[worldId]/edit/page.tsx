@@ -6,13 +6,15 @@
  */
 "use client";
 import "./world-studio.css";
-import TownEnvironment from "@/components/green-terrain/TownEnvironment";
+import MemberWorldEnvironment from "@/components/world-viewer/MemberWorldEnvironment";
 
 import { useState, useEffect, useCallback, useRef, Suspense } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAccount, useSignMessage } from "wagmi";
 import { Canvas } from "@react-three/fiber";
+import { MemberPlacementDrag } from "@/components/world-editor/MemberPlacementDrag";
+import { moveMemberPlacement } from "@/lib/world-assets/member-placement-movement";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import { TerrainLayer } from "@/components/world-viewer/TerrainLayer";
@@ -91,6 +93,8 @@ interface EditorSceneProps {
   assetMap: Record<string, { modelUrl?: string; category?: string }>;
   onTerrainClick: (x: number, y: number, z: number) => void;
   onPlacementSelect: (id: string) => void;
+  onPlacementMove: (id: string, x: number, z: number) => void;
+  movementEnabled: boolean;
   onCommerceNodeSelect: (id: string) => void;
   onVenueNodeSelect: (node: VenueInteriorNode) => void;
 }
@@ -111,6 +115,8 @@ function EditorScene({
   assetMap,
   onTerrainClick,
   onPlacementSelect,
+  onPlacementMove,
+  movementEnabled,
   onCommerceNodeSelect,
   onVenueNodeSelect,
 }: EditorSceneProps) {
@@ -119,7 +125,7 @@ function EditorScene({
 
   return (
     <>
-      <TownEnvironment />
+      <MemberWorldEnvironment />
       <DistantHills />
 
       <TerrainLayer terrainSeed={terrainSeed} onTerrainClick={onTerrainClick} />
@@ -147,7 +153,14 @@ function EditorScene({
       <WorldLinksLayer links={worldLinks} />
       <NPCLayer npcs={npcs} />
 
+      <MemberPlacementDrag
+        selectedId={selectedId}
+        placements={placements}
+        enabled={movementEnabled}
+        onMove={onPlacementMove}
+      />
       <OrbitControls
+        makeDefault
         enablePan
         enableZoom
         enableRotate
@@ -584,13 +597,47 @@ export default function WorldEditorPage() {
 
   const handlePlacementSelect = useCallback((id: string) => {
     setInfrastructureNotice(null);
-    setSelectedAssetId(current =>
-      getFreeInfrastructureAsset(current) ? null : current
-    );
+    setSelectedAssetId(null);
     setSelectedId(id);
     setSelectedCommerceId(null);
     setSelectedVenueNodeId(null);
   }, []);
+
+  const handlePlacementMove = (
+    id: string, x: number, z: number
+  ) => {
+    if (saving || publishing) return;
+
+    const result = moveMemberPlacement(
+      placements,
+      id,
+      x,
+      z,
+      data?.world?.terrainSeed ?? world?.terrainSeed ?? 42,
+      data?.reservedZones ?? [],
+      ownedAssetIds,
+      infrastructureGridSnap
+    );
+
+    setInfrastructureNotice(result.error);
+
+    if (!result.error) {
+      setPlacements(current => {
+        const updated = moveMemberPlacement(
+          current,
+          id,
+          x,
+          z,
+          data?.world?.terrainSeed ?? world?.terrainSeed ?? 42,
+          data?.reservedZones ?? [],
+          ownedAssetIds,
+          infrastructureGridSnap
+        );
+
+        return updated.error ? current : updated.placements;
+      });
+    }
+  };
 
   const handleCommerceNodeSelect = useCallback((id: string) => {
     setSelectedCommerceId(id);
@@ -941,6 +988,11 @@ export default function WorldEditorPage() {
             assetMap={assetMap}
             onTerrainClick={handleTerrainClick}
             onPlacementSelect={handlePlacementSelect}
+            onPlacementMove={handlePlacementMove}
+            movementEnabled={!saving && !publishing &&
+              !placingVenueNode && !movingVenueNodeId &&
+              !addingCommerce && !addingLink &&
+              !selectedAssetId}
             onCommerceNodeSelect={handleCommerceNodeSelect}
             onVenueNodeSelect={handleVenueNodeSelect}
           />

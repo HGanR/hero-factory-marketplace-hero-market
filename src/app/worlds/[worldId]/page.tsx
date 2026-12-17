@@ -5,7 +5,7 @@
  * Read-only. Reuses terrain/camera patterns from Troo Town.
  */
 "use client";
-import TownEnvironment from "@/components/green-terrain/TownEnvironment";
+import MemberWorldEnvironment from "@/components/world-viewer/MemberWorldEnvironment";
 
 import { useState, useEffect, useCallback, useRef, Suspense } from "react";
 import type { ActivityPulse } from "@/components/world-viewer/ActivityPulseLayer";
@@ -94,7 +94,7 @@ function Scene({ terrainSeed, zones, chunks, commerceNodes, worldLinks, activity
 
   return (
     <>
-      <TownEnvironment />
+      <MemberWorldEnvironment />
       <DistantHills />
 
       {/* 1. Terrain */}

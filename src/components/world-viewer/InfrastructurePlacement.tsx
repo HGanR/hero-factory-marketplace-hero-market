@@ -87,6 +87,7 @@ export function InfrastructurePlacement({
 
   return (
     <group
+      userData={{ memberPlacementId: placement.id }}
       position={placement.position}
       rotation={placement.rotation}
       scale={placement.scale}

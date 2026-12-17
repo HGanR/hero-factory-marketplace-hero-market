@@ -58,7 +58,7 @@ export function InfrastructureLightPool() {
 
       if (candidate) {
         light.position.copy(candidate.position);
-        light.intensity = 18;
+        light.intensity = 120;
       } else {
         light.intensity = 0;
       }
@@ -74,7 +74,7 @@ export function InfrastructureLightPool() {
             lights.current[index] = light;
           }}
           intensity={0}
-          distance={14}
+          distance={28}
           decay={2}
           color={0xfff5cc}
           castShadow={false}

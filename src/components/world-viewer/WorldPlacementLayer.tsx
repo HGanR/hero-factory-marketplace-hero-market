@@ -85,6 +85,7 @@ function ProceduralPlacement({
 
   return (
     <group
+      userData={{ memberPlacementId: placement.id }}
       position={placement.position}
       rotation={placement.rotation}
       scale={placement.scale}
@@ -129,7 +130,8 @@ function PlacementPlaceholder({
   const size = category === "building" ? [4, 6, 4] : category === "meeting_node" ? [1.5, 0.3, 1.5] : [1.5, 1.5, 1.5];
 
   return (
-    <group position={[x, y, z]} rotation={[rx, ry, rz]} scale={[sx, sy, sz]}>
+    <group userData={{ memberPlacementId: placement.id }}
+      position={[x, y, z]} rotation={[rx, ry, rz]} scale={[sx, sy, sz]}>
       <mesh
         castShadow
         receiveShadow
@@ -199,6 +201,7 @@ export function WorldPlacementLayer({ chunks, selectedId, onSelect, assetMap = {
           return (
             <group
               key={p.id}
+              userData={{ memberPlacementId: p.id }}
               position={p.position}
               rotation={p.rotation}
               scale={p.scale}
