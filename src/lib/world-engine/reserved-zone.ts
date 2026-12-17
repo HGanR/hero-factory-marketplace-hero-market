@@ -15,7 +15,7 @@ export interface ZoneBounds {
   maxZ?: number;
 }
 
-function parseBounds(bounds: unknown): { minX: number; maxX: number; minZ: number; maxZ: number } | null {
+export function parseBounds(bounds: unknown): { minX: number; maxX: number; minZ: number; maxZ: number } | null {
   if (!bounds || typeof bounds !== "object") return null;
   const b = bounds as Record<string, unknown>;
 

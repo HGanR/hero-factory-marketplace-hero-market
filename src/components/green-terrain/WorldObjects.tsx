@@ -224,12 +224,25 @@ export function Bench({ position, rotation = [0, 0, 0], isSelected, onSelect }: 
   );
 }
 
-export function LightPost({ position, rotation = [0, 0, 0], isSelected, onSelect }: WorldObjectProps) {
+export function LightPost({
+  position,
+  rotation = [0, 0, 0],
+  isSelected,
+  onSelect,
+  managedLighting = false,
+}: WorldObjectProps & { managedLighting?: boolean }) {
   const glowRef = useRef<THREE.Mesh>(null);
-  useFrame(({ clock }) => {
+  useFrame(({ clock, scene }) => {
     if (!glowRef.current) return;
+    if (managedLighting) {
+      const environment = scene.getObjectByName("Town day and night");
+      const daylight = Number(environment?.userData.daylight ?? 1);
+      glowRef.current.visible = daylight < 0.65;
+    }
     const mat = glowRef.current.material as THREE.MeshBasicMaterial;
-    mat.opacity = 0.7 + Math.sin(clock.getElapsedTime() * 2.2) * 0.08;
+    if (!managedLighting) {
+      mat.opacity = 0.7 + Math.sin(clock.getElapsedTime() * 2.2) * 0.08;
+    }
   });
   return (
     <group position={position} rotation={rotation} onClick={onSelect}>
@@ -253,7 +266,14 @@ export function LightPost({ position, rotation = [0, 0, 0], isSelected, onSelect
         <circleGeometry args={[0.18, 16]} />
         <meshBasicMaterial color={0xfff8d0} transparent opacity={0.85} />
       </mesh>
-      <pointLight position={[1.1, 5.7, 0]} intensity={18} distance={14} color={0xfff5cc} decay={2} />
+      {managedLighting ? (
+        <group
+          name="Member infrastructure lamp emitter"
+          position={[1.1,5.7,0]}
+        />
+      ) : (
+        <pointLight position={[1.1, 5.7, 0]} intensity={18} distance={14} color={0xfff5cc} decay={2} />
+      )}
       {isSelected && <SelectionRing radius={2} />}
     </group>
   );

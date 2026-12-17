@@ -11,6 +11,7 @@ interface EditorNavBarProps {
   commerceCount: number;
   portalsCount: number;
   panelContent: React.ReactNode;
+  embedded?: boolean;
 }
 
 const TAB_STYLE = {
@@ -35,6 +36,7 @@ export function EditorNavBar({
   commerceCount,
   portalsCount,
   panelContent,
+  embedded = false,
 }: EditorNavBarProps) {
   const [dropdownTop, setDropdownTop] = useState(0);
   const navRef = useRef<HTMLDivElement>(null);
@@ -49,8 +51,9 @@ export function EditorNavBar({
   return (
     <div
       ref={navRef}
+      className={embedded ? "world-studio-tool-nav" : undefined}
       style={{
-        position: "absolute",
+        position: embedded ? "relative" : "absolute",
         top: 0,
         left: 0,
         right: 0,
@@ -70,10 +73,12 @@ export function EditorNavBar({
           padding: "8px 16px",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth:0, maxWidth:"100%", overflowX:"auto" }}>
+        <div className={embedded ? "world-studio-tool-buttons" : undefined}
+          style={{ display: "flex", alignItems: "center", gap: 4, minWidth:0, maxWidth:"100%", overflowX:"auto" }}>
         <button
           type="button"
           onClick={() => onTabChange(activeTab === "assets" ? null : "assets")}
+          aria-pressed={activeTab === "assets"}
           style={{
             ...TAB_STYLE,
             borderBottomColor: activeTab === "assets" ? "#10b981" : "transparent",
@@ -82,10 +87,11 @@ export function EditorNavBar({
         >
           📦 Owned Assets {assetsCount > 0 && `(${assetsCount})`}
         </button>
-        <button type="button" style={{...TAB_STYLE,borderBottomColor:activeTab==='interior'?'#10b981':'transparent'}} onClick={()=>onTabChange(activeTab==='interior'?null:'interior')}>Interior library</button>
+        <button type="button" style={{...TAB_STYLE,borderBottomColor:activeTab==='interior'?'#10b981':'transparent'}} aria-pressed={activeTab === "interior"} onClick={()=>onTabChange(activeTab==='interior'?null:'interior')}>Interior library</button>
         <button
           type="button"
           onClick={() => onTabChange(activeTab === "commerce" ? null : "commerce")}
+          aria-pressed={activeTab === "commerce"}
           style={{
             ...TAB_STYLE,
             borderBottomColor: activeTab === "commerce" ? "#10b981" : "transparent",
@@ -97,6 +103,7 @@ export function EditorNavBar({
         <button
           type="button"
           onClick={() => onTabChange(activeTab === "portals" ? null : "portals")}
+          aria-pressed={activeTab === "portals"}
           style={{
             ...TAB_STYLE,
             borderBottomColor: activeTab === "portals" ? "#10b981" : "transparent",
@@ -108,6 +115,7 @@ export function EditorNavBar({
         <button
           type="button"
           onClick={() => onTabChange(activeTab === "venue" ? null : "venue")}
+          aria-pressed={activeTab === "venue"}
           style={{
             ...TAB_STYLE,
             borderBottomColor: activeTab === "venue" ? "#10b981" : "transparent",
@@ -121,8 +129,9 @@ export function EditorNavBar({
 
       {activeTab && (
         <div
+          className={embedded ? "world-studio-tool-panel" : undefined}
           style={{
-            position: "absolute",
+            position: embedded ? "relative" : "absolute",
             top: dropdownTop,
             left: 12,
             maxWidth: 320,

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { FREE_INFRASTRUCTURE_ASSETS } from "@/lib/world-assets/free-infrastructure";
 import { useAccount } from "wagmi";
 import { purchaseWithWallet, recoverPurchase } from "@/lib/world-checkout/client";
 
@@ -60,6 +61,7 @@ interface OwnedAssetLibraryProps {
   /** When true, renders without absolute positioning (for nav dropdown) */
   embedded?: boolean;
   checkoutAssetId?: string;
+  showFreeInfrastructure?: boolean;
 }
 
 export function OwnedAssetLibrary({
@@ -70,8 +72,23 @@ export function OwnedAssetLibrary({
   onAssetPurchased,
   embedded,
   checkoutAssetId,
+  showFreeInfrastructure = false,
 }: OwnedAssetLibraryProps) {
   const [showCatalog, setShowCatalog] = useState(!!checkoutAssetId);
+  const [showInfrastructure, setShowInfrastructure] = useState(false);
+  const [infrastructureSearch, setInfrastructureSearch] = useState("");
+  const [infrastructureGroup, setInfrastructureGroup] = useState("all");
+
+  const infrastructureGroups = [
+    "all",
+    ...new Set(FREE_INFRASTRUCTURE_ASSETS.map(a => a.group))
+  ];
+
+  const filteredInfrastructure = FREE_INFRASTRUCTURE_ASSETS.filter(a =>
+    (infrastructureGroup === "all" || a.group === infrastructureGroup) &&
+    `${a.name} ${a.description} ${a.group}`.toLowerCase()
+      .includes(infrastructureSearch.trim().toLowerCase())
+  );
   const [catalog, setCatalog] = useState<CatalogAsset[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState("");
@@ -282,8 +299,110 @@ export function OwnedAssetLibrary({
           >
             None (deselect)
           </button>
+          {showFreeInfrastructure && !checkoutAssetId && (
+            <section style={{
+              border: "1px solid #22d3ee66",
+              borderRadius: 10,
+              padding: 8,
+              background: "rgba(3,12,26,0.4)"
+            }}>
+              <button
+                type="button"
+                aria-expanded={showInfrastructure}
+                onClick={() => setShowInfrastructure(v => !v)}
+                style={{
+                  width: "100%",
+                  padding: 8,
+                  border: "1px solid #22d3ee88",
+                  borderRadius: 6,
+                  background: "rgba(34,211,238,0.12)",
+                  color: "#a5f3fc",
+                  textAlign: "left",
+                  fontWeight: 700,
+                  cursor: "pointer"
+                }}
+              >
+                {showInfrastructure ? "▼" : "▶"} Free Infrastructure
+              </button>
+              {showInfrastructure && (
+                <div className="world-studio-infrastructure-library">
+                  <p>Included with your world. No purchase required.</p>
+
+                  <input
+                    type="search"
+                    aria-label="Search infrastructure"
+                    placeholder="Search infrastructure..."
+                    value={infrastructureSearch}
+                    onChange={e => setInfrastructureSearch(e.target.value)}
+                  />
+
+                  <select
+                    aria-label="Infrastructure category"
+                    value={infrastructureGroup}
+                    onChange={e => setInfrastructureGroup(e.target.value)}
+                  >
+                    {infrastructureGroups.map(group => (
+                      <option key={group} value={group}>
+                        {group === "all" ? "All infrastructure" : group}
+                      </option>
+                    ))}
+                  </select>
+
+                  <div className="world-studio-infrastructure-grid">
+                    {filteredInfrastructure.map(asset => (
+                      <button
+                        type="button"
+                        key={asset.id}
+                        className="world-studio-infrastructure-card"
+                        aria-pressed={selectedAssetId === asset.id}
+                        onClick={() => onSelectAsset(asset.id)}
+                        title={asset.description}
+                      >
+                        <span
+                          className="world-studio-asset-symbol"
+                          aria-hidden="true"
+                        >
+                          {{
+                            street: "═",
+                            sidewalk: "▤",
+                            parkinglot: "P",
+                            lightpost: "✦",
+                            bench: "▰",
+                            lake: "≋",
+                            pond: "◉",
+                            bridge: "⌒",
+                            foundation: "▱"
+                          }[asset.type]}
+                        </span>
+
+                        <strong>{asset.name}</strong>
+
+                        <span className="world-studio-asset-group">
+                          {asset.group}
+                        </span>
+
+                        <span className="world-studio-asset-free">
+                          FREE
+                        </span>
+
+                        <span className="world-studio-asset-action">
+                          {selectedAssetId === asset.id
+                            ? "Click terrain"
+                            : "+ Select"}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+
+                  {!filteredInfrastructure.length && (
+                    <p role="status">No matching infrastructure assets.</p>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
           {!checkoutAssetId && assets.map((a) => (
-            <div key={a.id}>
+            <div key={a.id} className="world-studio-owned-card">
             <button
               aria-pressed={selectedAssetId === a.id}
               onClick={() => onSelectAsset(a.id)}

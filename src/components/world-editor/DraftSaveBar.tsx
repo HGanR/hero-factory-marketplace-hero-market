@@ -10,6 +10,7 @@ interface DraftSaveBarProps {
   publishing: boolean;
   onSaveDraft: () => void;
   onPublish: () => void;
+  embedded?: boolean;
 }
 
 export function DraftSaveBar({
@@ -20,9 +21,11 @@ export function DraftSaveBar({
   publishing,
   onSaveDraft,
   onPublish,
+  embedded = false,
 }: DraftSaveBarProps) {
   return (
     <div
+      className={embedded ? "world-studio-draft-controls" : undefined}
       style={{
         position: "absolute",
         bottom: 12,
@@ -56,7 +59,7 @@ export function DraftSaveBar({
       <span style={{ color: "rgba(224,244,255,0.5)", fontSize: 12 }}>|</span>
       <button
         onClick={onSaveDraft}
-        disabled={saving || !hasUnsavedChanges}
+        disabled={saving || !hasUnsavedChanges || (embedded && publishing)}
         style={{
           background: hasUnsavedChanges ? "linear-gradient(135deg, #1a3a6b, #2a6fbd)" : "rgba(40,60,80,0.5)",
           border: "1px solid rgba(42,111,189,0.5)",
@@ -73,7 +76,8 @@ export function DraftSaveBar({
       </button>
       <button
         onClick={onPublish}
-        disabled={publishing}
+        disabled={publishing || (embedded && (saving || hasUnsavedChanges))}
+        title={embedded && hasUnsavedChanges ? "Save your draft before publishing" : undefined}
         style={{
           background: "linear-gradient(135deg, #0d5c2e, #10b981)",
           border: "1px solid rgba(16,185,129,0.5)",

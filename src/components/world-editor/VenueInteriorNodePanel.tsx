@@ -185,7 +185,7 @@ export function VenueInteriorNodePanel({
       };
 
   return (
-    <div style={wrapperStyle}>
+    <div className="world-studio-venues" style={wrapperStyle}>
       <div style={{ marginBottom: 10 }}>
         <div style={{ fontWeight: 700, color: "#e0f4ff", fontSize: 13 }}>
           Venue Interior Nodes

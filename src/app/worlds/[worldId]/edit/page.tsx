@@ -5,6 +5,7 @@
  * Editor-only: OwnedAssetLibrary, DraftSaveBar, placement/selection/delete.
  */
 "use client";
+import "./world-studio.css";
 import TownEnvironment from "@/components/green-terrain/TownEnvironment";
 
 import { useState, useEffect, useCallback, useRef, Suspense } from "react";
@@ -20,6 +21,16 @@ import { WorldPlacementLayer } from "@/components/world-viewer/WorldPlacementLay
 import { NPCLayer, type NPCPosition } from "@/components/world-viewer/NPCLayer";
 import BuildingInteriorEditor from '@/components/world-editor/BuildingInteriorEditor';
 import {STOREFRONT,storefrontForModel} from '@/lib/world-assets/storefront';
+import {
+  FREE_INFRASTRUCTURE_ASSETS,
+  getFreeInfrastructureAsset,
+} from "@/lib/world-assets/free-infrastructure";
+import {
+  validateInfrastructureCollection,
+  snapInfrastructurePosition,
+  infrastructureTerrainElevation,
+} from "@/lib/world-assets/infrastructure-safety";
+import { InfrastructureTransformPanel } from "@/components/world-editor/InfrastructureTransformPanel";
 import { OwnedAssetLibrary } from "@/components/world-editor/OwnedAssetLibrary";
 import { DraftSaveBar } from "@/components/world-editor/DraftSaveBar";
 import { EditorNavBar, type EditorNavTab } from "@/components/world-editor/EditorNavBar";
@@ -211,8 +222,14 @@ export default function WorldEditorPage() {
   const [pendingVenueNodeWorldPosition, setPendingVenueNodeWorldPosition] = useState<
     [number, number, number] | null
   >(null);
+  const [infrastructureNotice, setInfrastructureNotice] =
+    useState<string | null>(null);
+  const [infrastructureGridSnap, setInfrastructureGridSnap] =
+    useState(true);
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
-  const [editorNavTab, setEditorNavTab] = useState<EditorNavTab>(null);
+  const [editorNavTab, setEditorNavTab] = useState<EditorNavTab>("assets");
+  const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [rightCollapsed, setRightCollapsed] = useState(false);
   const [addingCommerce, setAddingCommerce] = useState(false);
   const [addingLink, setAddingLink] = useState(false);
   const [pendingCommercePosition, setPendingCommercePosition] = useState<
@@ -223,6 +240,7 @@ export default function WorldEditorPage() {
   >(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [operationError, setOperationError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -230,14 +248,15 @@ export default function WorldEditorPage() {
   const [publishedShareUrl, setPublishedShareUrl] = useState<string | null>(null);
   const lastSavedPlacements = useRef<Placement[]>([]);
 
-  const ownedAssetIds = new Set(ownedAssets.map((a) => a.id));
+  const placeableAssets = [...ownedAssets, ...FREE_INFRASTRUCTURE_ASSETS];
+  const ownedAssetIds = new Set(placeableAssets.map((a) => a.id));
   const hasUnsavedChanges =
     placements.length !== lastSavedPlacements.current.length ||
     JSON.stringify(placements) !== JSON.stringify(lastSavedPlacements.current);
 
   const selectedPlacement = placements.find((p) => p.id === selectedId) ?? null;
   const selectedAsset = selectedPlacement
-    ? ownedAssets.find((a) => a.id === selectedPlacement.assetId) ?? null
+    ? placeableAssets.find((a) => a.id === selectedPlacement.assetId) ?? null
     : null;
   const isVenuePlacement =
     selectedPlacement &&
@@ -507,6 +526,38 @@ export default function WorldEditorPage() {
         scale: [1, 1, 1],
         ownerLayer: "user",
       };
+      if (getFreeInfrastructureAsset(newPlacement.assetId)) {
+        if (infrastructureGridSnap) {
+          newPlacement.position[0] =
+            snapInfrastructurePosition(newPlacement.position[0]);
+          newPlacement.position[2] =
+            snapInfrastructurePosition(newPlacement.position[2]);
+        }
+
+        const preliminaryError = validateInfrastructureCollection(
+          [...placements, newPlacement], reservedZones
+        );
+
+        if (preliminaryError) {
+          setInfrastructureNotice(preliminaryError);
+          return;
+        }
+
+        newPlacement.position[1] =
+          infrastructureTerrainElevation(newPlacement, seed);
+
+        const error = validateInfrastructureCollection(
+          [...placements, newPlacement], reservedZones
+        );
+
+        if (error) {
+          setInfrastructureNotice(error);
+          return;
+        }
+
+        setInfrastructureNotice(null);
+      }
+
       setPlacements((prev) => [...prev, newPlacement]);
       setSelectedId(id);
     },
@@ -523,6 +574,7 @@ export default function WorldEditorPage() {
       commerceNodes,
       refreshCommerce,
       selectedAssetId,
+      infrastructureGridSnap,
       ownedAssetIds,
       data?.world?.terrainSeed,
       data?.reservedZones,
@@ -531,6 +583,10 @@ export default function WorldEditorPage() {
   );
 
   const handlePlacementSelect = useCallback((id: string) => {
+    setInfrastructureNotice(null);
+    setSelectedAssetId(current =>
+      getFreeInfrastructureAsset(current) ? null : current
+    );
     setSelectedId(id);
     setSelectedCommerceId(null);
     setSelectedVenueNodeId(null);
@@ -548,6 +604,10 @@ export default function WorldEditorPage() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLElement &&
+        e.target.closest(
+          'input, textarea, select, [contenteditable="true"]'
+        )) return;
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
         if (selectedVenueNodeId) {
@@ -577,7 +637,8 @@ export default function WorldEditorPage() {
   }, [selectedId, selectedCommerceId, selectedVenueNodeId, worldId, refreshCommerce, refreshVenueNodes]);
 
   const handleSaveDraft = useCallback(async () => {
-    if (!worldId || saving) return;
+    if (!worldId || saving || publishing) return;
+    setOperationError(null);
     setSaving(true);
     setSaveSuccess(false);
     try {
@@ -597,14 +658,15 @@ export default function WorldEditorPage() {
       setTimeout(() => setSaveSuccess(false), 2000);
     } catch (e) {
       console.error("[WorldEditor] Save error", e);
-      setError(String((e as Error).message));
+      setOperationError(String((e as Error).message));
     } finally {
       setSaving(false);
     }
-  }, [worldId, placements, saving, authHeadersWithSign]);
+  }, [worldId, placements, saving, publishing, authHeadersWithSign]);
 
   const handlePublish = useCallback(async () => {
-    if (!worldId || publishing) return;
+    if (!worldId || publishing || saving || hasUnsavedChanges) return;
+    setOperationError(null);
     setPublishing(true);
     setPublishSuccess(false);
     setPublishedShareUrl(null);
@@ -626,11 +688,11 @@ export default function WorldEditorPage() {
       }, 15000);
     } catch (e) {
       console.error("[WorldEditor] Publish error", e);
-      setError(String((e as Error).message));
+      setOperationError(String((e as Error).message));
     } finally {
       setPublishing(false);
     }
-  }, [worldId, publishing, authHeadersWithSign]);
+  }, [worldId, publishing, saving, hasUnsavedChanges, authHeadersWithSign]);
 
   if (loading) {
     return (
@@ -698,56 +760,66 @@ export default function WorldEditorPage() {
   const reservedZones = data?.reservedZones ?? [];
 
   const assetMap = Object.fromEntries(
-    ownedAssets.map((a) => [a.id, { modelUrl: a.modelUrl, category: a.category }])
+    placeableAssets.map((a) => [a.id, { modelUrl: a.modelUrl, category: a.category }])
   );
 
   return (
-    <div
-      style={{
-        width: "100%",
-        flex: 1,
-        minHeight: 0,
-        background: "#6ab8d4",
-        position: "relative",
-        overflow: "hidden",
-      }}
-    >
-      <Canvas
-        shadows
-        camera={{ position: [0, 28, 65], fov: 55, near: 0.1, far: 500 }}
-        gl={{
-          antialias: true,
-          toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.1,
-        }}
-        scene={{ background: new THREE.Color("#6ab8d4") }}
-        dpr={[1, 2]}
-        style={{ position: "absolute", inset: 0 }}
-      >
-        <Suspense fallback={null}>
-          <EditorScene
-            terrainSeed={terrainSeed}
-            zones={zones}
-            placements={placements}
-            commerceNodes={commerceNodes}
-            venueNodes={venueNodes}
-            selectedVenuePlacement={isVenuePlacement ? selectedPlacement : null}
-            selectedVenueNodeId={selectedVenueNodeId}
-            draftVenueNodePosition={pendingVenueNodeWorldPosition}
-            worldLinks={worldLinks}
-            npcs={npcs}
-            selectedId={selectedId}
-            selectedCommerceId={selectedCommerceId}
-            assetMap={assetMap}
-            onTerrainClick={handleTerrainClick}
-            onPlacementSelect={handlePlacementSelect}
-            onCommerceNodeSelect={handleCommerceNodeSelect}
-            onVenueNodeSelect={handleVenueNodeSelect}
-          />
-        </Suspense>
-      </Canvas>
+    <div className="world-studio">
+      <header className="world-studio-header">
+        <div className="world-studio-brand">
+          <Link href="/worlds">WORLD EXPLORER</Link>
+          <span>{world.name}</span>
+        </div>
+        <div className="world-studio-header-actions">
+          <button type="button"
+            aria-expanded={!leftCollapsed}
+            onClick={() => setLeftCollapsed(v => !v)}>
+            {leftCollapsed ? "Show library" : "Hide library"}
+          </button>
+          <button type="button"
+            aria-expanded={!rightCollapsed}
+            onClick={() => setRightCollapsed(v => !v)}>
+            {rightCollapsed ? "Show controls" : "Hide controls"}
+          </button>
+          <Link href={`/worlds/${worldId}`}>View World</Link>
+        </div>
+      </header>
 
-      <EditorNavBar
+      {operationError && (
+        <div className="world-studio-operation-error" role="alert">
+          <span>{operationError}</span>
+          <button type="button" onClick={() => setOperationError(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      <div className="world-studio-workspace"
+        data-left-collapsed={leftCollapsed}
+        data-right-collapsed={rightCollapsed}>
+
+        <aside className="world-studio-sidebar world-studio-left"
+          hidden={leftCollapsed}>
+          <h2>Creation Library</h2>
+          {selectedAssetId &&
+            getFreeInfrastructureAsset(selectedAssetId) && (
+              <div className="world-studio-placement-mode">
+                <span>
+                  Placement mode: {
+                    getFreeInfrastructureAsset(selectedAssetId)?.name
+                  }
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedAssetId(null)}
+                >
+                  Exit placement
+                </button>
+              </div>
+            )}
+
+                <EditorNavBar
+        embedded
         activeTab={editorNavTab}
         onTabChange={setEditorNavTab}
         assetsCount={ownedAssets.length}
@@ -756,6 +828,7 @@ export default function WorldEditorPage() {
         panelContent={
           editorNavTab === "assets" ? (
             <OwnedAssetLibrary
+              showFreeInfrastructure
               assets={ownedAssets}
               selectedAssetId={selectedAssetId}
               onSelectAsset={setSelectedAssetId}
@@ -832,33 +905,147 @@ export default function WorldEditorPage() {
         }
       />
 
-      {pendingCommercePosition && (
-        <CommerceCreateModal
-          worldId={worldId}
-          position={pendingCommercePosition}
-          onCreated={() => {
-            setPendingCommercePosition(null);
-            setAddingCommerce(false);
-            refreshCommerce();
-          }}
-          onCancel={() => setPendingCommercePosition(null)}
-        />
-      )}
 
-      {pendingLinkPosition && (
-        <LinkCreateModal
-          worldId={worldId}
-          position={pendingLinkPosition}
-          onCreated={() => {
-            setPendingLinkPosition(null);
-            setAddingLink(false);
-            refreshLinks();
-          }}
-          onCancel={() => setPendingLinkPosition(null)}
-        />
-      )}
+        </aside>
 
-      <div style={{ position: "absolute", bottom: 12, left: "50%", transform: "translateX(-50%)", display: "flex", flexDirection: "column", alignItems: "center", gap: 8, zIndex: 10 }}>
+        <main className="world-studio-preview">
+          <div className="world-studio-preview-label">
+            LIVE WORLD PREVIEW
+          </div>
+      <Canvas
+        shadows
+        camera={{ position: [0, 28, 65], fov: 55, near: 0.1, far: 500 }}
+        gl={{
+          antialias: true,
+          toneMapping: THREE.ACESFilmicToneMapping,
+          toneMappingExposure: 1.1,
+        }}
+        scene={{ background: new THREE.Color("#6ab8d4") }}
+        dpr={[1, 2]}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <Suspense fallback={null}>
+          <EditorScene
+            terrainSeed={terrainSeed}
+            zones={zones}
+            placements={placements}
+            commerceNodes={commerceNodes}
+            venueNodes={venueNodes}
+            selectedVenuePlacement={isVenuePlacement ? selectedPlacement : null}
+            selectedVenueNodeId={selectedVenueNodeId}
+            draftVenueNodePosition={pendingVenueNodeWorldPosition}
+            worldLinks={worldLinks}
+            npcs={npcs}
+            selectedId={selectedId}
+            selectedCommerceId={selectedCommerceId}
+            assetMap={assetMap}
+            onTerrainClick={handleTerrainClick}
+            onPlacementSelect={handlePlacementSelect}
+            onCommerceNodeSelect={handleCommerceNodeSelect}
+            onVenueNodeSelect={handleVenueNodeSelect}
+          />
+        </Suspense>
+      </Canvas>
+        </main>
+
+        <aside className="world-studio-sidebar world-studio-right"
+          hidden={rightCollapsed}>
+          <h2>World Controls</h2>
+          {infrastructureNotice && (
+            <div className="world-studio-transform-error" role="alert">
+              {infrastructureNotice}
+              <button type="button"
+                onClick={() => setInfrastructureNotice(null)}>
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          <section className="world-studio-section">
+            <h3>Selected Object</h3>
+            {selectedPlacement ? (
+              <>
+                <strong>{selectedAsset?.name ?? "Selected asset"}</strong>
+                <p>Position: {selectedPlacement.position.map(
+                  value => value.toFixed(1)
+                ).join(" / ")}</p>
+                {getFreeInfrastructureAsset(selectedPlacement.assetId) && (
+                  <InfrastructureTransformPanel
+                    key={selectedPlacement.id}
+                    placement={selectedPlacement}
+                    gridSnap={infrastructureGridSnap}
+                    onGridSnapChange={setInfrastructureGridSnap}
+                    onApply={(candidate, align, duplicate) => {
+                      if (saving || publishing) {
+                        return "Wait for the current operation to finish.";
+                      }
+
+                      const next: Placement = {
+                        ...candidate,
+                        id: duplicate
+                          ? crypto.randomUUID()
+                          : selectedPlacement.id,
+                        assetId: selectedPlacement.assetId,
+                        ownerLayer: "user",
+                      };
+
+                      const buildCollection = () => duplicate
+                        ? [...placements, next]
+                        : placements.map(item =>
+                            item.id === selectedPlacement.id ? next : item
+                          );
+
+                      const preliminaryError =
+                        validateInfrastructureCollection(
+                          buildCollection(), reservedZones
+                        );
+
+                      if (preliminaryError) return preliminaryError;
+
+                      if (align) {
+                        next.position = [
+                          next.position[0],
+                          infrastructureTerrainElevation(next, terrainSeed),
+                          next.position[2],
+                        ];
+                      }
+
+                      const error = validateInfrastructureCollection(
+                        buildCollection(), reservedZones
+                      );
+
+                      if (error) return error;
+
+                      setPlacements(buildCollection());
+                      setSelectedId(next.id);
+                      setInfrastructureNotice(null);
+                      return null;
+                    }}
+                  />
+                )}
+
+                <button type="button" onClick={() => {
+                  setPlacements(previous => previous.filter(
+                    item => item.id !== selectedPlacement.id
+                  ));
+                  setSelectedId(null);
+                }}>Remove selected object</button>
+              </>
+            ) : (
+              <p>Select an object in the preview to edit it.</p>
+            )}
+          </section>
+
+          <section className="world-studio-section">
+            <h3>World Statistics</h3>
+            <p>Objects: {placements.length}</p>
+            <p>Commerce: {commerceNodes.length}</p>
+            <p>Portals: {worldLinks.length}</p>
+          </section>
+
+          <section className="world-studio-section">
+            <h3>Save &amp; Publish</h3>
+                  <div className="world-studio-save">
         {world && !world.ownerWallet && (
           walletAddress ? (
             /^0x[a-fA-F0-9]{40}$/.test(walletAddress) ? (
@@ -902,6 +1089,7 @@ export default function WorldEditorPage() {
           ) : null
         )}
         <DraftSaveBar
+          embedded
           worldId={worldId}
           worldName={world.name}
           hasUnsavedChanges={hasUnsavedChanges}
@@ -911,6 +1099,37 @@ export default function WorldEditorPage() {
           onPublish={handlePublish}
         />
       </div>
+
+
+          </section>
+        </aside>
+      </div>
+
+      {pendingCommercePosition && (
+        <CommerceCreateModal
+          worldId={worldId}
+          position={pendingCommercePosition}
+          onCreated={() => {
+            setPendingCommercePosition(null);
+            setAddingCommerce(false);
+            refreshCommerce();
+          }}
+          onCancel={() => setPendingCommercePosition(null)}
+        />
+      )}
+
+      {pendingLinkPosition && (
+        <LinkCreateModal
+          worldId={worldId}
+          position={pendingLinkPosition}
+          onCreated={() => {
+            setPendingLinkPosition(null);
+            setAddingLink(false);
+            refreshLinks();
+          }}
+          onCancel={() => setPendingLinkPosition(null)}
+        />
+      )}
 
       {(saveSuccess || publishSuccess) && (
         <div

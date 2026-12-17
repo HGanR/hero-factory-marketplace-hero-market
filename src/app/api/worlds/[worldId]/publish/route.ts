@@ -1,9 +1,18 @@
+import {
+  validateInfrastructureChunks,
+} from "@/lib/world-assets/infrastructure-chunks";
+import {
+  validateInfrastructureCollection,
+} from "@/lib/world-assets/infrastructure-safety";
+import type { Placement as InfrastructurePlacement } from "@/lib/world-engine/chunk-utils";
+import { worldReservedZones } from "@/lib/db/schema.worlds";
+import { isFreeInfrastructureAssetId } from "@/lib/world-assets/free-infrastructure";
 /**
  * POST /api/worlds/[worldId]/publish — Publish draft to public version
  * Owner or admin only. Copies draft placements into published version.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { eq, and, inArray, sql } from "drizzle-orm";
+import { eq, and, inArray, sql, or, isNull } from "drizzle-orm";
 import { getDb, withIsolatedDb } from "@/lib/db";
 import { worlds, worldVersions, worldChunkPlacements, userWorldAssets } from "@/lib/db/schema.worlds";
 import { getAuthedUserId } from "@/lib/api/auth";
@@ -76,6 +85,13 @@ export async function POST(
       );
     }
 
+    if (request.headers.get("origin") !== new URL(request.url).origin) {
+      return NextResponse.json(
+        { error: "Same-origin request required" },
+        { status: 403 }
+      );
+    }
+
     const result = await withIsolatedDb(isolated => isolated.transaction(async tx => {
     await tx.execute(sql`SELECT id FROM marketplace_users WHERE id = ${world.ownerId} FOR UPDATE`);
     const [draftVersion] = await tx
@@ -98,14 +114,82 @@ export async function POST(
       .from(worldChunkPlacements)
       .where(eq(worldChunkPlacements.worldVersionId, draftVersion.id));
 
-    const counts = new Map<string,number>();
+    const chunkError = validateInfrastructureChunks(
+      draftChunks, true
+    );
+
+    if (chunkError) {
+      return NextResponse.json(
+        { error: chunkError },
+        { status: 400 }
+      );
+    }
+
+    const infrastructurePlacements: InfrastructurePlacement[] = [];
+      const placementIdCounts = new Map<string, number>();
+      const counts = new Map<string,number>();
     for (const chunk of draftChunks) {
       const items = typeof chunk.placementsJson === "string" ? JSON.parse(chunk.placementsJson) : chunk.placementsJson;
       if (!Array.isArray(items)) throw new Error("Invalid stored placements");
-      for (const p of items) if (typeof p?.assetId === "string") counts.set(p.assetId,(counts.get(p.assetId) ?? 0)+1);
+      for (const p of items) {
+        if (!p || typeof p.assetId !== "string" || !p.assetId.trim()) {
+          return NextResponse.json(
+            {error:"Invalid stored asset placement"},
+            {status:400}
+          );
+        }
+        if (typeof p.id === "string") {
+          placementIdCounts.set(
+            p.id,
+            (placementIdCounts.get(p.id) ?? 0) + 1
+          );
+        }
+
+        if (isFreeInfrastructureAssetId(p.assetId)) {
+          infrastructurePlacements.push(p);
+          continue;
+        }
+        counts.set(p.assetId,(counts.get(p.assetId) ?? 0)+1);
+      }
     }
-    if (counts.size) {
+    if (infrastructurePlacements.length) {
+        const zones = await tx
+          .select({ boundsJson: worldReservedZones.boundsJson })
+          .from(worldReservedZones)
+          .where(or(
+            eq(worldReservedZones.worldId, worldId),
+            isNull(worldReservedZones.worldId)
+          ));
+
+        const duplicateId = infrastructurePlacements.some(
+          placement => (placementIdCounts.get(placement.id) ?? 0) > 1
+        );
+
+        const infrastructureError = duplicateId
+          ? "Duplicate infrastructure placement ID"
+          : validateInfrastructureCollection(
+              infrastructurePlacements,
+              zones
+            );
+
+        if (infrastructureError) {
+          return NextResponse.json(
+          { error: infrastructureError },
+          { status: 403 }
+        );
+        }
+      }
+
+      if (counts.size) {
       const grants = await tx.select().from(userWorldAssets).where(and(eq(userWorldAssets.userId,world.ownerId),inArray(userWorldAssets.assetId,[...counts.keys()])));
+      for (const assetId of counts.keys()) {
+        if (!grants.some(grant => grant.assetId === assetId)) {
+          return NextResponse.json(
+            {error:"Asset not owned: " + assetId},
+            {status:403}
+          );
+        }
+      }
       for (const grant of grants) {
         if (grant.licenseScope !== "quantity_based") continue;
         if (auth.userId !== world.ownerId || (counts.get(grant.assetId) ?? 0) > (grant.remainingPlacements ?? 0)) return NextResponse.json({error:"Restricted placement allowance exceeded"},{status:403});

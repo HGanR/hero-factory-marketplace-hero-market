@@ -3,6 +3,9 @@
 import BuildingInteriorLayer from './BuildingInteriorLayer';
 import type {InteriorItem} from '@/lib/world-assets/interior';
 import { useMemo } from "react";
+import { getFreeInfrastructureAsset } from "@/lib/world-assets/free-infrastructure";
+import { InfrastructurePlacement } from "./InfrastructurePlacement";
+import { InfrastructureLightPool } from "./InfrastructureLightPool";
 import * as THREE from "three";
 import { useGLTF } from "@react-three/drei";
 import { buildApexExterior } from "@/lib/troo-world/apex/ApexExterior";
@@ -170,7 +173,22 @@ export function WorldPlacementLayer({ chunks, selectedId, onSelect, assetMap = {
 
   return (
     <group>
+      <InfrastructureLightPool />
       {placements.map((p) => {
+        const infrastructure = getFreeInfrastructureAsset(p.assetId);
+
+        if (infrastructure) {
+          return (
+            <InfrastructurePlacement
+              key={p.id}
+              type={infrastructure.type}
+              placement={p}
+              isSelected={selectedId === p.id}
+              onSelect={onSelect ? () => onSelect(p.id) : undefined}
+            />
+          );
+        }
+
         const asset = assetMap[p.assetId];
         const modelUrl = asset?.modelUrl;
         const glbUrl = resolveModelUrl(modelUrl);

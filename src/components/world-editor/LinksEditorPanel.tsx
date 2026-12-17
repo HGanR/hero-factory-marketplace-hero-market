@@ -75,7 +75,7 @@ export function LinksEditorPanel({
       };
 
   return (
-    <div style={wrapperStyle}>
+    <div className="world-studio-portals" style={wrapperStyle}>
       {!embedded && (
         <>
           <div style={{ fontWeight: 700, color: "#4ecdc4", marginBottom: 8, fontSize: 13 }}>

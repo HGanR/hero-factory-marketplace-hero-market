@@ -39,6 +39,7 @@ export function WorldExplorerNavBar({ onCreateWorld, creating }: WorldExplorerNa
   return (
     <div
       ref={navRef}
+      className="world-explorer-top-nav"
       style={{
         position: "sticky",
         top: 0,

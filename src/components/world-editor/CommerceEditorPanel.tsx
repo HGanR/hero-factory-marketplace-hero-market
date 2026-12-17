@@ -202,7 +202,7 @@ export function CommerceEditorPanel({
       };
 
   return (
-    <div style={wrapperStyle}>
+    <div className="world-studio-commerce" style={wrapperStyle}>
       {!embedded && (
         <div style={{ fontWeight: 700, color: "#e0f4ff", marginBottom: 8, fontSize: 13 }}>
           Commerce
