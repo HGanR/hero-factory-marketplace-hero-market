@@ -350,6 +350,8 @@ function HomePageContent() {
       >
         <div className="v6-city-image" />
         <div className="v6-city-atmosphere" />
+        <div className="v7-glass-floor" />
+        <div className="v7-horizon-light" />
       </div>
       <LandingParallaxDepth />
 
@@ -876,7 +878,7 @@ function HomePageContent() {
 .v6-city-image{
   position:absolute;
   inset:0;
-  background-image:url('/landing-background.png');
+  background-image:url('/images/landing/troo-town-horizon.webp');
   background-size:cover;
   background-position:center 72%;
   opacity:.65;
@@ -975,6 +977,149 @@ function HomePageContent() {
   opacity:.4;
 }
 
+
+/* Spatial V7: panoramic reflective environment */
+
+/* Spatial V7: synchronized optical reflections */
+
+@media(min-width:1051px){
+
+  .v7-reflection-enabled{
+    -webkit-box-reflect:below 8px
+      linear-gradient(
+        to bottom,
+        transparent 45%,
+        rgba(255,255,255,.08) 70%,
+        rgba(255,255,255,.28) 100%
+      );
+  }
+
+  .v4-stage{
+    -webkit-box-reflect:below -18px
+      linear-gradient(
+        to bottom,
+        transparent 50%,
+        rgba(255,255,255,.08) 76%,
+        rgba(255,255,255,.32) 100%
+      );
+  }
+
+  .v7-glass-floor{
+    background:
+      radial-gradient(
+        ellipse at 70% 0%,
+        #61bfff22,
+        transparent 65%
+      ),
+      linear-gradient(
+        to bottom,
+        #b4e7ff12,
+        #18355033 45%,
+        #050c1c99 100%
+      );
+    box-shadow:
+      0 -8px 55px #258dff22,
+      inset 0 1px 0 #a2dfff55,
+      inset 0 20px 70px #5cafff11;
+  }
+
+  .v4-stage .v4-card{
+    backdrop-filter:blur(8px);
+  }
+
+  .v4-stage .v4-slot:not(.v4-active){
+    width:clamp(76px,8vw,112px);
+  }
+}
+
+@media(max-width:1050px){
+  .v4-stage,
+  .v7-reflection-enabled{
+    -webkit-box-reflect:none;
+  }
+}
+
+
+
+.v6-city-horizon{
+  height:clamp(360px,54vh,680px);
+  mask-image:linear-gradient(
+    to bottom,
+    transparent,
+    #000 28%,
+    #000 100%
+  );
+}
+
+.v6-city-image{
+  background-size:100% auto;
+  background-repeat:no-repeat;
+  background-position:center bottom;
+  opacity:.85;
+  filter:brightness(.82) saturate(1.12);
+}
+
+.v6-city-atmosphere{
+  background:
+    linear-gradient(
+      to bottom,
+      #080e2200,
+      #080e2211 40%,
+      #07112488 100%
+    );
+}
+
+.v7-glass-floor{
+  position:absolute;
+  left:-15%;
+  right:-15%;
+  bottom:0;
+  height:48%;
+  transform-origin:center top;
+  background:
+    linear-gradient(
+      to bottom,
+      #86cfff18,
+      #19395644 35%,
+      #071224aa 100%
+    );
+  border-top:1px solid #80dfff55;
+  box-shadow:
+    0 -12px 55px #259dff22,
+    inset 0 12px 40px #79cfff11;
+  pointer-events:none;
+}
+
+.v7-horizon-light{
+  position:absolute;
+  left:0;
+  right:0;
+  bottom:48%;
+  height:2px;
+  background:linear-gradient(
+    90deg,
+    transparent,
+    #4abaff66 25%,
+    #c0edff99 55%,
+    #776aff55 80%,
+    transparent
+  );
+  box-shadow:
+    0 0 24px #32cfff88,
+    0 0 70px #416dff44;
+  pointer-events:none;
+}
+
+@media(max-width:600px){
+  .v6-city-horizon{
+    height:360px;
+  }
+
+  .v6-city-image{
+    background-size:cover;
+  }
+}
+
 @keyframes v6-dimensional-float{
   0%,100%{
     transform:
@@ -1027,6 +1172,80 @@ function HomePageContent() {
 @keyframes v4-in{from{opacity:0;transform:translateX(-35px)}to{opacity:1;transform:translateX(0)}}@keyframes v4-nav{from{opacity:0;transform:translateX(35px)}to{opacity:1;transform:translateX(0)}}@keyframes v4-float{0%,100%{transform:translateY(-4px)}50%{transform:translateY(5px)}}@keyframes v4-twinkle{from{opacity:.15}to{opacity:.9}}
 @media(max-width:1050px){.v4-layout{grid-template-columns:1fr}.v4-copy{gap:12px}.v4-description{min-height:0}.v4-stage{min-height:540px}}
 @media(max-width:600px){.v4-stage{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;min-height:0;padding:12px}.v4-slot,.v4-slot.v4-active{position:relative;left:auto!important;top:auto!important;transform:none;width:auto}.v4-slot.v4-active{grid-column:1/-1;grid-row:1}.v4-orbit{display:none}.v4-card{min-height:85px}.v4-copy{padding:8px}}
+
+/* v7-depth-enhancement */
+
+@media(min-width:1051px){
+
+  .v4-stage{
+    perspective:850px;
+    perspective-origin:50% 42%;
+  }
+
+  .v4-stage .v4-slot:not(.v4-active) .v4-card{
+    min-height:108px;
+    padding:8px 5px;
+    justify-content:center;
+    gap:6px;
+  }
+
+  .v4-stage .v4-slot:not(.v4-active) .v5-building-frame{
+    min-height:74px;
+  }
+
+  .v4-stage .v4-card{
+    background:
+      linear-gradient(
+        125deg,
+        #b8ecff33,
+        transparent 30%,
+        #8270ff18 75%,
+        #68cfff22
+      ),
+      linear-gradient(
+        155deg,
+        #163e5cdd,
+        #10132cdd
+      );
+
+    box-shadow:
+      0 0 22px #24bfff55,
+      0 7px 0 #10263e,
+      0 9px 0 #4dcfff77,
+      0 18px 28px #0009,
+      inset 0 1px 2px #c6faffaa,
+      inset 0 0 22px #54baff33;
+  }
+
+  .v4-stage .v4-active .v4-card{
+    box-shadow:
+      0 0 28px #00cfffaa,
+      0 0 65px #286dff66,
+      0 0 100px #7655ff33,
+      0 10px 0 #163653,
+      0 12px 0 #7deaff99,
+      0 25px 35px #0009,
+      inset 0 1px 3px #e0faffcc,
+      inset 0 0 35px #777aff44;
+  }
+
+  .v4-stage .v4-card:hover,
+  .v4-stage .v4-card:focus-within{
+    border-color:#dcfaff;
+    box-shadow:
+      0 0 28px #00dfffbb,
+      0 0 60px #477aff66,
+      0 8px 0 #163653,
+      0 10px 0 #8beaff99,
+      inset 0 0 28px #91cfff55;
+  }
+
+  .v4-stage .v4-orbit{
+    opacity:.22;
+  }
+}
+
+
 @media(prefers-reduced-motion:reduce){.v4-card,.v4-star,.v4-description,.spatial-headline,.spatial-nav{animation:none}.v4-slot,.v4-card{transition:none}}
 `}</style>
 <h2 className="text-center text-white font-bold mt-4 mb-2">EXPLORE OUR FEATURED DEMOS</h2><div className="flex gap-3 overflow-x-auto pb-2">{[["Realtors","/for-realtors"],["Salon Professionals","/for-salon-professionals"],["Insurance","/for-insurance-brokers"],["Transportation","/for-transportation-services"],["Tax Preparers","/for-tax-professionals"],["Barbershops","/for-barbershops"],["Auto Specialist","/for-mechanics"]].map(d=><Link key={d[1]} href={d[1]} onClick={()=>trackLandingCta(LANDING_HOME_SITE_EVENTS.DEMOS_INDUSTRY_CTA,"gateway_demos",d[0],d[1])} className="shrink-0 rounded-xl border border-cyan-500/50 bg-gradient-to-br from-blue-900/70 to-slate-950 p-4 text-white min-w-[170px] text-center hover:border-cyan-200">{d[0]}</Link>)}</div></section>

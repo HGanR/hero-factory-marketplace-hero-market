@@ -32,6 +32,12 @@ export const SPATIAL_BUILDINGS:
     "optimized": false,
     "enabled": true
   },
+  "Education & Community": {
+    service: "Education & Community",
+    modelUrl: "procedural:veritas-education",
+    optimized: false,
+    enabled: true,
+  },
   "Hosting & Virtual Events": {
     "service": "Hosting & Virtual Events",
     "modelUrl": "/models/world-assets/stadium-elyseum.glb",

@@ -33,7 +33,8 @@ export function SpatialBuildingCanvas() {
   return (
     <SpatialRenderBoundary>
       <div
-        aria-hidden="true"
+        className="v7-reflection-enabled"
+      aria-hidden="true"
         style={{
           position: "fixed",
           inset: 0,
@@ -95,7 +96,7 @@ export function SpatialBuildingView({
         className="spatial-building-view"
         style={{
           width: "100%",
-          height: active ? 210 : 94,
+          height: active ? 210 : 74,
           pointerEvents: "none",
         }}
       >

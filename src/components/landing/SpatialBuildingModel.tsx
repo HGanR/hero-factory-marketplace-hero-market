@@ -4,6 +4,7 @@ import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
+import { createVeritasArchitecture } from "./veritas-architecture";
 
 type Props = {
   url: string;
@@ -13,14 +14,33 @@ type Props = {
   phase?: number;
 };
 
-export default function SpatialBuildingModel({
-  url,
+export default function SpatialBuildingModel(props: Props) {
+  return props.url === "procedural:veritas-education"
+    ? <VeritasBuilding {...props} />
+    : <GlbBuilding {...props} />;
+}
+
+function VeritasBuilding(props: Props) {
+  const scene = useMemo(
+    () => createVeritasArchitecture(),
+    []
+  );
+
+  return <ArchitecturalModel {...props} scene={scene} />;
+}
+
+function GlbBuilding(props: Props) {
+  const { scene } = useGLTF(props.url);
+  return <ArchitecturalModel {...props} scene={scene} />;
+}
+
+function ArchitecturalModel({
+  scene,
   active = false,
   hovered = false,
   reducedMotion = false,
   phase = 0,
-}: Props) {
-  const { scene } = useGLTF(url);
+}: Props & { scene: THREE.Object3D }) {
   const pivot = useRef<THREE.Group>(null);
 
   const model = useMemo(() => {
