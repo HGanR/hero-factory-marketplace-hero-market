@@ -260,477 +260,557 @@ async function executeGovernanceMutation(
   const action = input.action;
   const auditId = randomUUID();
 
-  return withSkipperCommercialDb(
-    db => db.transaction(async tx => {
-      signal?.throwIfAborted();
+  // One registered request owns exactly one adapter callback and
+  // transaction callback. A substituted/replayed return value is not
+  // proof that this request's transaction committed.
+  const capture: {
+    adapterEntered: boolean;
+    transactionEntered: boolean;
+    invalidInvocation: boolean;
+    evidence: unknown;
+  } = {
+    adapterEntered: false,
+    transactionEntered: false,
+    invalidInvocation: false,
+    evidence: null
+  };
 
-      const journalOwnership = registered
-        ? await lockPendingGovernanceRequest(
-            tx,
-            registered,
-            signal
-          )
-        : null;
+  function enter(stage: "adapterEntered" | "transactionEntered") {
+    if (!registered) return;
+    if (capture[stage]) {
+      capture.invalidInvocation = true;
+      throw new Error("UNCONFIRMED_GOVERNANCE_OUTCOME");
+    }
+    capture[stage] = true;
+    signal?.throwIfAborted();
+  }
 
-      if (!registered) {
-        // Serialize governance changes through the
-        // configured executive's database record.
-        const [admins] = await tx.execute(sql`
-          SELECT id
-          FROM marketplace_users
-          WHERE id = ${adminUserId}
-            AND BINARY username = ${adminUsername}
-            AND isActive = 1
-            AND isApproved = 1
-          FOR UPDATE
-        `);
+  const result = await withSkipperCommercialDb(
+    async db => {
+      enter("adapterEntered");
+      return await db.transaction(async tx => {
+        enter("transactionEntered");
+        signal?.throwIfAborted();
 
-        if (
-          !Array.isArray(admins) ||
-          admins.length !== 1 ||
-          parseSkipperDatabaseInteger(
-            admins[0]?.id
-          ) !== adminUserId
-        ) {
-          reject("EXECUTIVE_AUTHORITY_REQUIRED", 403);
+        const journalOwnership = registered
+          ? await lockPendingGovernanceRequest(
+              tx,
+              registered,
+              signal
+            )
+          : null;
+
+        if (!registered) {
+          // Serialize governance changes through the
+          // configured executive's database record.
+          const [admins] = await tx.execute(sql`
+            SELECT id
+            FROM marketplace_users
+            WHERE id = ${adminUserId}
+              AND BINARY username = ${adminUsername}
+              AND isActive = 1
+              AND isApproved = 1
+            FOR UPDATE
+          `);
+
+          if (
+            !Array.isArray(admins) ||
+            admins.length !== 1 ||
+            parseSkipperDatabaseInteger(
+              admins[0]?.id
+            ) !== adminUserId
+          ) {
+            reject("EXECUTIVE_AUTHORITY_REQUIRED", 403);
+          }
+
+          signal?.throwIfAborted();
+
         }
 
         signal?.throwIfAborted();
 
-      }
+        const [rows] = await tx.execute(sql`
+          SELECT
+            authorizedBy,
+            authorityGeneration,
+            UNIX_TIMESTAMP(authorizedAt) AS authorizedAfter,
+            UNIX_TIMESTAMP(expiresAt) AS expiresAfter,
+            UNIX_TIMESTAMP(suspendedAt) AS suspendedAfter,
+            UNIX_TIMESTAMP(revokedAt) AS revokedAfter,
+            UNIX_TIMESTAMP(UTC_TIMESTAMP()) AS databaseNow
+          FROM skipper_autonomous_correspondence_authorizations
+          WHERE workflow = ${workflow}
+          FOR UPDATE
+        `);
 
-      signal?.throwIfAborted();
+        if (!Array.isArray(rows) || rows.length > 1) {
+          reject("AMBIGUOUS_AUTHORIZATION", 409);
+        }
 
-      const [rows] = await tx.execute(sql`
-        SELECT
-          authorizedBy,
-          authorityGeneration,
-          UNIX_TIMESTAMP(authorizedAt) AS authorizedAfter,
-          UNIX_TIMESTAMP(expiresAt) AS expiresAfter,
-          UNIX_TIMESTAMP(suspendedAt) AS suspendedAfter,
-          UNIX_TIMESTAMP(revokedAt) AS revokedAfter,
-          UNIX_TIMESTAMP(UTC_TIMESTAMP()) AS databaseNow
-        FROM skipper_autonomous_correspondence_authorizations
-        WHERE workflow = ${workflow}
-        FOR UPDATE
-      `);
-
-      if (!Array.isArray(rows) || rows.length > 1) {
-        reject("AMBIGUOUS_AUTHORIZATION", 409);
-      }
-
-      if (
-        rows.length === 1 &&
-        (
-          !rows[0] ||
-          typeof rows[0] !== "object" ||
-          Array.isArray(rows[0])
-        )
-      ) {
-        reject("INVALID_AUTHORIZATION_STATE", 409);
-      }
-
-      const previous = rows[0] as {
-        authorizedBy: unknown;
-        authorityGeneration: unknown;
-        authorizedAfter: unknown;
-        expiresAfter: unknown;
-        suspendedAfter: unknown;
-        revokedAfter: unknown;
-        databaseNow: unknown;
-      } | undefined;
-
-      if (previous) {
         if (
-          !isSkipperAuthorityGeneration(
-            previous.authorityGeneration
+          rows.length === 1 &&
+          (
+            !rows[0] ||
+            typeof rows[0] !== "object" ||
+            Array.isArray(rows[0])
           )
         ) {
           reject("INVALID_AUTHORIZATION_STATE", 409);
         }
 
-        const now = parseSkipperDatabaseInteger(previous.databaseNow);
-        const start = parseSkipperDatabaseInteger(previous.authorizedAfter);
-        const expiry = parseSkipperDatabaseInteger(previous.expiresAfter);
+        const previous = rows[0] as {
+          authorizedBy: unknown;
+          authorityGeneration: unknown;
+          authorizedAfter: unknown;
+          expiresAfter: unknown;
+          suspendedAfter: unknown;
+          revokedAfter: unknown;
+          databaseNow: unknown;
+        } | undefined;
+
+        if (previous) {
+          if (
+            !isSkipperAuthorityGeneration(
+              previous.authorityGeneration
+            )
+          ) {
+            reject("INVALID_AUTHORIZATION_STATE", 409);
+          }
+
+          const now = parseSkipperDatabaseInteger(previous.databaseNow);
+          const start = parseSkipperDatabaseInteger(previous.authorizedAfter);
+          const expiry = parseSkipperDatabaseInteger(previous.expiresAfter);
+
+          if (
+            !Number.isSafeInteger(now) ||
+            now <= 0 ||
+            !Number.isSafeInteger(start) ||
+            start <= 0 ||
+            start > now ||
+            !Number.isSafeInteger(expiry) ||
+            expiry <= start ||
+            !Number.isSafeInteger(parseSkipperDatabaseInteger(previous.authorizedBy)) ||
+            parseSkipperDatabaseInteger(previous.authorizedBy) <= 0 ||
+            parseSkipperDatabaseInteger(previous.authorizedBy) > 2147483647
+          ) {
+            reject("INVALID_AUTHORIZATION_STATE", 409);
+          }
+
+          for (const value of [
+            previous.suspendedAfter,
+            previous.revokedAfter
+          ]) {
+            if (
+              value !== null &&
+              (
+                !Number.isSafeInteger(parseSkipperDatabaseInteger(value)) ||
+                parseSkipperDatabaseInteger(value) < start ||
+                parseSkipperDatabaseInteger(value) > now
+              )
+            ) {
+              reject("INVALID_AUTHORIZATION_STATE", 409);
+            }
+          }
+        }
+
+        signal?.throwIfAborted();
 
         if (
-          !Number.isSafeInteger(now) ||
-          now <= 0 ||
+          previous
+            ? !matchesSkipperAuthorityGeneration(
+                previous.authorityGeneration,
+                expectedAuthorityGeneration
+              )
+            : expectedAuthorityGeneration !== null
+        ) {
+          reject("AUTHORITY_GENERATION_CONFLICT", 409);
+        }
+
+        if (
+          previous &&
+          (action === "suspend" || action === "resume") &&
+          parseSkipperDatabaseInteger(
+            previous.authorizedBy
+          ) !== adminUserId
+        ) {
+          reject("AUTHORITY_OWNERSHIP_REQUIRED", 403);
+        }
+
+        const authorityGeneration =
+          createSkipperAuthorityGeneration();
+
+        if (
+          previous &&
+          matchesSkipperAuthorityGeneration(
+            previous.authorityGeneration,
+            authorityGeneration
+          )
+        ) {
+          reject("AUTHORITY_GENERATION_COLLISION", 409);
+        }
+
+        if (action === "grant") {
+          if (!previous) {
+            const [result] = await tx.execute(sql`
+              INSERT INTO
+                skipper_autonomous_correspondence_authorizations
+              (
+                workflow,
+                authorizedBy,
+                authorityGeneration,
+                authorizedAt,
+                expiresAt,
+                suspendedAt,
+                revokedAt
+              )
+              VALUES (
+                ${workflow},
+                ${adminUserId},
+                ${authorityGeneration},
+                UTC_TIMESTAMP(),
+                TIMESTAMPADD(
+                  HOUR,
+                  ${duration},
+                  UTC_TIMESTAMP()
+                ),
+                NULL,
+                NULL
+              )
+            `);
+
+            requireOneMutation(result);
+          } else {
+            const [result] = await tx.execute(sql`
+              UPDATE
+                skipper_autonomous_correspondence_authorizations
+              SET authorizedBy = ${adminUserId},
+                  authorityGeneration = ${authorityGeneration},
+                  authorizedAt = UTC_TIMESTAMP(),
+                  expiresAt = TIMESTAMPADD(
+                    HOUR,
+                    ${duration},
+                    UTC_TIMESTAMP()
+                  ),
+                  suspendedAt = NULL,
+                  revokedAt = NULL
+              WHERE workflow = ${workflow}
+                AND authorityGeneration = ${previous.authorityGeneration}
+                AND (
+                  revokedAt IS NOT NULL
+                  OR expiresAt <= UTC_TIMESTAMP()
+                )
+            `);
+
+            requireOneMutation(result);
+          }
+        } else {
+          if (!previous) {
+            reject("AUTHORIZATION_NOT_FOUND", 404);
+          }
+
+          if (action === "suspend") {
+            const [result] = await tx.execute(sql`
+              UPDATE
+                skipper_autonomous_correspondence_authorizations
+              SET suspendedAt = UTC_TIMESTAMP(),
+                  authorityGeneration = ${authorityGeneration}
+              WHERE workflow = ${workflow}
+                AND authorityGeneration = ${previous.authorityGeneration}
+                AND revokedAt IS NULL
+                AND suspendedAt IS NULL
+                AND authorizedAt <= UTC_TIMESTAMP()
+                AND expiresAt > UTC_TIMESTAMP()
+            `);
+
+            requireOneMutation(result);
+          }
+
+          if (action === "resume") {
+            const [result] = await tx.execute(sql`
+              UPDATE
+                skipper_autonomous_correspondence_authorizations
+              SET suspendedAt = NULL,
+                  authorityGeneration = ${authorityGeneration}
+              WHERE workflow = ${workflow}
+                AND authorityGeneration = ${previous.authorityGeneration}
+                AND revokedAt IS NULL
+                AND suspendedAt IS NOT NULL
+                AND authorizedAt <= UTC_TIMESTAMP()
+                AND expiresAt > UTC_TIMESTAMP()
+            `);
+
+            requireOneMutation(result);
+          }
+
+          if (action === "revoke") {
+            const [result] = await tx.execute(sql`
+              UPDATE
+                skipper_autonomous_correspondence_authorizations
+              SET revokedAt = UTC_TIMESTAMP(),
+                  authorityGeneration = ${authorityGeneration}
+              WHERE workflow = ${workflow}
+                AND authorityGeneration = ${previous.authorityGeneration}
+                AND revokedAt IS NULL
+            `);
+
+            requireOneMutation(result);
+          }
+        }
+
+        signal?.throwIfAborted();
+
+        const [updated] = await tx.execute(sql`
+          SELECT
+            authorizedBy,
+            authorityGeneration,
+            UNIX_TIMESTAMP(authorizedAt) AS authorizedAfter,
+            UNIX_TIMESTAMP(expiresAt) AS expiresAfter,
+            UNIX_TIMESTAMP(suspendedAt) AS suspendedAfter,
+            UNIX_TIMESTAMP(revokedAt) AS revokedAfter
+          FROM skipper_autonomous_correspondence_authorizations
+          WHERE workflow = ${workflow}
+          FOR UPDATE
+        `);
+
+        if (
+          !Array.isArray(updated) ||
+          updated.length !== 1
+        ) {
+          reject("UNCONFIRMED_AUTHORIZATION_STATE", 409);
+        }
+
+
+        const confirmed = updated[0] as {
+          authorizedBy: unknown;
+          authorityGeneration: unknown;
+          authorizedAfter: unknown;
+          expiresAfter: unknown;
+          suspendedAfter: unknown;
+          revokedAfter: unknown;
+        };
+
+        if (!confirmed || typeof confirmed !== "object") {
+          reject("INVALID_AUTHORIZATION_READBACK", 409);
+        }
+
+        if (
+          !matchesSkipperAuthorityGeneration(
+            authorityGeneration,
+            confirmed.authorityGeneration
+          )
+        ) {
+          reject("INVALID_AUTHORIZATION_READBACK", 409);
+        }
+
+        const owner = parseSkipperDatabaseInteger(confirmed.authorizedBy);
+        const start = parseSkipperDatabaseInteger(confirmed.authorizedAfter);
+        const expiry = parseSkipperDatabaseInteger(confirmed.expiresAfter);
+
+        if (
+          !Number.isSafeInteger(owner) ||
+          owner <= 0 ||
+          owner > 2147483647 ||
           !Number.isSafeInteger(start) ||
           start <= 0 ||
-          start > now ||
           !Number.isSafeInteger(expiry) ||
-          expiry <= start ||
-          !Number.isSafeInteger(parseSkipperDatabaseInteger(previous.authorizedBy)) ||
-          parseSkipperDatabaseInteger(previous.authorizedBy) <= 0 ||
-          parseSkipperDatabaseInteger(previous.authorizedBy) > 2147483647
+          expiry <= start
         ) {
-          reject("INVALID_AUTHORIZATION_STATE", 409);
+          reject("INVALID_AUTHORIZATION_READBACK", 409);
         }
 
         for (const value of [
-          previous.suspendedAfter,
-          previous.revokedAfter
+          confirmed.suspendedAfter,
+          confirmed.revokedAfter
         ]) {
           if (
             value !== null &&
             (
               !Number.isSafeInteger(parseSkipperDatabaseInteger(value)) ||
-              parseSkipperDatabaseInteger(value) < start ||
-              parseSkipperDatabaseInteger(value) > now
+              parseSkipperDatabaseInteger(value) < start
             )
           ) {
-            reject("INVALID_AUTHORIZATION_STATE", 409);
+            reject("INVALID_AUTHORIZATION_READBACK", 409);
           }
         }
-      }
 
-      signal?.throwIfAborted();
-
-      if (
-        previous
-          ? !matchesSkipperAuthorityGeneration(
-              previous.authorityGeneration,
-              expectedAuthorityGeneration
-            )
-          : expectedAuthorityGeneration !== null
-      ) {
-        reject("AUTHORITY_GENERATION_CONFLICT", 409);
-      }
-
-      if (
-        previous &&
-        (action === "suspend" || action === "resume") &&
-        parseSkipperDatabaseInteger(
-          previous.authorizedBy
-        ) !== adminUserId
-      ) {
-        reject("AUTHORITY_OWNERSHIP_REQUIRED", 403);
-      }
-
-      const authorityGeneration =
-        createSkipperAuthorityGeneration();
-
-      if (
-        previous &&
-        matchesSkipperAuthorityGeneration(
-          previous.authorityGeneration,
-          authorityGeneration
-        )
-      ) {
-        reject("AUTHORITY_GENERATION_COLLISION", 409);
-      }
-
-      if (action === "grant") {
-        if (!previous) {
-          const [result] = await tx.execute(sql`
-            INSERT INTO
-              skipper_autonomous_correspondence_authorizations
-            (
-              workflow,
-              authorizedBy,
-              authorityGeneration,
-              authorizedAt,
-              expiresAt,
-              suspendedAt,
-              revokedAt
-            )
-            VALUES (
-              ${workflow},
-              ${adminUserId},
-              ${authorityGeneration},
-              UTC_TIMESTAMP(),
-              TIMESTAMPADD(
-                HOUR,
-                ${duration},
-                UTC_TIMESTAMP()
-              ),
-              NULL,
-              NULL
-            )
-          `);
-
-          requireOneMutation(result);
-        } else {
-          const [result] = await tx.execute(sql`
-            UPDATE
-              skipper_autonomous_correspondence_authorizations
-            SET authorizedBy = ${adminUserId},
-                authorityGeneration = ${authorityGeneration},
-                authorizedAt = UTC_TIMESTAMP(),
-                expiresAt = TIMESTAMPADD(
-                  HOUR,
-                  ${duration},
-                  UTC_TIMESTAMP()
-                ),
-                suspendedAt = NULL,
-                revokedAt = NULL
-            WHERE workflow = ${workflow}
-              AND authorityGeneration = ${previous.authorityGeneration}
-              AND (
-                revokedAt IS NOT NULL
-                OR expiresAt <= UTC_TIMESTAMP()
-              )
-          `);
-
-          requireOneMutation(result);
-        }
-      } else {
-        if (!previous) {
-          reject("AUTHORIZATION_NOT_FOUND", 404);
-        }
-
-        if (action === "suspend") {
-          const [result] = await tx.execute(sql`
-            UPDATE
-              skipper_autonomous_correspondence_authorizations
-            SET suspendedAt = UTC_TIMESTAMP(),
-                authorityGeneration = ${authorityGeneration}
-            WHERE workflow = ${workflow}
-              AND authorityGeneration = ${previous.authorityGeneration}
-              AND revokedAt IS NULL
-              AND suspendedAt IS NULL
-              AND authorizedAt <= UTC_TIMESTAMP()
-              AND expiresAt > UTC_TIMESTAMP()
-          `);
-
-          requireOneMutation(result);
-        }
-
-        if (action === "resume") {
-          const [result] = await tx.execute(sql`
-            UPDATE
-              skipper_autonomous_correspondence_authorizations
-            SET suspendedAt = NULL,
-                authorityGeneration = ${authorityGeneration}
-            WHERE workflow = ${workflow}
-              AND authorityGeneration = ${previous.authorityGeneration}
-              AND revokedAt IS NULL
-              AND suspendedAt IS NOT NULL
-              AND authorizedAt <= UTC_TIMESTAMP()
-              AND expiresAt > UTC_TIMESTAMP()
-          `);
-
-          requireOneMutation(result);
-        }
-
-        if (action === "revoke") {
-          const [result] = await tx.execute(sql`
-            UPDATE
-              skipper_autonomous_correspondence_authorizations
-            SET revokedAt = UTC_TIMESTAMP(),
-                authorityGeneration = ${authorityGeneration}
-            WHERE workflow = ${workflow}
-              AND authorityGeneration = ${previous.authorityGeneration}
-              AND revokedAt IS NULL
-          `);
-
-          requireOneMutation(result);
-        }
-      }
-
-      signal?.throwIfAborted();
-
-      const [updated] = await tx.execute(sql`
-        SELECT
-          authorizedBy,
-          authorityGeneration,
-          UNIX_TIMESTAMP(authorizedAt) AS authorizedAfter,
-          UNIX_TIMESTAMP(expiresAt) AS expiresAfter,
-          UNIX_TIMESTAMP(suspendedAt) AS suspendedAfter,
-          UNIX_TIMESTAMP(revokedAt) AS revokedAfter
-        FROM skipper_autonomous_correspondence_authorizations
-        WHERE workflow = ${workflow}
-        FOR UPDATE
-      `);
-
-      if (
-        !Array.isArray(updated) ||
-        updated.length !== 1
-      ) {
-        reject("UNCONFIRMED_AUTHORIZATION_STATE", 409);
-      }
-
-
-      const confirmed = updated[0] as {
-        authorizedBy: unknown;
-        authorityGeneration: unknown;
-        authorizedAfter: unknown;
-        expiresAfter: unknown;
-        suspendedAfter: unknown;
-        revokedAfter: unknown;
-      };
-
-      if (!confirmed || typeof confirmed !== "object") {
-        reject("INVALID_AUTHORIZATION_READBACK", 409);
-      }
-
-      if (
-        !matchesSkipperAuthorityGeneration(
-          authorityGeneration,
-          confirmed.authorityGeneration
-        )
-      ) {
-        reject("INVALID_AUTHORIZATION_READBACK", 409);
-      }
-
-      const owner = parseSkipperDatabaseInteger(confirmed.authorizedBy);
-      const start = parseSkipperDatabaseInteger(confirmed.authorizedAfter);
-      const expiry = parseSkipperDatabaseInteger(confirmed.expiresAfter);
-
-      if (
-        !Number.isSafeInteger(owner) ||
-        owner <= 0 ||
-        owner > 2147483647 ||
-        !Number.isSafeInteger(start) ||
-        start <= 0 ||
-        !Number.isSafeInteger(expiry) ||
-        expiry <= start
-      ) {
-        reject("INVALID_AUTHORIZATION_READBACK", 409);
-      }
-
-      for (const value of [
-        confirmed.suspendedAfter,
-        confirmed.revokedAfter
-      ]) {
-        if (
-          value !== null &&
-          (
-            !Number.isSafeInteger(parseSkipperDatabaseInteger(value)) ||
-            parseSkipperDatabaseInteger(value) < start
-          )
-        ) {
-          reject("INVALID_AUTHORIZATION_READBACK", 409);
-        }
-      }
-
-      if (action === "grant") {
-        if (
-          owner !== adminUserId ||
-          expiry - start !== Number(duration) * 3600 ||
-          confirmed.suspendedAfter !== null ||
-          confirmed.revokedAfter !== null
-        ) {
-          reject("INVALID_AUTHORIZATION_READBACK", 409);
-        }
-      } else {
-        if (
-          !previous ||
-          owner !== parseSkipperDatabaseInteger(previous.authorizedBy) ||
-          start !== parseSkipperDatabaseInteger(previous.authorizedAfter) ||
-          expiry !== parseSkipperDatabaseInteger(previous.expiresAfter)
-        ) {
-          reject("INVALID_AUTHORIZATION_READBACK", 409);
-        }
-
-        if (
-          action === "suspend" &&
-          (
-            confirmed.suspendedAfter === null ||
-            confirmed.revokedAfter !== null
-          )
-        ) {
-          reject("INVALID_AUTHORIZATION_READBACK", 409);
-        }
-
-        if (
-          action === "resume" &&
-          (
+        if (action === "grant") {
+          if (
+            owner !== adminUserId ||
+            expiry - start !== Number(duration) * 3600 ||
             confirmed.suspendedAfter !== null ||
             confirmed.revokedAfter !== null
-          )
-        ) {
-          reject("INVALID_AUTHORIZATION_READBACK", 409);
+          ) {
+            reject("INVALID_AUTHORIZATION_READBACK", 409);
+          }
+        } else {
+          if (
+            !previous ||
+            owner !== parseSkipperDatabaseInteger(previous.authorizedBy) ||
+            start !== parseSkipperDatabaseInteger(previous.authorizedAfter) ||
+            expiry !== parseSkipperDatabaseInteger(previous.expiresAfter)
+          ) {
+            reject("INVALID_AUTHORIZATION_READBACK", 409);
+          }
+
+          if (
+            action === "suspend" &&
+            (
+              confirmed.suspendedAfter === null ||
+              confirmed.revokedAfter !== null
+            )
+          ) {
+            reject("INVALID_AUTHORIZATION_READBACK", 409);
+          }
+
+          if (
+            action === "resume" &&
+            (
+              confirmed.suspendedAfter !== null ||
+              confirmed.revokedAfter !== null
+            )
+          ) {
+            reject("INVALID_AUTHORIZATION_READBACK", 409);
+          }
+
+          if (
+            action === "revoke" &&
+            (
+              confirmed.revokedAfter === null ||
+              confirmed.suspendedAfter !== previous.suspendedAfter
+            )
+          ) {
+            reject("INVALID_AUTHORIZATION_READBACK", 409);
+          }
         }
+
+        // Preserve the validated primitive readback before crossing
+        // another asynchronous boundary. Never return a mutable driver row
+        // as evidence of a registered governance decision.
+        const authorization = registered
+          ? Object.freeze({
+              authorizedBy: owner,
+              authorityGeneration,
+              authorizedAfter: start,
+              expiresAfter: expiry,
+              suspendedAfter: confirmed.suspendedAfter === null
+                ? null
+                : parseSkipperDatabaseInteger(confirmed.suspendedAfter),
+              revokedAfter: confirmed.revokedAfter === null
+                ? null
+                : parseSkipperDatabaseInteger(confirmed.revokedAfter)
+            })
+          : updated[0];
+
+        // Cancellation must prevent subsequent audit writes.
+        signal?.throwIfAborted();
+
+        const [audit] = await tx.execute(sql`
+          INSERT INTO executive_agent_audit_logs (
+            id,
+            adminUserId,
+            prompt,
+            toolName,
+            actionType,
+            targetType,
+            targetId,
+            inputJson,
+            outputJson,
+            approvalStatus,
+            createdAt
+          )
+          VALUES (
+            ${auditId},
+            ${adminUserId},
+            NULL,
+            'skipper.autonomous.governance',
+            ${"skipper_authority_" + action},
+            'skipper_standing_authorization',
+            ${workflow},
+            ${JSON.stringify({
+              ...(journalOwnership
+                ? {
+                    requestId: journalOwnership.requestId,
+                    requestFingerprint:
+                      journalOwnership.requestFingerprint
+                  }
+                : {}),
+              action,
+              workflow,
+              rationale,
+              humanConfirmed: true,
+              expectedAuthorityGeneration,
+              durationHours: duration ?? null
+            })},
+            ${JSON.stringify({
+              previous: previous ?? null,
+              current: authorization
+            })},
+            'executed',
+            UTC_TIMESTAMP()
+          )
+        `);
+
+        requireOneMutation(audit);
+
+        signal?.throwIfAborted();
+
+        const journal = journalOwnership
+          ? await finalizeGovernanceJournal(
+              tx,
+              journalOwnership,
+              auditId,
+              authorization.authorityGeneration,
+              signal
+            )
+          : null;
+
+        signal?.throwIfAborted();
+
+        const evidence = {
+          ok: true as const,
+          auditId,
+          workflow,
+          action,
+          authorization,
+          ...(journal ? { journal } : {})
+        };
+
+        if (!registered) return evidence;
 
         if (
-          action === "revoke" &&
-          (
-            confirmed.revokedAfter === null ||
-            confirmed.suspendedAfter !== previous.suspendedAfter
-          )
+          capture.invalidInvocation ||
+          capture.evidence !== null ||
+          !journal ||
+          !Object.isFrozen(journal) ||
+          !Object.isFrozen(authorization)
         ) {
-          reject("INVALID_AUTHORIZATION_READBACK", 409);
+          throw new Error("UNCONFIRMED_GOVERNANCE_OUTCOME");
         }
-      }
 
-      // Cancellation must prevent subsequent audit writes.
-      signal?.throwIfAborted();
-
-      const [audit] = await tx.execute(sql`
-        INSERT INTO executive_agent_audit_logs (
-          id,
-          adminUserId,
-          prompt,
-          toolName,
-          actionType,
-          targetType,
-          targetId,
-          inputJson,
-          outputJson,
-          approvalStatus,
-          createdAt
-        )
-        VALUES (
-          ${auditId},
-          ${adminUserId},
-          NULL,
-          'skipper.autonomous.governance',
-          ${"skipper_authority_" + action},
-          'skipper_standing_authorization',
-          ${workflow},
-          ${JSON.stringify({
-            ...(journalOwnership
-              ? {
-                  requestId: journalOwnership.requestId,
-                  requestFingerprint:
-                    journalOwnership.requestFingerprint
-                }
-              : {}),
-            action,
-            workflow,
-            rationale,
-            humanConfirmed: true,
-            expectedAuthorityGeneration,
-            durationHours: duration ?? null
-          })},
-          ${JSON.stringify({
-            previous: previous ?? null,
-            current: updated[0]
-          })},
-          'executed',
-          UTC_TIMESTAMP()
-        )
-      `);
-
-      requireOneMutation(audit);
-
-      signal?.throwIfAborted();
-
-      const journal = journalOwnership
-        ? await finalizeGovernanceJournal(
-            tx,
-            journalOwnership,
-            auditId,
-            updated[0].authorityGeneration,
-            signal
-          )
-        : null;
-
-      signal?.throwIfAborted();
-
-      return {
-        ok: true as const,
-        auditId,
-        workflow,
-        action,
-        authorization: updated[0],
-        ...(journal ? { journal } : {})
-      };
-    }),
+        capture.evidence = Object.freeze(evidence);
+        return evidence;
+      });
+    },
     signal
   );
+
+  if (registered) {
+    // A duplicate observed after commit or loss of the response is
+    // uncertain, not a rollback and never permission to replay.
+    signal?.throwIfAborted();
+    if (
+      capture.invalidInvocation ||
+      !capture.adapterEntered ||
+      !capture.transactionEntered ||
+      capture.evidence === null ||
+      result !== capture.evidence ||
+      !Object.isFrozen(result)
+    ) {
+      throw new Error("UNCONFIRMED_GOVERNANCE_OUTCOME");
+    }
+  }
+
+  return result;
 }
 
 

@@ -214,7 +214,21 @@ function fixture(options = {}) {
       let result;
 
       try {
-        result = await run(tx);
+        if (options.bypassTransaction) {
+          return options.bypassTransaction;
+        }
+
+        if (options.duplicateTransaction === "concurrent") {
+          const first = run(tx);
+          const second = run(tx);
+          const outcomes = await Promise.allSettled([first, second]);
+          if (outcomes[0].status === "rejected") {
+            throw outcomes[0].reason;
+          }
+          result = outcomes[0].value;
+        } else {
+          result = await run(tx);
+        }
 
         if (options.commitFailure) {
           throw new Error("SIMULATED_COMMIT_FAILURE");
@@ -225,6 +239,10 @@ function fixture(options = {}) {
       }
 
       state.committed = true;
+
+      if (options.duplicateTransaction === "afterCommit") {
+        await assert.rejects(run(tx), /UNCONFIRMED_GOVERNANCE_OUTCOME/);
+      }
 
       // Failures after commit must not simulate rollback.
       if (options.afterCommit) {
@@ -370,7 +388,23 @@ function fixture(options = {}) {
 
       if (name === "./skipper-commercial-db") {
         return {
-          withSkipperCommercialDb: run => run(db)
+          withSkipperCommercialDb: async run => {
+            if (options.bypassAdapter) return options.bypassAdapter;
+            if (options.duplicateAdapter === "concurrent") {
+              const outcomes = await Promise.allSettled([run(db), run(db)]);
+              if (outcomes[0].status === "rejected") {
+                throw outcomes[0].reason;
+              }
+              return outcomes[0].value;
+            }
+            const result = await run(db);
+            if (options.duplicateAdapter === "afterCommit") {
+              await assert.rejects(run(db), /UNCONFIRMED_GOVERNANCE_OUTCOME/);
+            }
+            return options.alterAdapterEvidence
+              ? options.alterAdapterEvidence(result)
+              : result;
+          }
         };
       }
 
@@ -1685,6 +1719,7 @@ test("registered confirmed commit returns receipt", async () => {
   assert.equal(result.governanceCommitted, true);
   assert.equal(Object.isFrozen(result), true);
   assert.equal(Object.isFrozen(result.journal), true);
+  assert.equal(Object.isFrozen(result.authorization), true);
   assert.equal(f.state.committed, true);
   assert.equal(f.state.rolledBack, false);
   assert.equal(f.calls.length, 8);
@@ -1855,3 +1890,68 @@ for (const [label, alterCommitEvidence] of [
     }
   );
 }
+
+for (const layer of ["Adapter", "Transaction"]) {
+  for (const phase of ["concurrent", "afterCommit"]) {
+    test("registered duplicate " + layer + " " + phase + " denies receipt", async () => {
+      const f = fixture({ ["duplicate" + layer]: phase });
+
+      await assert.rejects(
+        f.runRegistered(registeredInput),
+        /UNCONFIRMED_GOVERNANCE_OUTCOME/
+      );
+
+      // No second mutation or audit. A post-commit failure is uncertain,
+      // not a rollback and not a signal to replay the decision.
+      assert.equal(f.calls.length, 8);
+      assert.equal(f.state.committed, phase === "afterCommit");
+      assert.equal(f.state.rolledBack, phase === "concurrent");
+    });
+  }
+}
+
+for (const layer of ["Adapter", "Transaction"]) {
+  test("registered bypassed " + layer + " rejects prior genuine receipt", async () => {
+    const prior = await fixture().runRegistered(registeredInput);
+    const f = fixture({ ["bypass" + layer]: prior });
+
+    await assert.rejects(
+      f.runRegistered(registeredInput),
+      /UNCONFIRMED_GOVERNANCE_OUTCOME/
+    );
+    assert.equal(f.calls.length, 0);
+    assert.equal(f.state.committed, false);
+  });
+}
+
+for (const [label, options] of [
+  ["transaction", { alterCommitEvidence: result => Object.freeze({ ...result }) }],
+  ["adapter", { alterAdapterEvidence: result => Object.freeze({ ...result }) }]
+]) {
+  test("registered " + label + " rejects even an identical evidence copy", async () => {
+    const f = fixture(options);
+
+    await assert.rejects(
+      f.runRegistered(registeredInput),
+      /UNCONFIRMED_GOVERNANCE_OUTCOME/
+    );
+    assert.equal(f.calls.length, 8);
+    assert.equal(f.state.committed, true);
+    assert.equal(f.state.rolledBack, false);
+  });
+}
+
+test("registered receipt cannot be modified after transaction readback", async () => {
+  const f = fixture({
+    alterCommitEvidence: result => {
+      assert.equal(Reflect.set(result, "auditId", "forged"), false);
+      assert.equal(Reflect.set(result.journal, "status", "pending"), false);
+      assert.equal(Reflect.set(result.authorization, "authorizedBy", 99), false);
+      return result;
+    }
+  });
+  const result = await f.runRegistered(registeredInput);
+  assert.equal(result.governanceCommitted, true);
+  assert.equal(result.authorization.authorizedBy, 1);
+  assert.equal(result.journal.status, "committed");
+});
