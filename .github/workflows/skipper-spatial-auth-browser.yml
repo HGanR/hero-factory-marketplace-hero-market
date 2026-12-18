@@ -1,0 +1,224 @@
+name: SKIPPER Spatial V7.3 authenticated browser validation (CI only)
+on:
+  push:
+    branches: [ci-only/skipper-spatial-auth-browser-tls-20261218]
+permissions:
+  contents: read
+jobs:
+  authenticated-browser:
+    if: github.ref == 'refs/heads/ci-only/skipper-spatial-auth-browser-tls-20261218'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CI: 'true'
+      DATABASE_URL: 'mysql://skipper_fixture:fixture_only@127.0.0.1:3307/skipper_fixture'
+      ADMIN_USERNAME: ci_fixture_executive
+      NEXT_TELEMETRY_DISABLED: '1'
+      SKIPPER_AUTOMATIC_CORRESPONDENCE_ENABLED: 'false'
+      SKIPPER_AUTONOMOUS_CORRESPONDENCE_ENABLED: 'false'
+      SKIPPER_EMAIL_VERIFICATION_ENABLED: 'false'
+      SKIPPER_COMMERCIAL_SCHEDULER_ENABLED: 'false'
+      SKIPPER_OUTREACH_SEND_ENABLED: 'false'
+      SKIPPER_CORRESPONDENCE_SYNC_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 'fab659bf0289d2821cfe70863ed08e80ddc49b23'
+          persist-credentials: false
+      - name: Confirm exact candidate and clean source
+        run: test "$(git rev-parse HEAD)" = 'fab659bf0289d2821cfe70863ed08e80ddc49b23' && git diff --exit-code
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.22.3'
+      - name: Install locked dependencies (no production credentials)
+        run: npm ci --include=dev --no-audit --no-fund
+      - name: Install pinned Playwright outside repository
+        run: |
+          npm install --prefix /tmp/skipper-browser --ignore-scripts --no-audit --no-fund playwright@1.62.1
+          node /tmp/skipper-browser/node_modules/playwright/cli.js install --with-deps chromium
+      - name: Build exact candidate without database or external provider credentials
+        env:
+          DATABASE_URL: ''
+        run: npm run build
+      - name: Start disposable TiDB v8.5.4 cluster on loopback
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '[replication]\nmax-replicas = 1\n' > "$RUNNER_TEMP/skipper-pd.toml"
+          mkdir -p "$RUNNER_TEMP/skipper-tls"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=SKIPPER ephemeral CI CA' -keyout "$RUNNER_TEMP/skipper-ca.key" -out "$RUNNER_TEMP/skipper-tls/ca.pem"
+          openssl req -newkey rsa:2048 -nodes -subj '/CN=localhost' -keyout "$RUNNER_TEMP/skipper-tls/server.key" -out "$RUNNER_TEMP/skipper-server.csr"
+          printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' > "$RUNNER_TEMP/skipper-server.ext"
+          openssl x509 -req -in "$RUNNER_TEMP/skipper-server.csr" -CA "$RUNNER_TEMP/skipper-tls/ca.pem" -CAkey "$RUNNER_TEMP/skipper-ca.key" -CAcreateserial -days 1 -extfile "$RUNNER_TEMP/skipper-server.ext" -out "$RUNNER_TEMP/skipper-tls/server.pem"
+          chmod 644 "$RUNNER_TEMP/skipper-tls/server.key"
+          printf '[security]\nssl-ca = "/tls/ca.pem"\nssl-cert = "/tls/server.pem"\nssl-key = "/tls/server.key"\n' > "$RUNNER_TEMP/skipper-tls/tidb.toml"
+          docker network create skipper-tidb-fixture
+          docker run -d --name skipper-pd --network skipper-tidb-fixture -v "$RUNNER_TEMP/skipper-pd.toml:/pd-config.toml:ro" pingcap/pd:v8.5.4 --name=skipper-pd --data-dir=/tmp/pd --client-urls=http://0.0.0.0:2379 --advertise-client-urls=http://skipper-pd:2379 --peer-urls=http://0.0.0.0:2380 --advertise-peer-urls=http://skipper-pd:2380 --initial-cluster=skipper-pd=http://skipper-pd:2380 --config=/pd-config.toml
+          docker run -d --ulimit nofile=262144:262144 --name skipper-tikv --network skipper-tidb-fixture pingcap/tikv:v8.5.4 --addr=0.0.0.0:20160 --advertise-addr=skipper-tikv:20160 --data-dir=/tmp/tikv --pd=skipper-pd:2379
+          docker run -d --name skipper-tidb --network skipper-tidb-fixture -p 127.0.0.1:3307:4000 -v "$RUNNER_TEMP/skipper-tls:/tls:ro" pingcap/tidb:v8.5.4 --store=tikv --path=skipper-pd:2379 --host=0.0.0.0 --config=/tls/tidb.toml
+          node <<'BOOTSTRAP'
+          const mysql=require('mysql2/promise');
+          const assert=require('node:assert/strict');
+          (async()=>{
+            let db;
+            for(let i=0;i<120;i++){
+              try { db=await mysql.createConnection({host:'127.0.0.1',port:3307,user:'root',connectTimeout:2000});break; }
+              catch { await new Promise(r=>setTimeout(r,2000)); }
+            }
+            assert.ok(db,'TiDB did not start');
+            try{
+              const [[version]]=await db.query('SELECT TIDB_VERSION() AS version');
+              assert.match(version.version,/v8\.5\.4/);
+              console.log('PASS: actual TiDB v8.5.4 server responded');
+              await db.query('CREATE DATABASE skipper_fixture');
+              await db.query("CREATE USER 'skipper_fixture'@'%' IDENTIFIED BY 'fixture_only'");
+              await db.query("GRANT ALL PRIVILEGES ON skipper_fixture.* TO 'skipper_fixture'@'%'");
+              await db.query("ALTER USER 'skipper_fixture'@'%' REQUIRE SSL");
+            }finally{await db.end();}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          BOOTSTRAP
+      - name: Seed fixture and exercise real authenticated dashboard over HTTP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p skipper-browser-artifacts
+          export JWT_SECRET="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')"
+          echo "::add-mask::$JWT_SECRET"
+          export DATABASE_SSL=required
+          export NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/skipper-tls/ca.pem"
+          export SKIPPER_COMMERCIAL_MOCK_ENABLED=true
+          export NPC_LLM_ENDPOINT=http://127.0.0.1:4174/v1/chat/completions
+          export NPC_LLM_MODEL=ci-synthetic-only
+          cat > .skipper-browser-fixture.cjs <<'BROWSER'
+          const assert=require('node:assert/strict');
+          const {readFile}=require('node:fs/promises');
+          const mysql=require('mysql2/promise');
+          const jwt=require('jsonwebtoken');
+          const {chromium}=require('/tmp/skipper-browser/node_modules/playwright');
+          const {createServer}=require('node:http');
+          const {spawn}=require('node:child_process');
+          const base='http://127.0.0.1:4173';
+          const route='/api/admin/executive-agent/skipper/';
+          const mock='/api/admin/executive-agent/commercial-mock';
+          const fixtureDraft='Synthetic fixture draft only. No email has been sent.';
+          const flags=['SKIPPER_AUTOMATIC_CORRESPONDENCE_ENABLED','SKIPPER_AUTONOMOUS_CORRESPONDENCE_ENABLED','SKIPPER_EMAIL_VERIFICATION_ENABLED','SKIPPER_COMMERCIAL_SCHEDULER_ENABLED','SKIPPER_OUTREACH_SEND_ENABLED','SKIPPER_CORRESPONDENCE_SYNC_ENABLED'];
+          (async()=>{
+            assert.equal(process.env.CI,'true');
+            assert.equal(process.env.DATABASE_URL,'mysql://skipper_fixture:fixture_only@127.0.0.1:3307/skipper_fixture');
+            for(const k of flags)assert.equal(process.env[k],'false');
+            const db=await mysql.createConnection({host:'127.0.0.1',port:3307,user:'skipper_fixture',password:'fixture_only',database:'skipper_fixture',multipleStatements:true,ssl:{rejectUnauthorized:true,verifyIdentity:true}});
+            let browser,app,provider,providerCalls=0;
+            try{
+              const [[v]]=await db.query('SELECT TIDB_VERSION() AS version');assert.match(v.version,/v8\.5\.4/);
+              const [[cipher]]=await db.query("SHOW SESSION STATUS LIKE 'Ssl_cipher'");assert.ok(cipher?.Value,'Verified TLS must be active');console.log('PASS: fixture uses authenticated TLS');
+              const [tables]=await db.query('SHOW TABLES');assert.equal(tables.length,0,'Fresh TiDB schema required, tables present: '+JSON.stringify(tables));
+              await db.query("CREATE TABLE marketplace_users (id INT NOT NULL PRIMARY KEY, username VARCHAR(100) NOT NULL UNIQUE, isActive BOOLEAN NOT NULL, isApproved BOOLEAN NOT NULL)");
+              await db.query("INSERT INTO marketplace_users VALUES (101,'ci_fixture_executive',1,1),(102,'ci_fixture_other',1,1)");
+              for(const file of ['drizzle/0122_executive_agent_audit_and_approvals.sql','scripts/sql/skipper-autonomous-correspondence.sql','scripts/sql/skipper-governance-request-journal.sql'])await db.query((await readFile(file,'utf8')).replaceAll('--> statement-breakpoint',''));
+              const count=async table=>Number((await db.query('SELECT COUNT(*) AS n FROM '+table))[0][0].n);
+              provider=createServer((req,res)=>{
+                if(req.method!=='POST'||req.url!=='/v1/chat/completions'){res.writeHead(404).end();return;}
+                let body='';req.on('data',x=>body+=x);req.on('end',()=>{
+                  try{const p=JSON.parse(body);assert.equal(p.model,'ci-synthetic-only');assert.ok(Array.isArray(p.messages));assert.ok(p.messages.length>=2);providerCalls++;res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({choices:[{message:{content:fixtureDraft}}]}));}
+                  catch{res.writeHead(400).end();}
+                });
+              });await new Promise((resolve,reject)=>{provider.once('error',reject);provider.listen(4174,'127.0.0.1',resolve);});
+              app=spawn('node',['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','4173'],{env:{...process.env,NODE_ENV:'production'},stdio:['ignore','inherit','inherit']});
+              let started=false;for(let i=0;i<90;i++){try{const q=await fetch(base+route+'standing-authority',{signal:AbortSignal.timeout(3000)});if(q.status===401){started=true;break;}}catch{}await new Promise(r=>setTimeout(r,1000));}assert.ok(started,'Unauthenticated standing authority must return 401');
+              console.log('PASS: unauthenticated HTTP access denied');
+              browser=await chromium.launch({headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+              const context=await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'reduce',serviceWorkers:'block'});
+              const admin=jwt.sign({userId:101,username:'ci_fixture_executive',isAdmin:true},process.env.JWT_SECRET,{expiresIn:'30m'});
+              const other=jwt.sign({userId:102,username:'ci_fixture_other',isAdmin:true},process.env.JWT_SECRET,{expiresIn:'30m'});
+              const authProbe=await context.request.get(base+route+'standing-authority',{headers:{cookie:'admin-token='+admin}});
+              const probe=await authProbe.json();console.log('Authenticated authority HTTP status:',authProbe.status(),probe.code||'ok');assert.equal(authProbe.status(),200,JSON.stringify({code:probe.code}));assert.equal(probe.ok,true);
+              const deny=await context.request.get(base+route+'standing-authority',{headers:{cookie:'admin-token='+other}});assert.notEqual(deny.status(),200);
+              await context.addCookies([{name:'admin-token',value:admin,url:base,httpOnly:true,sameSite:'Lax'}]);
+              await context.addInitScript(()=>localStorage.setItem('adminLoggedIn','true'));
+              const allowed=new Set([route+'standing-authority',route+'governance-requests',mock,'/api/admin/check']);
+              await context.route('**/*',r=>{const u=new URL(r.request().url());if(u.origin!==base)return r.abort();if(u.pathname.startsWith('/api/')&&!allowed.has(u.pathname))return r.fulfill({status:503,contentType:'application/json',body:'{"error":"Out of scope in isolated fixture"}'});return r.continue();});
+              const page=await context.newPage();page.on('pageerror',e=>console.log('Browser error:',e.message));page.on('response',async r=>{if(r.url().includes(route)){try{const j=await r.json();console.log('Governance HTTP',r.status(),j.code||j.ok);}catch{console.log('Governance HTTP',r.status());}}});
+              await page.goto(base+'/admin/executive-agent',{waitUntil:'domcontentloaded',timeout:90000});
+              const panel=page.locator('details').filter({has:page.locator('summary').getByText('Executive Standing Authority',{exact:true})}).last();
+              await page.getByText('Executive Standing Authority',{exact:true}).waitFor({state:'visible',timeout:90000});
+              await page.getByText('Executive Standing Authority',{exact:true}).click();
+              const card=page.locator('section').filter({has:page.getByRole('heading',{name:'Registration Outreach',exact:true})}).last();
+              const button=(name)=>card.getByRole('button',{name,exact:true});
+              await button('grant').waitFor({state:'visible',timeout:30000});
+              try{await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='grant'&&!b.disabled));}catch(e){console.log('Authority panel:',await card.innerText());await page.screenshot({path:'skipper-browser-artifacts/authority-disabled.png'});throw e;}
+              assert.equal(await button('grant').isEnabled(),true);
+              async function review(action){
+                await button(action).click();
+                const confirm=card.getByLabel('I explicitly authorize this governance change.');
+                const register=card.getByRole('button',{name:'Register '+action+' decision',exact:true});
+                assert.equal(await register.isDisabled(),true);
+                await card.getByLabel('Executive rationale (10–1000 characters)').fill('Synthetic browser governance test '+action);
+                if(action==='grant')await card.getByLabel('Duration in hours (1–720)').fill('1');
+                assert.equal(await register.isDisabled(),true);
+                await confirm.check();await register.click();
+                await page.getByText('Decision registered. Nothing has executed.',{exact:false}).waitFor({timeout:30000});
+              }
+              async function execute(action,status){
+                const n=await count('executive_agent_audit_logs');await review(action);assert.equal(await count('executive_agent_audit_logs'),n);
+                await page.getByRole('button',{name:'Execute registered decision',exact:true}).click();
+                await page.getByText('Governance commit confirmed.',{exact:false}).waitFor({timeout:30000});
+                await card.getByText(status,{exact:true}).waitFor({timeout:30000});
+                assert.equal(await count('executive_agent_audit_logs'),n+1);
+              }
+              await execute('grant','active');
+              await page.getByText('Execution configuration',{exact:true}).click();
+              assert.equal(await page.getByText('Configured off',{exact:true}).count(),5);
+              await page.screenshot({path:'skipper-browser-artifacts/desktop-standing-authority.png',timeout:30000});
+              await review('suspend');
+              await page.reload({waitUntil:'domcontentloaded',timeout:90000});
+              await page.getByText('Recovered a reviewed decision from this tab.',{exact:false}).waitFor({timeout:30000});
+              assert.equal(await page.getByRole('button',{name:'Execute registered decision',exact:true}).count(),0);
+              await page.getByRole('button',{name:'Reconcile journal (read-only)',exact:true}).click();
+              await page.getByText('Journal confirms a pending decision.',{exact:false}).waitFor({timeout:30000});
+              await page.getByLabel('Cancel only this pending decision, without revoking existing authority.').check();
+              await page.getByRole('button',{name:'Cancel pending decision',exact:true}).click();
+              await page.getByText('Pending decision cancelled.',{exact:false}).waitFor({timeout:30000});
+              assert.equal(await count('executive_agent_audit_logs'),1);
+              await page.getByText('Executive Standing Authority',{exact:true}).click();
+              await card.getByText('active',{exact:true}).waitFor({timeout:30000});
+              await execute('suspend','suspended');await execute('resume','active');await execute('revoke','revoked');
+              console.log('PASS: browser explicit confirmation, register-only, execute, reload/reconcile/cancel, grant/suspend/resume/revoke and disabled execution flags');
+              await page.getByText('Commercial Intelligence Testing',{exact:true}).click();
+              await page.getByRole('button',{name:'Novice Trust Customer',exact:true}).click();
+              await page.getByText(fixtureDraft,{exact:true}).waitFor({timeout:30000});
+              assert.equal(providerCalls,1);
+              await page.screenshot({path:'skipper-browser-artifacts/desktop-commercial-draft.png',timeout:30000});
+              assert.equal(await count('executive_agent_audit_logs'),4);
+              assert.equal(await count('skipper_governance_requests'),5);
+              for(const t of ['skipper_autonomous_correspondence_enrollments','skipper_email_verifications','skipper_verification_outbox'])assert.equal(await count(t),0);
+              console.log('PASS: real commercial draft route and rendered synthetic provider response; zero enrollments, verifications and outbox rows');
+              await context.close();
+            }finally{
+              if(browser)await browser.close();
+              if(app)app.kill('SIGTERM');
+              if(provider)provider.close();
+              await db.end();
+            }
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          BROWSER
+          node .skipper-browser-fixture.cjs
+          git diff --exit-code
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: skipper-authenticated-browser-review
+          path: skipper-browser-artifacts/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Collect isolated database diagnostics on failure
+        if: failure()
+        run: |
+          docker logs --tail 60 skipper-pd 2>&1 || true
+          docker logs --tail 60 skipper-tikv 2>&1 || true
+          docker logs --tail 150 skipper-tidb 2>&1 || true
+      - name: Remove disposable cluster
+        if: always()
+        shell: bash
+        run: |
+          docker rm -f skipper-tidb skipper-tikv skipper-pd || true
+          docker network rm skipper-tidb-fixture || true
