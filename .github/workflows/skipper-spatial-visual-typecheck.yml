@@ -1,0 +1,111 @@
+name: SKIPPER Spatial V7.3 visual and TypeScript gates (CI only)
+on:
+  push:
+    branches: [ci-only/skipper-spatial-visual-typecheck-20261218]
+permissions:
+  contents: read
+env:
+  NEXT_TELEMETRY_DISABLED: '1'
+  DATABASE_URL: ''
+  SKIPPER_AUTOMATIC_CORRESPONDENCE_ENABLED: 'false'
+  SKIPPER_AUTONOMOUS_CORRESPONDENCE_ENABLED: 'false'
+  SKIPPER_EMAIL_VERIFICATION_ENABLED: 'false'
+  SKIPPER_COMMERCIAL_SCHEDULER_ENABLED: 'false'
+  SKIPPER_OUTREACH_SEND_ENABLED: 'false'
+  SKIPPER_CORRESPONDENCE_SYNC_ENABLED: 'false'
+jobs:
+  targeted-typecheck:
+    if: github.ref == 'refs/heads/ci-only/skipper-spatial-visual-typecheck-20261218'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 'fab659bf0289d2821cfe70863ed08e80ddc49b23'
+          persist-credentials: false
+      - name: Confirm exact candidate
+        run: test "$(git rev-parse HEAD)" = 'fab659bf0289d2821cfe70863ed08e80ddc49b23'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.22.3'
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Type-check all 25 transferred runtime files and referenced imports
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' '{"extends":"./tsconfig.json","compilerOptions":{"noEmit":true,"incremental":false},"include":["next-env.d.ts","src/app/api/admin/executive-agent/skipper/governance-requests/route.ts","src/app/api/admin/executive-agent/skipper/standing-authority/route.ts","src/components/executive-admin/ExecutiveAgentDashboard.tsx","src/components/executive-admin/SkipperGovernedAuthorityControl.tsx","src/components/executive-admin/SkipperStandingAuthorityPanel.tsx","src/lib/executive-agent/skipper-authority-generation.ts","src/lib/executive-agent/skipper-authority-panel-state.ts","src/lib/executive-agent/skipper-authority-request-owner.ts","src/lib/executive-agent/skipper-authority-transport.ts","src/lib/executive-agent/skipper-autonomous-correspondence-authorization.ts","src/lib/executive-agent/skipper-autonomous-governance.ts","src/lib/executive-agent/skipper-database-integer.ts","src/lib/executive-agent/skipper-governance-dashboard.ts","src/lib/executive-agent/skipper-governance-fingerprint.ts","src/lib/executive-agent/skipper-governance-historical-audit.ts","src/lib/executive-agent/skipper-governance-journal-finalization.ts","src/lib/executive-agent/skipper-governance-journal-ownership.ts","src/lib/executive-agent/skipper-governance-reconciliation-evidence.ts","src/lib/executive-agent/skipper-governance-reconciliation-service.ts","src/lib/executive-agent/skipper-governance-registration-owner.ts","src/lib/executive-agent/skipper-governance-rejection-service.ts","src/lib/executive-agent/skipper-governance-request-registration.ts","src/lib/marketplace/skipper-email-verification-store.ts","src/lib/marketplace/skipper-email-verification.ts","src/lib/marketplace/skipper-request-body.ts"],"exclude":["node_modules","public","besu-bundle"]}' > tsconfig.skipper-ci.json
+          NODE_OPTIONS=--max-old-space-size=6144 ./node_modules/.bin/tsc --project tsconfig.skipper-ci.json --pretty false
+  landing-visual:
+    if: github.ref == 'refs/heads/ci-only/skipper-spatial-visual-typecheck-20261218'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 'fab659bf0289d2821cfe70863ed08e80ddc49b23'
+          persist-credentials: false
+      - name: Confirm exact candidate
+        run: test "$(git rev-parse HEAD)" = 'fab659bf0289d2821cfe70863ed08e80ddc49b23'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.22.3'
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install pinned browser tooling outside repository
+        run: |
+          npm install --prefix /tmp/skipper-visual --ignore-scripts --no-audit --no-fund playwright@1.62.1
+          node /tmp/skipper-visual/node_modules/playwright/cli.js install --with-deps chromium
+      - name: Build without service credentials
+        run: npm run build
+      - name: Inspect locally served Spatial V7.3 and capture visual evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p skipper-visual-artifacts
+          npm run start -- --hostname 127.0.0.1 --port 4173 > "$RUNNER_TEMP/skipper-visual.log" 2>&1 &
+          pid=$!
+          trap 'rc=$?; if [ "$rc" -ne 0 ]; then tail -n 60 "$RUNNER_TEMP/skipper-visual.log"; fi; kill "$pid" 2>/dev/null || true' EXIT
+          started=false
+          for attempt in {1..90}; do
+            if curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:4173/ -o /dev/null; then started=true; break; fi
+            sleep 2
+          done
+          test "$started" = true
+          cat > /tmp/skipper-landing-test.cjs <<'VISUAL'
+          const {chromium}=require('/tmp/skipper-visual/node_modules/playwright');
+          const assert=require('node:assert/strict');
+          (async()=>{
+           const browser=await chromium.launch({headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+           try{
+            for(const [name,viewport] of [['desktop',{width:1440,height:900}],['mobile',{width:390,height:844}]]){
+             const context=await browser.newContext({viewport,deviceScaleFactor:1,reducedMotion:'reduce',serviceWorkers:'block'});
+             await context.route('**/*',route=>{const u=new URL(route.request().url());return u.origin==='http://127.0.0.1:4173'||u.origin==='http://localhost:4173'?route.continue():route.abort();});
+             const page=await context.newPage();
+             await page.goto('http://127.0.0.1:4173/',{waitUntil:'domcontentloaded',timeout:90000});
+             const stage=page.getByLabel('Explore thirteen gateways');
+             await stage.waitFor({state:'visible',timeout:90000});
+             await page.waitForFunction(()=>document.querySelectorAll('.v4-slot').length===13);
+             assert.equal(await page.locator('.v4-slot').count(),13);
+             assert.equal(await page.locator('.v4-slot.v4-active').count(),1);
+             const before=await page.locator('.v4-description h1').innerText();
+             await page.screenshot({path:'skipper-visual-artifacts/'+name+'-landing.png',fullPage:false,timeout:30000});
+             await page.getByRole('button',{name:'Next gateway',exact:true}).click();
+             await page.waitForFunction(old=>document.querySelector('.v4-description h1')?.textContent?.trim()!==old.trim(),before);
+             await page.getByRole('button',{name:'Previous gateway',exact:true}).click();
+             await page.waitForFunction(old=>document.querySelector('.v4-description h1')?.textContent?.trim()===old.trim(),before);
+             console.log('PASS: '+name+' thirteen gateway cards, selected gateway, next and previous navigation');
+             await context.close();
+            }
+           }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          VISUAL
+          node /tmp/skipper-landing-test.cjs
+          git diff --exit-code
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: skipper-spatial-v73-visual-review
+          path: skipper-visual-artifacts/
+          if-no-files-found: warn
+          retention-days: 7
