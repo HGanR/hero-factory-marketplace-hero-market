@@ -78,6 +78,7 @@ function HomePageContent() {
   const [username, setUsername] = useState("");
   const [phone, setPhone] = useState("");
   const [smsConsent, setSmsConsent] = useState(false);
+  const [skipperEmailConsent, setSkipperEmailConsent] = useState(false);
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -165,6 +166,7 @@ function HomePageContent() {
           username,
           phone: phone.trim() || undefined,
           smsConsent,
+          skipperEmailConsent,
         }),
       });
       const data = await res.json();
@@ -176,6 +178,7 @@ function HomePageContent() {
         setUsername("");
         setPhone("");
         setSmsConsent(false);
+        setSkipperEmailConsent(false);
       }
     } catch {
       setError("Registration failed");
@@ -834,6 +837,22 @@ function HomePageContent() {
                         </span>
                       </label>
                     </div>
+                    <label className="flex items-start gap-3 rounded-lg border border-cyan-500/30 bg-slate-800/50 p-3 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        name="skipperEmailConsent"
+                        checked={skipperEmailConsent}
+                        onChange={(e) => setSkipperEmailConsent(e.target.checked)}
+                        className="mt-1 accent-cyan-500"
+                      />
+                      <span className="text-xs text-slate-300">
+                        I agree to receive introductory emails,
+                        onboarding questionnaires and service
+                        follow-ups from SKIPPER, the platform's
+                        AI executive assistant. Optional.
+                        I may unsubscribe at any time.
+                      </span>
+                    </label>
                     {!message ? (
                       <button
                         type="submit"

@@ -15,8 +15,41 @@ export async function POST(request:NextRequest){
     if(!process.env.DATABASE_URL)throw Error('Storage unavailable');
     const options=mysql2ConnectionOptionsFromUrl(process.env.DATABASE_URL);
     connection=typeof options==='string'?await mysql.createConnection(options):await mysql.createConnection(options);
+    if (
+      input.skipperEmailConsent === true &&
+      process.env.SKIPPER_EMAIL_VERIFICATION_ENABLED === "true" &&
+      process.env.SKIPPER_VERIFICATION_DELIVERY_ENABLED === "true"
+    ) {
+      const {
+        enforceSkipperPublicRequestLimit
+      } = await import(
+        "@/lib/marketplace/skipper-public-request-guard"
+      );
+
+      const limit = await enforceSkipperPublicRequestLimit(
+        connection,
+        request,
+        "registration"
+      );
+
+      if (!limit.allowed) {
+        return NextResponse.json(
+          {
+            error: "Too many correspondence requests. Please try again later."
+          },
+          {
+            status: 429,
+            headers: {
+              "Cache-Control": "no-store",
+              "Retry-After": String(limit.retryAfter)
+            }
+          }
+        );
+      }
+    }
+
     await connection.beginTransaction();
-    const result=await registerPendingAccount(connection,input);await connection.commit();return reply(result);
+    const result=await registerPendingAccount(connection,input);await connection.commit();return reply(result.publicResult);
   }catch(error){
     if(connection)await connection.rollback().catch(()=>{});
     if(error instanceof RegistrationError)return reply({error:error.message},error.status);
