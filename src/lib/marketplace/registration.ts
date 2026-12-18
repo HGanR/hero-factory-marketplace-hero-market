@@ -1,4 +1,5 @@
-import { enqueueSkipperRegistrationOutreach } from "@/lib/executive-agent/skipper-registration-outreach-queue";
+import { enqueueSkipperVerification } from "@/lib/marketplace/skipper-verification-outbox";
+import { issueSkipperEmailVerification } from "@/lib/marketplace/skipper-email-verification-store";
 import { randomUUID } from 'node:crypto';
 export type RegistrationSource = 'website' | 'mobile';
 export interface RegistrationConnection { execute(sql: string, values?: any[]): Promise<any>; }
@@ -11,7 +12,30 @@ export function registrationInput(input: unknown) {
   if (email.length>320 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !username || username.length>100 || /[\u0000-\u001f\u007f]/.test(username)) throw new RegistrationError('Enter a valid email and a username of up to 100 characters.');
   const source=body.registrationSource ?? 'website';
   if (source!=='mobile' && source!=='website') throw new RegistrationError('Invalid registration source.');
-  return {email,username,source:source as RegistrationSource};
+  const skipperEmailConsent = body.skipperEmailConsent ?? false;
+
+  if (typeof skipperEmailConsent !== 'boolean') {
+    throw new RegistrationError('Invalid email consent.');
+  }
+
+  if (
+    skipperEmailConsent &&
+    (
+      email.length > 254 ||
+      !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,63}$/.test(email)
+    )
+  ) {
+    throw new RegistrationError(
+      'Enter a valid email address for SKIPPER correspondence.'
+    );
+  }
+
+  return {
+    email,
+    username,
+    source: source as RegistrationSource,
+    skipperEmailConsent,
+  };
 }
 // Account and analytics event commit together in the caller's isolated transaction.
 export async function registerPendingAccount(db: RegistrationConnection, input: ReturnType<typeof registrationInput>) {
@@ -24,8 +48,46 @@ export async function registerPendingAccount(db: RegistrationConnection, input: 
     eventId,'registration:'+id,'registration:'+id,input.source==='mobile'?'/mobile':'/','conversion_intent',input.source,'account_registration','',
     JSON.stringify({eventName:'account.registration.'+input.source,label:input.source==='mobile'?'Mobile app account registered — pending approval':'Website account registered — pending approval',registrationSource:input.source,marketplaceUserId:String(id),accountStatus:'pending',paymentVerified:false}),
   ]);
-  if (process.env.SKIPPER_REGISTRATION_OUTREACH_QUEUE_ENABLED === "true") {
-    await enqueueSkipperRegistrationOutreach(db, id);
+  const verificationEnabled =
+    process.env.SKIPPER_EMAIL_VERIFICATION_ENABLED === "true" &&
+    process.env.SKIPPER_VERIFICATION_DELIVERY_ENABLED === "true";
+
+  const correspondenceRequested =
+    verificationEnabled && input.skipperEmailConsent === true;
+
+  if (correspondenceRequested) {
+    await db.execute(
+      `INSERT INTO skipper_correspondence_preferences
+       (memberId, recipientEmail, consentRecordedAt, suppressedAt)
+       VALUES (?, ?, UTC_TIMESTAMP(), NULL)`,
+      [id, input.email],
+    );
   }
-  return {success:true,pending:true,analyticsRecorded:true,message:'Registration received. Your account is pending administrator approval. Use the generated password after approval.'};
+
+  // Commercial outreach must wait for verified enrollment.
+  // The credential is retained only for internal delivery.
+  const verification = correspondenceRequested
+    ? await issueSkipperEmailVerification(db, id, input.email)
+    : null;
+
+  if (verification) {
+    await enqueueSkipperVerification(
+      db, id, input.email, verification.token
+    );
+  }
+  const publicResult = {success:true,pending:true,analyticsRecorded:true,message:'Registration received. Your account is pending administrator approval. Use the generated password after approval.'};
+  return {
+    publicResult: {
+      ...publicResult,
+      correspondenceQueued: Boolean(verification),
+      message: publicResult.message + (
+        verification
+          ? " Please check your email for SKIPPER confirmation."
+          : input.skipperEmailConsent
+            ? " SKIPPER correspondence is currently unavailable."
+            : ""
+      )
+    },
+    memberId: id
+  };
 }

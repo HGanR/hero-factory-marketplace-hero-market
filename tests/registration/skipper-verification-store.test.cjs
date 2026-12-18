@@ -8,6 +8,7 @@ const ts = require("typescript");
 
 const root = path.resolve(__dirname, "../..");
 const cache = {};
+const testEnv = {};
 
 function load(file) {
   if (cache[file]) return cache[file];
@@ -29,9 +30,12 @@ function load(file) {
     exports: mod.exports,
     Buffer,
     Date,
+    process: { env: testEnv },
     require: id => id.startsWith("@/")
       ? load("src/" + id.slice(2) + ".ts")
-      : require(id)
+      : id.startsWith(".")
+        ? load(path.posix.normalize(path.posix.join(path.posix.dirname(file), id)) + ".ts")
+        : require(id)
   });
 
   cache[file] = mod.exports;
@@ -92,6 +96,11 @@ function fixture(options = {}) {
         return [{
           affectedRows: options.enrollmentDenied ? 0 : 1
         }];
+      }
+
+      if (sql.includes("INSERT INTO skipper_registration_outreach_queue")) {
+        if (options.failQueue) throw new Error("Injected queue failure");
+        return [{ affectedRows: 1 }];
       }
 
       throw new Error("Unexpected SQL");
@@ -244,4 +253,27 @@ test("unconfirmed enrollment fails closed", async () => {
     () => redeemSkipperEmailVerification(f.db, token),
     /Verified enrollment failed/
   );
+});
+
+test("verified enrollment queues outreach only when explicitly enabled", async () => {
+  testEnv.SKIPPER_REGISTRATION_OUTREACH_QUEUE_ENABLED = "true";
+  try {
+    const f = fixture();
+    assert.equal(await redeemSkipperEmailVerification(f.db, token), true);
+    assert.equal(f.calls.length, 4);
+    assert.match(f.calls[3].sql, /INSERT INTO skipper_registration_outreach_queue/);
+    assert.match(f.calls[3].sql, /INTERVAL 5 MINUTE/);
+    assert.match(f.calls[3].sql, /ON DUPLICATE KEY UPDATE memberId = memberId/);
+    assert.deepEqual(Array.from(f.calls[3].values), [7]);
+    const blocked = fixture({ ineligible: true });
+    assert.equal(await redeemSkipperEmailVerification(blocked.db, token), false);
+    assert.equal(blocked.calls.length, 1);
+    const denied = fixture({ enrollmentDenied: true });
+    await assert.rejects(() => redeemSkipperEmailVerification(denied.db, token), /Verified enrollment failed/);
+    assert.equal(denied.calls.length, 3);
+    const failed = fixture({ failQueue: true });
+    await assert.rejects(() => redeemSkipperEmailVerification(failed.db, token), /Injected queue failure/);
+  } finally {
+    delete testEnv.SKIPPER_REGISTRATION_OUTREACH_QUEUE_ENABLED;
+  }
 });

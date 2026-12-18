@@ -1,4 +1,5 @@
 import type { RegistrationConnection } from "@/lib/marketplace/registration";
+import { enqueueSkipperRegistrationOutreach } from "@/lib/executive-agent/skipper-registration-outreach-queue";
 
 import {
   createSkipperVerificationToken,
@@ -161,6 +162,12 @@ export async function redeemSkipperEmailVerification(
 
   if (enrolled.affectedRows !== 1) {
     throw new Error("Verified enrollment failed.");
+  }
+
+  // Queue only after the verified enrollment is written in the same transaction.
+  // The existing queue insert is idempotent and never resets an earlier send.
+  if (process.env.SKIPPER_REGISTRATION_OUTREACH_QUEUE_ENABLED === "true") {
+    await enqueueSkipperRegistrationOutreach(db, memberId);
   }
 
   return true;

@@ -95,6 +95,7 @@ type AutomaticRegistrationContext = {
   approvalId: string;
   automaticRegistration: true;
   registrationClaimId: string;
+  authorityMode?: "autonomous";
   signal?: AbortSignal;
 };
 
@@ -843,11 +844,14 @@ async function executeSkipperMemberOutreach(
         return { ok: false, status: "failed",
           message: "Automatic registration scope rejected." };
       }
-      const grant = await getActiveSkipperPilotAuthorization(
-        "registration_outreach",
-        parsed.data.memberId,
-        parsed.data.recipientEmail
-      );
+      const grant = ctx.authorityMode === "autonomous"
+        ? await (await import("./skipper-autonomous-registration-claim")).revalidateAutonomousRegistrationClaim(
+            parsed.data.memberId, ctx.registrationClaimId, parsed.data.recipientEmail, ctx.signal)
+        : await getActiveSkipperPilotAuthorization(
+          "registration_outreach",
+          parsed.data.memberId,
+          parsed.data.recipientEmail
+        );
       if (!grant || grant.authorizedBy !== ctx.adminUserId) {
         return { ok: false, status: "failed",
           message: "Standing authorization unavailable." };
@@ -918,6 +922,17 @@ async function executeSkipperMemberOutreach(
     const config = getSkipperGoogleConfig();
     const token = await getValidSkipperGoogleAccessToken(ctx.signal);
     if (!token) return { ok: false, status: "failed", message: "Verified SKIPPER mailbox unavailable." };
+    if (ctx.automaticRegistration && ctx.authorityMode === "autonomous") {
+      const mailbox = process.env.SKIPPER_OUTREACH_MAILBOX?.trim().toLowerCase();
+      if (!mailbox) return { ok: false, status: "not_configured", message: "SKIPPER mailbox unavailable." };
+      const profile = await readSkipperBoundedJson(await fetch("https://gmail.googleapis.com/gmail/v1/users/me/profile", {
+        headers: { Authorization: "Bearer " + token },
+        redirect: "error",
+        signal: ctx.signal ? AbortSignal.any([ctx.signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000)
+      }), 65536, ctx.signal) as { emailAddress?: unknown };
+      if (typeof profile?.emailAddress !== "string" || profile.emailAddress.trim().toLowerCase() !== mailbox)
+        return { ok: false, status: "failed", message: "SKIPPER mailbox identity mismatch." };
+    }
     ctx.signal?.throwIfAborted();
     const reservationId = ctx.automaticRegistration
       ? await withSkipperCommercialDb(
@@ -972,9 +987,12 @@ async function executeSkipperMemberOutreach(
         Buffer.from(bodyText, "utf8").toString("base64").match(/.{1,76}/g)?.join("\r\n") ?? "",
       ].join("\r\n"), "utf8").toString("base64url");
       if (ctx.automaticRegistration) {
-        const grant = await getActiveSkipperPilotAuthorization(
-          "registration_outreach", memberId, recipientEmail
-        );
+        const grant = ctx.authorityMode === "autonomous"
+          ? await (await import("./skipper-autonomous-registration-claim")).revalidateAutonomousRegistrationClaim(
+              memberId, ctx.registrationClaimId, recipientEmail, ctx.signal)
+          : await getActiveSkipperPilotAuthorization(
+              "registration_outreach", memberId, recipientEmail
+            );
         if (!grant || grant.authorizedBy !== ctx.adminUserId) {
           return { ok: false, status: "failed",
             message: "Standing authorization no longer active.",
@@ -1012,6 +1030,12 @@ async function executeSkipperMemberOutreach(
         throw new Error("Transmission disabled.");
       }
 
+      // Recheck the persisted generation after all other asynchronous work.
+      if (ctx.automaticRegistration && ctx.authorityMode === "autonomous") {
+        const grant = await (await import("./skipper-autonomous-registration-claim")).revalidateAutonomousRegistrationClaim(
+          memberId, ctx.registrationClaimId, recipientEmail, ctx.signal);
+        if (!grant || grant.authorizedBy !== ctx.adminUserId) throw new Error("Autonomous registration authority changed.");
+      }
       ctx.signal?.throwIfAborted();
       const response = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
         method: "POST",
