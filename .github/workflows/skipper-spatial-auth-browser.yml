@@ -1,12 +1,12 @@
-name: SKIPPER Spatial V7.3 authenticated browser validation (CI only)
+name: SKIPPER build-time database isolation guard (CI only)
 on:
   push:
-    branches: [ci-only/skipper-spatial-auth-browser-origin-20261218]
+    branches: [ci-only/skipper-build-db-guard-20261218]
 permissions:
   contents: read
 jobs:
   authenticated-browser:
-    if: github.ref == 'refs/heads/ci-only/skipper-spatial-auth-browser-origin-20261218'
+    if: github.ref == 'refs/heads/ci-only/skipper-build-db-guard-20261218'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -23,10 +23,14 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 'fab659bf0289d2821cfe70863ed08e80ddc49b23'
+          ref: ${{ github.sha }}
+          fetch-depth: 2
           persist-credentials: false
-      - name: Confirm exact candidate and clean source
-        run: test "$(git rev-parse HEAD)" = 'fab659bf0289d2821cfe70863ed08e80ddc49b23' && git diff --exit-code
+      - name: Confirm exact reviewed CI parent and narrow guard diff
+        run: |
+          test "$(git rev-parse HEAD^)" = 'fbfe0bde49d1b257759c7d8431011ccb8b6564ca'
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' .github/workflows/skipper-spatial-auth-browser.yml scripts/build-without-database.cjs vercel.json | sort)"
+          git diff --exit-code
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.22.3'
@@ -36,10 +40,6 @@ jobs:
         run: |
           npm install --prefix /tmp/skipper-browser --ignore-scripts --no-audit --no-fund playwright@1.62.1
           node /tmp/skipper-browser/node_modules/playwright/cli.js install --with-deps chromium
-      - name: Build exact candidate without database or external provider credentials
-        env:
-          DATABASE_URL: ''
-        run: npm run build
       - name: Start disposable TiDB v8.5.4 cluster on loopback
         shell: bash
         run: |
@@ -77,6 +77,39 @@ jobs:
             }finally{await db.end();}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           BOOTSTRAP
+      - name: Prove build guard blocks reachable synthetic database
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DATABASE_SSL=required
+          export NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/skipper-tls/ca.pem"
+          node <<'CHECK'
+          const assert=require('node:assert/strict');
+          const mysql=require('mysql2/promise');
+          (async()=>{
+            assert.equal(process.env.DATABASE_URL,'mysql://skipper_fixture:fixture_only@127.0.0.1:3307/skipper_fixture');
+            const db=await mysql.createConnection({host:'127.0.0.1',port:3307,user:'skipper_fixture',password:'fixture_only',database:'skipper_fixture',ssl:{rejectUnauthorized:true,verifyIdentity:true}});
+            try {
+              const [rows]=await db.query('SHOW TABLES');
+              assert.equal(rows.length,0);
+              console.log('PASS: synthetic database is reachable over TLS and has zero tables before guarded build');
+            } finally { await db.end(); }
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          CHECK
+          node scripts/build-without-database.cjs
+          node <<'CHECK'
+          const assert=require('node:assert/strict');
+          const mysql=require('mysql2/promise');
+          (async()=>{
+            assert.equal(process.env.DATABASE_URL,'mysql://skipper_fixture:fixture_only@127.0.0.1:3307/skipper_fixture');
+            const db=await mysql.createConnection({host:'127.0.0.1',port:3307,user:'skipper_fixture',password:'fixture_only',database:'skipper_fixture',ssl:{rejectUnauthorized:true,verifyIdentity:true}});
+            try {
+              const [rows]=await db.query('SHOW TABLES');
+              assert.equal(rows.length,0,'Guarded build must not create database tables');
+              console.log('PASS: guarded build completed with zero tables; parent runtime credential remains available');
+            } finally { await db.end(); }
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          CHECK
       - name: Seed fixture and exercise real authenticated dashboard over HTTP
         shell: bash
         run: |

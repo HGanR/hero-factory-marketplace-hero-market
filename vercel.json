@@ -1,7 +1,7 @@
 {
   "framework": "nextjs",
   "installCommand": "npm ci",
-  "buildCommand": "npm run build",
+  "buildCommand": "node scripts/build-without-database.cjs",
   "devCommand": "npm run dev",
   "git": {
     "deploymentEnabled": false
