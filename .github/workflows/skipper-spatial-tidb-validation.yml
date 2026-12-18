@@ -1,0 +1,187 @@
+name: SKIPPER Spatial V7.3 disposable TiDB compatibility validation (CI only)
+on:
+  push:
+    branches: [ci-only/skipper-spatial-tidb-validation-20261218]
+permissions:
+  contents: read
+jobs:
+  disposable-tidb:
+    if: github.ref == 'refs/heads/ci-only/skipper-spatial-tidb-validation-20261218'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CI: 'true'
+      NODE_ENV: test
+      DATABASE_URL: 'mysql://skipper_fixture:fixture_only@127.0.0.1:3307/skipper_fixture'
+      ADMIN_USERNAME: ci_fixture_executive
+      NEXT_TELEMETRY_DISABLED: '1'
+      SKIPPER_AUTOMATIC_CORRESPONDENCE_ENABLED: 'false'
+      SKIPPER_AUTONOMOUS_CORRESPONDENCE_ENABLED: 'false'
+      SKIPPER_EMAIL_VERIFICATION_ENABLED: 'false'
+      SKIPPER_COMMERCIAL_SCHEDULER_ENABLED: 'false'
+      SKIPPER_OUTREACH_SEND_ENABLED: 'false'
+      SKIPPER_CORRESPONDENCE_SYNC_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 'fab659bf0289d2821cfe70863ed08e80ddc49b23'
+          persist-credentials: false
+      - name: Confirm exact candidate and clean source
+        run: test "$(git rev-parse HEAD)" = 'fab659bf0289d2821cfe70863ed08e80ddc49b23' && git diff --exit-code
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.22.3'
+      - name: Install locked dependencies (no production credentials)
+        run: npm ci --include=dev --no-audit --no-fund
+      - name: Start disposable TiDB v8.5.4 cluster on loopback
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '[replication]\nmax-replicas = 1\n' > "$RUNNER_TEMP/skipper-pd.toml"
+          docker network create skipper-tidb-fixture
+          docker run -d --name skipper-pd --network skipper-tidb-fixture -v "$RUNNER_TEMP/skipper-pd.toml:/pd-config.toml:ro" pingcap/pd:v8.5.4 --name=skipper-pd --data-dir=/tmp/pd --client-urls=http://0.0.0.0:2379 --advertise-client-urls=http://skipper-pd:2379 --peer-urls=http://0.0.0.0:2380 --advertise-peer-urls=http://skipper-pd:2380 --initial-cluster=skipper-pd=http://skipper-pd:2380 --config=/pd-config.toml
+          docker run -d --name skipper-tikv --network skipper-tidb-fixture pingcap/tikv:v8.5.4 --addr=0.0.0.0:20160 --advertise-addr=skipper-tikv:20160 --data-dir=/tmp/tikv --pd=skipper-pd:2379
+          docker run -d --name skipper-tidb --network skipper-tidb-fixture -p 127.0.0.1:3307:4000 pingcap/tidb:v8.5.4 --store=tikv --path=skipper-pd:2379 --host=0.0.0.0 --port=4000
+          node <<'BOOTSTRAP'
+          const mysql=require('mysql2/promise');
+          const assert=require('node:assert/strict');
+          (async()=>{
+            let db;
+            for(let i=0;i<120;i++){
+              try { db=await mysql.createConnection({host:'127.0.0.1',port:3307,user:'root',connectTimeout:2000});break; }
+              catch { await new Promise(r=>setTimeout(r,2000)); }
+            }
+            assert.ok(db,'TiDB did not start');
+            try{
+              const [[version]]=await db.query('SELECT TIDB_VERSION() AS version');
+              assert.match(version.version,/v8\.5\.4/);
+              console.log('PASS: actual TiDB v8.5.4 server responded');
+              await db.query('CREATE DATABASE skipper_fixture');
+              await db.query("CREATE USER 'skipper_fixture'@'%' IDENTIFIED BY 'fixture_only'");
+              await db.query("GRANT ALL PRIVILEGES ON skipper_fixture.* TO 'skipper_fixture'@'%'");
+            }finally{await db.end();}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          BOOTSTRAP
+      - name: Exercise authenticated route handlers against disposable TiDB
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > .skipper-ci-fixture.ts <<'SKIPPER_FIXTURE'
+          import assert from 'node:assert/strict';
+          import {randomUUID,randomBytes} from 'node:crypto';
+          import {readFile} from 'node:fs/promises';
+          import mysql from 'mysql2/promise';
+          import {NextRequest} from 'next/server';
+          import {signNpcAdminSessionTokens} from './src/lib/admin/admin-session-jwt';
+          import {createToken} from './src/lib/auth';
+          import {POST as governed} from './src/app/api/admin/executive-agent/skipper/governance-requests/route';
+          import {GET as standing, POST as legacy} from './src/app/api/admin/executive-agent/skipper/standing-authority/route';
+          
+          async function main(){
+            assert.equal(process.env.CI, 'true');
+            assert.equal(process.env.NODE_ENV, 'test');
+            assert.equal(process.env.DATABASE_URL,'mysql://skipper_fixture:fixture_only@127.0.0.1:3307/skipper_fixture');
+            for(const key of ['SKIPPER_AUTOMATIC_CORRESPONDENCE_ENABLED','SKIPPER_AUTONOMOUS_CORRESPONDENCE_ENABLED','SKIPPER_EMAIL_VERIFICATION_ENABLED','SKIPPER_COMMERCIAL_SCHEDULER_ENABLED','SKIPPER_OUTREACH_SEND_ENABLED','SKIPPER_CORRESPONDENCE_SYNC_ENABLED']) assert.equal(process.env[key],'false');
+            process.env.JWT_SECRET = randomBytes(32).toString('hex');
+            const db = await mysql.createConnection({host:'127.0.0.1',port:3307,user:'skipper_fixture',password:'fixture_only',database:'skipper_fixture',multipleStatements:true});
+            try {
+              const [[version]] = await db.query('SELECT TIDB_VERSION() AS version');
+              assert.match(version.version,/v8\.5\.4/);
+              const [schemas] = await db.query('SELECT DATABASE() AS db');
+              assert.equal(schemas[0].db,'skipper_fixture');
+              const [existing] = await db.query('SHOW TABLES');
+              assert.equal(existing.length,0,'Fixture database must be empty');
+              await db.query("CREATE TABLE marketplace_users (id INT NOT NULL PRIMARY KEY, username VARCHAR(100) NOT NULL UNIQUE, isActive BOOLEAN NOT NULL, isApproved BOOLEAN NOT NULL)");
+              await db.query("INSERT INTO marketplace_users VALUES (101,'ci_fixture_executive',1,1),(102,'ci_fixture_other',1,1)");
+              for(const file of ['drizzle/0122_executive_agent_audit_and_approvals.sql','scripts/sql/skipper-autonomous-correspondence.sql','scripts/sql/skipper-governance-request-journal.sql']) await db.query((await readFile(file,'utf8')).replaceAll('--> statement-breakpoint',''));
+              const count = async (table:string) => Number((await db.query('SELECT COUNT(*) AS n FROM '+table))[0][0].n);
+              assert.equal(await count('skipper_autonomous_correspondence_authorizations'),0);
+              assert.equal(await count('skipper_governance_requests'),0);
+              console.log('PASS: SQL installed into empty disposable database; zero standing authority');
+              const admin=(await signNpcAdminSessionTokens({userId:101,username:'ci_fixture_executive'})).adminToken;
+              const nonadmin=createToken({userId:102,isAdmin:false});
+              const other=(await signNpcAdminSessionTokens({userId:102,username:'ci_fixture_other'})).adminToken;
+              const base='http://localhost:4173';
+              const path='/api/admin/executive-agent/skipper/';
+              function req(endpoint:string,token:string|undefined,body?:object,origin=base){
+                const headers:Record<string,string>={origin};
+                if(token)headers.cookie='admin-token='+token;
+                if(body)headers['content-type']='application/json';
+                return new NextRequest(base+path+endpoint,{method:body?'POST':'GET',headers,...(body?{body:JSON.stringify(body)}:{})});
+              }
+              async function expect(response:Response,status:number,code?:string){
+                const j=await response.json();
+                assert.equal(response.status,status,JSON.stringify({status:response.status,code:j.code}));
+                if(code)assert.equal(j.code,code);
+                if(status===200)assert.equal(j.ok,true);
+                return j;
+              }
+              const read=async()=>{const j=await expect(await standing(req('standing-authority',admin)),200);assert.ok(Object.values(j.executionFlags).every(v=>v===false));return j.authorizations.find(a=>a.workflow==='registration_outreach');};
+              const decision=(action:string,expected:string|null)=>({requestId:randomUUID(),workflow:'registration_outreach',action,rationale:'Synthetic isolated governance test',humanConfirmed:true,expectedAuthorityGeneration:expected,...(action==='grant'?{durationHours:1}:{})});
+              const invoke=async(operation:string,d:object,status=200,token=admin,extra={})=>expect(await governed(req('governance-requests',token,{operation,decision:d,...extra})),status);
+              const initial=decision('grant',null);
+              assert.equal((await read()).status,'not_authorized');
+              await expect(await standing(req('standing-authority',undefined)),401,'UNAUTHORIZED');
+              await expect(await governed(req('governance-requests',nonadmin,{operation:'register',decision:initial})),401,'UNAUTHORIZED');
+              await expect(await governed(req('governance-requests',admin,{operation:'register',decision:initial},'https://invalid.example')),403,'ORIGIN_REJECTED');
+              await invoke('register',initial,503,other);
+              const {requestId,...legacyDecision}=initial;
+              await expect(await legacy(req('standing-authority',admin,legacyDecision)),410,'GOVERNED_REQUEST_REQUIRED');
+              assert.equal(await count('skipper_governance_requests'),0);
+              console.log('PASS: signed authentication, executive ownership, origin and legacy mutation boundaries');
+              await invoke('register',initial);
+              assert.equal(await count('skipper_governance_requests'),1);
+              assert.equal(await count('skipper_autonomous_correspondence_authorizations'),0);
+              assert.equal(await count('executive_agent_audit_logs'),0);
+              const pending=await invoke('reconcile',initial);
+              assert.equal(pending.evidence.status,'pending');
+              await invoke('register',initial,503);
+              const result=await invoke('execute',initial);
+              assert.equal(result.evidence.journal.status,'committed');
+              assert.equal(result.evidence.governanceCommitted,true);
+              let generation=result.evidence.authorization.authorityGeneration;
+              assert.equal((await read()).status,'active');
+              const recon=await invoke('reconcile',initial);
+              assert.equal(recon.evidence.status,'committed');
+              assert.equal(recon.evidence.auditVerified,true);
+              await invoke('execute',initial,503);
+              assert.equal(await count('executive_agent_audit_logs'),1);
+              console.log('PASS: register-only, commit, readback, historical audit and replay rejection');
+              const cancel=decision('suspend',generation);
+              await invoke('register',cancel);
+              const cancelled=await invoke('cancel',cancel,200,admin,{cancellationConfirmed:true});
+              assert.equal(cancelled.evidence.status,'rejected');
+              assert.equal((await read()).status,'active');
+              await invoke('execute',cancel,503);
+              console.log('PASS: cancellation does not revoke authority and cannot be executed');
+              for(const [action,status] of [['suspend','suspended'],['resume','active'],['revoke','revoked']]){
+                const d=decision(action,generation);
+                await invoke('register',d);
+                const q=await invoke('execute',d);
+                assert.notEqual(q.evidence.authorization.authorityGeneration,generation);
+                generation=q.evidence.authorization.authorityGeneration;
+                assert.equal((await read()).status,status);
+                assert.equal((await invoke('reconcile',d)).evidence.auditVerified,true);
+              }
+              assert.equal(await count('executive_agent_audit_logs'),4);
+              assert.equal(await count('skipper_governance_requests'),5);
+              for(const table of ['skipper_autonomous_correspondence_enrollments','skipper_email_verifications','skipper_verification_outbox'])assert.equal(await count(table),0);
+              console.log('PASS: grant/suspend/resume/revoke lifecycle, four audit records, zero enrollments, verification or outbox records');
+            } finally { await db.end(); }
+          }
+          main().catch(e=>{console.error(e);process.exitCode=1;});
+          SKIPPER_FIXTURE
+          node --conditions=react-server --import tsx .skipper-ci-fixture.ts
+          git diff --exit-code
+      - name: Collect isolated database diagnostics on failure
+        if: failure()
+        run: |
+          docker logs --tail 60 skipper-pd 2>&1 || true
+          docker logs --tail 60 skipper-tikv 2>&1 || true
+          docker logs --tail 60 skipper-tidb 2>&1 || true
+      - name: Remove disposable cluster
+        if: always()
+        shell: bash
+        run: |
+          docker rm -f skipper-tidb skipper-tikv skipper-pd || true
+          docker network rm skipper-tidb-fixture || true
