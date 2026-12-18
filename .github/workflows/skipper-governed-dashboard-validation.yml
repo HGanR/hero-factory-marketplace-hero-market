@@ -62,27 +62,45 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm run start -- --hostname 127.0.0.1 --port 4173 > "${RUNNER_TEMP}/skipper-preview.log" 2>&1 &
+          log="$RUNNER_TEMP/skipper-preview.log"
+          npm run start -- --hostname 127.0.0.1 --port 4173 > "$log" 2>&1 &
           server_pid=$!
-          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-          base="http://127.0.0.1:4173"
+          trap 'rc=$?; if [ "$rc" -ne 0 ]; then tail -n 100 "$log"; fi; kill "$server_pid" 2>/dev/null || true' EXIT
+          # NextURL may canonicalize the IPv4 loopback hostname to localhost.
+          # Use that canonical origin while forcing the connection to loopback.
+          base="http://localhost:4173"
+          curl_local=(curl --noproxy '*' --resolve localhost:4173:127.0.0.1 --silent --show-error)
+          standing="$base/api/admin/executive-agent/skipper/standing-authority"
+          governed="$base/api/admin/executive-agent/skipper/governance-requests"
           started=false
           for attempt in {1..60}; do
-            if curl --silent --max-time 3 --output /dev/null "$base/api/admin/executive-agent/skipper/standing-authority"; then
+            if "${curl_local[@]}" --max-time 3 --output /dev/null "$standing" 2>/dev/null; then
               started=true
               break
             fi
             sleep 2
           done
-          if [ "$started" != true ]; then
-            cat "${RUNNER_TEMP}/skipper-preview.log"
-            exit 1
-          fi
-          status=$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' "$base/api/admin/executive-agent/skipper/standing-authority")
-          test "$status" = 401
-          status=$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' -X POST -H "Origin: $base" -H 'Content-Type: application/json' --data '{}' "$base/api/admin/executive-agent/skipper/governance-requests")
-          test "$status" = 401
-          printf 'PASS: Unauthenticated status and governed request routes fail closed.\n'
+          test "$started" = true
+          failed=0
+          assert_response() {
+            local label="$1" expected_status="$2" expected_code="$3"
+            shift 3
+            local body status code
+            body=$(mktemp "$RUNNER_TEMP/skipper-response.XXXXXX")
+            status=$("${curl_local[@]}" --max-time 10 --output "$body" --write-out '%{http_code}' "$@") || status=transport_error
+            code=$(node -e 'try { const p=JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); console.log(p.ok===false && typeof p.code==="string" && /^[A-Z_]{1,80}$/.test(p.code) ? p.code : "UNEXPECTED_RESPONSE"); } catch { console.log("NON_JSON_RESPONSE"); }' "$body")
+            rm -f "$body"
+            printf '%s: HTTP %s, code=%s (expected %s / %s)\n' "$label" "$status" "$code" "$expected_status" "$expected_code"
+            if [ "$status" != "$expected_status" ] || [ "$code" != "$expected_code" ]; then
+              failed=1
+            fi
+          }
+          assert_response 'Read authority without session' 401 UNAUTHORIZED "$standing"
+          assert_response 'Governed POST without session' 401 UNAUTHORIZED -X POST -H "Origin: $base" -H 'Content-Type: application/json' --data '{}' "$governed"
+          assert_response 'Legacy POST without session' 401 UNAUTHORIZED -X POST -H "Origin: $base" -H 'Content-Type: application/json' --data '{}' "$standing"
+          assert_response 'Cross-origin governed POST' 403 ORIGIN_REJECTED -X POST -H 'Origin: https://invalid.example' -H 'Content-Type: application/json' --data '{}' "$governed"
+          test "$failed" = 0
+          printf 'PASS: Unauthenticated and cross-origin requests fail closed.\n'
 
       - name: Verify dependency files remain unchanged
         run: git diff --exit-code -- package.json package-lock.json
