@@ -258,13 +258,13 @@ function fixture(options = {}) {
 
 }
 
-test("valid grant reaches governance service", async () => {
+test("valid legacy grant requires a governed request", async () => {
   const f = fixture();
   const response = await f.run();
 
-  assert.equal(response.status, 200);
-  assert.equal(f.calls.length, 1);
-  assert.equal(f.calls[0].input.adminUserId, 7);
+  assert.equal(response.status, 410);
+  assert.equal((await response.json()).code, "GOVERNED_REQUEST_REQUIRED");
+  assert.equal(f.calls.length, 0);
 });
 
 test("unauthenticated request cannot mutate authority", async () => {
@@ -401,7 +401,7 @@ test("resume cannot extend authorization duration", async () => {
   assert.equal(f.calls.length, 0);
 });
 
-test("valid suspension reaches governance service", async () => {
+test("valid legacy suspension cannot execute directly", async () => {
   const f = fixture();
 
   const { durationHours, ...body } = valid;
@@ -413,10 +413,10 @@ test("valid suspension reaches governance service", async () => {
         "11111111-1111-4111-8111-111111111111",
       action: "suspend"
     })).status,
-    200
+    410
   );
 
-  assert.equal(f.calls[0].input.action, "suspend");
+  assert.equal(f.calls.length, 0);
 });
 
 test("unsupported content type is rejected", async () => {
@@ -455,30 +455,26 @@ test("oversized request is rejected", async () => {
   assert.equal(f.calls.length, 0);
 });
 
-test("governance denial preserves security status", async () => {
+test("retired legacy mutation cannot invoke governance service", async () => {
   const f = fixture({ governanceError: true });
 
   const response = await f.run();
 
-  assert.equal(response.status, 403);
-
-  assert.equal(
-    (await response.json()).code,
-    "EXECUTIVE_AUTHORITY_REQUIRED"
-  );
+  assert.equal(response.status, 410);
+  assert.equal((await response.json()).code, "GOVERNED_REQUEST_REQUIRED");
+  assert.equal(f.calls.length, 0);
 });
 
-test("storage errors do not expose private details", async () => {
+test("retired legacy mutation never reaches storage", async () => {
   const f = fixture({ storageError: true });
 
   const response = await f.run();
 
-  assert.equal(response.status, 503);
-
+  assert.equal(response.status, 410);
   const body = await response.text();
-
-  assert.match(body, /GOVERNANCE_UNAVAILABLE/);
+  assert.match(body, /GOVERNED_REQUEST_REQUIRED/);
   assert.doesNotMatch(body, /Private storage detail/);
+  assert.equal(f.calls.length, 0);
 });
 
 test("governance responses cannot be cached", async () => {
@@ -747,7 +743,7 @@ test("API rejects null generation for lifecycle mutations", async () => {
   }
 });
 
-test("API preserves exact reviewed generation", async () => {
+test("valid legacy revocation cannot bypass registered execution", async () => {
   const f = fixture();
 
   const generation =
@@ -761,11 +757,7 @@ test("API preserves exact reviewed generation", async () => {
     expectedAuthorityGeneration: generation
   });
 
-  assert.equal(response.status, 200);
-  assert.equal(f.calls.length, 1);
-
-  assert.equal(
-    f.calls[0].input.expectedAuthorityGeneration,
-    generation
-  );
+  assert.equal(response.status, 410);
+  assert.equal((await response.json()).code, "GOVERNED_REQUEST_REQUIRED");
+  assert.equal(f.calls.length, 0);
 });

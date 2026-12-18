@@ -14,7 +14,6 @@ import {
 } from "@/lib/admin/get-executive-admin-user-id";
 
 import {
-  changeSkipperStandingAuthority,
   getSkipperStandingAuthorityStatus,
   SkipperGovernanceError
 } from "@/lib/executive-agent/skipper-autonomous-governance";
@@ -123,16 +122,8 @@ export async function POST(req: NextRequest) {
 
     req.signal.throwIfAborted();
 
-    const result =
-      await changeSkipperStandingAuthority(
-        {
-          ...parsed.data,
-          adminUserId
-        },
-        req.signal
-      );
-
-    return reply(result);
+    // The legacy direct mutation is retired. Validated requests must first be journaled.
+    return reply({ ok: false, code: "GOVERNED_REQUEST_REQUIRED" }, 410);
 
   } catch (error) {
     if (error instanceof SkipperRequestBodyError) {

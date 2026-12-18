@@ -2,6 +2,7 @@
 
 import { SkipperVaultControl } from "./SkipperVaultControl";
 import { SkipperCommercialMockPanel } from "./SkipperCommercialMockPanel";
+import { SkipperGovernedAuthorityControl } from "./SkipperGovernedAuthorityControl";
 import { advanceTrustConversation, confirmedTrustAssignment, isTrustDelegationRequest, type TrustConversation } from "@/lib/skipper/conversational-trust";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ExecutiveCollapsibleTile } from "./ExecutiveCollapsibleTile";
@@ -3294,6 +3295,7 @@ export function ExecutiveAgentDashboard() {
               <>
               <SkipperVaultControl onLock={onVaultLock}/>
               <SkipperCommercialMockPanel />
+              <SkipperGovernedAuthorityControl />
               {activeCommandPromptId ? (
                 <ExecutiveCommandHudContent
                   activePromptId={activeCommandPromptId}

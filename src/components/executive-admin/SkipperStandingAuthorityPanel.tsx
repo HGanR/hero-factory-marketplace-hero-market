@@ -29,6 +29,7 @@ type Receipt = {
 type Props = {
   snapshot: AuthoritySnapshot | null;
   busy: boolean;
+  mutationLocked?: boolean;
   error: string | null;
   receipt: Receipt | null;
   onRefresh: () => void;
@@ -235,7 +236,7 @@ function WorkflowCard({
                 reset();
               }}
             >
-              Confirm {action}
+              Register {action} decision
             </button>
 
             <button
@@ -256,6 +257,7 @@ function WorkflowCard({
 export function SkipperStandingAuthorityPanel({
   snapshot,
   busy,
+  mutationLocked = false,
   error,
   receipt,
   onRefresh,
@@ -316,7 +318,7 @@ export function SkipperStandingAuthorityPanel({
                 ].join(":")}
                 workflow={workflow}
                 entry={entry}
-                disabled={busy || !snapshot || !!error}
+                disabled={busy || mutationLocked || !snapshot || !!error}
                 onMutation={onMutation}
               />
             );
