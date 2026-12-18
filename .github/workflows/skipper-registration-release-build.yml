@@ -1,0 +1,36 @@
+name: SKIPPER registration release build
+on:
+  push:
+    branches:
+      - ci-only/skipper-registration-guarded-20261218
+permissions:
+  contents: read
+jobs:
+  registration-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      SKIPPER_REGISTRATION_WORKER_ENABLED: "false"
+      SKIPPER_AUTOMATIC_CORRESPONDENCE_ENABLED: "false"
+      SKIPPER_AUTONOMOUS_CORRESPONDENCE_ENABLED: "false"
+      SKIPPER_EMAIL_VERIFICATION_ENABLED: "false"
+      SKIPPER_VERIFICATION_DELIVERY_ENABLED: "false"
+      SKIPPER_OUTREACH_SEND_ENABLED: "false"
+      SKIPPER_COMMERCIAL_SCHEDULER_ENABLED: "false"
+      SKIPPER_CORRESPONDENCE_SYNC_ENABLED: "false"
+      DATABASE_URL: ""
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check release safeguards
+        run: node -e 'const c=require("./vercel.json"); if(c.git?.deploymentEnabled!==false || c.crons?.length || c.buildCommand!=="node scripts/build-without-database.cjs") process.exit(1)'
+      - run: npm ci --no-audit --no-fund
+      - name: Registration regression suite
+        run: node --test tests/registration/*.test.cjs
+      - name: Full database-free build
+        run: node scripts/build-without-database.cjs
