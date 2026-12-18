@@ -1,0 +1,88 @@
+name: SKIPPER governed dashboard isolated validation
+
+on:
+  push:
+    branches: [feature/skipper-autonomous-correspondence-20261217]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-build:
+    if: github.ref == 'refs/heads/feature/skipper-autonomous-correspondence-20261217'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      DATABASE_URL: ''
+      SKIPPER_AUTOMATIC_CORRESPONDENCE_ENABLED: 'false'
+      SKIPPER_AUTONOMOUS_CORRESPONDENCE_ENABLED: 'false'
+      SKIPPER_EMAIL_VERIFICATION_ENABLED: 'false'
+      SKIPPER_COMMERCIAL_SCHEDULER_ENABLED: 'false'
+      SKIPPER_OUTREACH_SEND_ENABLED: 'false'
+      SKIPPER_CORRESPONDENCE_SYNC_ENABLED: 'false'
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.3'
+
+      - name: Clean dependency installation
+        run: npm ci --no-audit --no-fund
+
+      - name: Verify dependency files remain unchanged
+        run: git diff --exit-code -- package.json package-lock.json
+
+      - name: SKIPPER governance regression (synthetic storage only)
+        run: |
+          node --test \
+            tests/registration/skipper-governance-*.test.cjs \
+            tests/registration/skipper-autonomous-governance.test.cjs \
+            tests/registration/skipper-standing-authorization.test.cjs
+
+      - name: Correspondence security regression
+        run: |
+          node --conditions=react-server --import tsx --test \
+            src/lib/agent-plugins/skipper-*.security.test.ts \
+            src/lib/executive-agent/skipper-outreach.security.test.ts \
+            src/lib/executive-agent/skipper-outreach-proposal.security.test.ts \
+            src/lib/executive-agent/skipper-outreach-routing.security.test.ts
+        env:
+          SKIPPER_OAUTH_ENCRYPTION_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+
+      - name: Full isolated application build (no service credentials)
+        run: npm run build
+
+      - name: Loopback preview authentication smoke test (no database or external services)
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run start -- --hostname 127.0.0.1 --port 4173 > "${RUNNER_TEMP}/skipper-preview.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          base="http://127.0.0.1:4173"
+          started=false
+          for attempt in {1..60}; do
+            if curl --silent --max-time 3 --output /dev/null "$base/api/admin/executive-agent/skipper/standing-authority"; then
+              started=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$started" != true ]; then
+            cat "${RUNNER_TEMP}/skipper-preview.log"
+            exit 1
+          fi
+          status=$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' "$base/api/admin/executive-agent/skipper/standing-authority")
+          test "$status" = 401
+          status=$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' -X POST -H "Origin: $base" -H 'Content-Type: application/json' --data '{}' "$base/api/admin/executive-agent/skipper/governance-requests")
+          test "$status" = 401
+          printf 'PASS: Unauthenticated status and governed request routes fail closed.\n'
+
+      - name: Verify dependency files remain unchanged
+        run: git diff --exit-code -- package.json package-lock.json
