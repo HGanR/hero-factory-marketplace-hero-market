@@ -1,0 +1,131 @@
+name: SKIPPER Spatial V7.3 candidate build (CI only — no deployment)
+
+on:
+  push:
+    branches: [ci-only/skipper-spatial-v73-validation-20261218]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-build:
+    if: github.ref == 'refs/heads/ci-only/skipper-spatial-v73-validation-20261218'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      DATABASE_URL: ''
+      SKIPPER_AUTOMATIC_CORRESPONDENCE_ENABLED: 'false'
+      SKIPPER_AUTONOMOUS_CORRESPONDENCE_ENABLED: 'false'
+      SKIPPER_EMAIL_VERIFICATION_ENABLED: 'false'
+      SKIPPER_COMMERCIAL_SCHEDULER_ENABLED: 'false'
+      SKIPPER_OUTREACH_SEND_ENABLED: 'false'
+      SKIPPER_CORRESPONDENCE_SYNC_ENABLED: 'false'
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 'fab659bf0289d2821cfe70863ed08e80ddc49b23'
+          persist-credentials: false
+
+      - name: Confirm exact release candidate
+        run: test "$(git rev-parse HEAD)" = 'fab659bf0289d2821cfe70863ed08e80ddc49b23'
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.22.3'
+
+      - name: Clean dependency installation
+        run: npm ci --no-audit --no-fund
+
+      - name: Verify dependency files remain unchanged
+        run: git diff --exit-code -- package.json package-lock.json
+
+      - name: All 22 approved candidate regression files (synthetic storage only)
+        run: |
+          node --test \
+            tests/registration/skipper-authority-lifecycle.test.cjs \
+            tests/registration/skipper-authority-panel-state.test.cjs \
+            tests/registration/skipper-authority-request-owner.test.cjs \
+            tests/registration/skipper-authority-status.test.cjs \
+            tests/registration/skipper-authority-transport.test.cjs \
+            tests/registration/skipper-autonomous-governance.test.cjs \
+            tests/registration/skipper-database-integer.test.cjs \
+            tests/registration/skipper-email-verification.test.cjs \
+            tests/registration/skipper-governance-api.test.cjs \
+            tests/registration/skipper-governance-dashboard.test.cjs \
+            tests/registration/skipper-governance-fingerprint.test.cjs \
+            tests/registration/skipper-governance-historical-audit.test.cjs \
+            tests/registration/skipper-governance-journal-finalization.test.cjs \
+            tests/registration/skipper-governance-journal-ownership.test.cjs \
+            tests/registration/skipper-governance-reconciliation-service.test.cjs \
+            tests/registration/skipper-governance-reconciliation.test.cjs \
+            tests/registration/skipper-governance-registration.test.cjs \
+            tests/registration/skipper-governance-rejection-service.test.cjs \
+            tests/registration/skipper-governance-requests-api.test.cjs \
+            tests/registration/skipper-request-body.test.cjs \
+            tests/registration/skipper-standing-authorization.test.cjs \
+            tests/registration/skipper-verification-store.test.cjs
+
+      - name: Correspondence security regression
+        run: |
+          node --conditions=react-server --import tsx --test \
+            src/lib/agent-plugins/skipper-*.security.test.ts \
+            src/lib/executive-agent/skipper-outreach.security.test.ts \
+            src/lib/executive-agent/skipper-outreach-proposal.security.test.ts \
+            src/lib/executive-agent/skipper-outreach-routing.security.test.ts
+        env:
+          SKIPPER_OAUTH_ENCRYPTION_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+
+      - name: Full isolated application build (no service credentials)
+        run: npm run build
+        env:
+          CI: 'true'
+
+      - name: Loopback preview authentication smoke test (no database or external services)
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/skipper-preview.log"
+          npm run start -- --hostname 127.0.0.1 --port 4173 > "$log" 2>&1 &
+          server_pid=$!
+          trap 'rc=$?; if [ "$rc" -ne 0 ]; then tail -n 100 "$log"; fi; kill "$server_pid" 2>/dev/null || true' EXIT
+          # NextURL may canonicalize the IPv4 loopback hostname to localhost.
+          # Use that canonical origin while forcing the connection to loopback.
+          base="http://localhost:4173"
+          curl_local=(curl --noproxy '*' --resolve localhost:4173:127.0.0.1 --silent --show-error)
+          standing="$base/api/admin/executive-agent/skipper/standing-authority"
+          governed="$base/api/admin/executive-agent/skipper/governance-requests"
+          started=false
+          for attempt in {1..60}; do
+            if "${curl_local[@]}" --max-time 3 --output /dev/null "$standing" 2>/dev/null; then
+              started=true
+              break
+            fi
+            sleep 2
+          done
+          test "$started" = true
+          failed=0
+          assert_response() {
+            local label="$1" expected_status="$2" expected_code="$3"
+            shift 3
+            local body status code
+            body=$(mktemp "$RUNNER_TEMP/skipper-response.XXXXXX")
+            status=$("${curl_local[@]}" --max-time 10 --output "$body" --write-out '%{http_code}' "$@") || status=transport_error
+            code=$(node -e 'try { const p=JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); console.log(p.ok===false && typeof p.code==="string" && /^[A-Z_]{1,80}$/.test(p.code) ? p.code : "UNEXPECTED_RESPONSE"); } catch { console.log("NON_JSON_RESPONSE"); }' "$body")
+            rm -f "$body"
+            printf '%s: HTTP %s, code=%s (expected %s / %s)\n' "$label" "$status" "$code" "$expected_status" "$expected_code"
+            if [ "$status" != "$expected_status" ] || [ "$code" != "$expected_code" ]; then
+              failed=1
+            fi
+          }
+          assert_response 'Read authority without session' 401 UNAUTHORIZED "$standing"
+          assert_response 'Governed POST without session' 401 UNAUTHORIZED -X POST -H "Origin: $base" -H 'Content-Type: application/json' --data '{}' "$governed"
+          assert_response 'Legacy POST without session' 401 UNAUTHORIZED -X POST -H "Origin: $base" -H 'Content-Type: application/json' --data '{}' "$standing"
+          assert_response 'Cross-origin governed POST' 403 ORIGIN_REJECTED -X POST -H 'Origin: https://invalid.example' -H 'Content-Type: application/json' --data '{}' "$governed"
+          test "$failed" = 0
+          printf 'PASS: Unauthenticated and cross-origin requests fail closed.\n'
+
+      - name: Verify dependency files remain unchanged
+        run: git diff --exit-code -- package.json package-lock.json
