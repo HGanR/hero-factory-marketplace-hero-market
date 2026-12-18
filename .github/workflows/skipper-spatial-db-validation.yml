@@ -77,7 +77,7 @@ jobs:
               assert.equal(existing.length,0,'Fixture database must be empty');
               await db.query("CREATE TABLE marketplace_users (id INT NOT NULL PRIMARY KEY, username VARCHAR(100) NOT NULL UNIQUE, isActive BOOLEAN NOT NULL, isApproved BOOLEAN NOT NULL)");
               await db.query("INSERT INTO marketplace_users VALUES (101,'ci_fixture_executive',1,1),(102,'ci_fixture_other',1,1)");
-              for(const file of ['drizzle/0122_executive_agent_audit_and_approvals.sql','scripts/sql/skipper-autonomous-correspondence.sql','scripts/sql/skipper-governance-request-journal.sql']) await db.query(await readFile(file,'utf8'));
+              for(const file of ['drizzle/0122_executive_agent_audit_and_approvals.sql','scripts/sql/skipper-autonomous-correspondence.sql','scripts/sql/skipper-governance-request-journal.sql']) await db.query((await readFile(file,'utf8')).replaceAll('--> statement-breakpoint',''));
               const count = async (table:string) => Number((await db.query('SELECT COUNT(*) AS n FROM '+table))[0][0].n);
               assert.equal(await count('skipper_autonomous_correspondence_authorizations'),0);
               assert.equal(await count('skipper_governance_requests'),0);
