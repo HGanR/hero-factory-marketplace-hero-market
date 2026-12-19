@@ -6,7 +6,7 @@ import { landingCtaMetadata, LANDING_HOME_SITE_EVENTS } from "@/lib/analytics/la
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ChevronRight, Eye, EyeOff, ShieldCheck, Fingerprint, Monitor, TrendingUp, Bot, Landmark, Boxes, Globe, GraduationCap, Youtube, CalendarDays, FileText } from "lucide-react";
+import { ChevronRight, Eye, EyeOff, ShieldCheck, Fingerprint, Monitor, TrendingUp, Bot, Landmark, Boxes, Globe, GraduationCap, Youtube, CalendarDays, FileText, Menu, X, Mic } from "lucide-react";
 import { LandingParallaxDepth } from "@/components/landing/LandingParallaxDepth";
 import { LandingAmbientChips } from "@/components/landing/LandingAmbientChips";
 import { LandingRotatingTagline } from "@/components/landing/LandingRotatingTagline";
@@ -73,10 +73,29 @@ function sanitizeReturnTo(raw: string | null | undefined): string | null {
   return noHash || null;
 }
 
+// Keep the query-driven auth handling in its own Suspense boundary so the
+// public introduction and gateway content can render without client navigation.
+function LandingAuthQuery({
+  setRequestedAuth,
+  setReturnToSafe,
+}: {
+  setRequestedAuth: (value: string | null) => void;
+  setReturnToSafe: (value: string | null) => void;
+}) {
+  const searchParams = useSearchParams();
+  const requestedAuth = searchParams.get("auth");
+  const returnToSafe = sanitizeReturnTo(searchParams.get("returnTo"));
+  useEffect(() => {
+    setRequestedAuth(requestedAuth);
+    setReturnToSafe(returnToSafe);
+  }, [requestedAuth, returnToSafe, setRequestedAuth, setReturnToSafe]);
+  return null;
+}
+
 function HomePageContent() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const returnToSafe = sanitizeReturnTo(searchParams.get("returnTo"));
+  const [requestedAuth, setRequestedAuth] = useState<string | null>(null);
+  const [returnToSafe, setReturnToSafe] = useState<string | null>(null);
   const [showStartArrow, setShowStartArrow] = useState(true);
  const [authOpen,setAuthOpen]=useState(false);
  const [portal,setPortal]=useState(0);
@@ -84,8 +103,7 @@ function HomePageContent() {
  const displayedPortal=hoverPortal ?? portal;
  const pointerPosition=useRef<{x:number;y:number}|null>(null);
  const [realityOpen,setRealityOpen]=useState(0);
-  const requestedAuth = searchParams.get("auth");
-  const [isRegistering, setIsRegistering] = useState(requestedAuth !== "login");
+  const [isRegistering, setIsRegistering] = useState(true);
   useEffect(() => {
     if (requestedAuth !== "register" && requestedAuth !== "login") return;
     setAuthOpen(true);
@@ -105,8 +123,16 @@ function HomePageContent() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [showNavigationMenu, setShowNavigationMenu] = useState(false);
+  const navigationButton = useRef<HTMLButtonElement>(null);
   const [showWelcomeMenu, setShowWelcomeMenu] = useState(false);
   const [showDemosMenu, setShowDemosMenu] = useState(false);
+
+  function closeNavigationMenu() {
+    setShowNavigationMenu(false);
+    setShowWelcomeMenu(false);
+    setShowDemosMenu(false);
+  }
 
   function trackLandingCta(
     eventName: string,
@@ -157,18 +183,29 @@ function HomePageContent() {
   }, [returnToSafe]);
 
   useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      const target = event.target as Element;
-      if (showWelcomeMenu && !target.closest(".welcome-menu")) {
+    if (!showNavigationMenu) return;
+    function handleClickOutside(event: PointerEvent) {
+      if (event.target instanceof Element &&
+          !event.target.closest(".landing-navigation-menu")) {
+        setShowNavigationMenu(false);
         setShowWelcomeMenu(false);
-      }
-      if (showDemosMenu && !target.closest(".demos-menu")) {
         setShowDemosMenu(false);
       }
     }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [showWelcomeMenu, showDemosMenu]);
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      setShowNavigationMenu(false);
+      setShowWelcomeMenu(false);
+      setShowDemosMenu(false);
+      navigationButton.current?.focus();
+    }
+    document.addEventListener("pointerdown", handleClickOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("pointerdown", handleClickOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [showNavigationMenu]);
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -268,7 +305,7 @@ function HomePageContent() {
     router.refresh();
   };
 
-  const portalIcons = [Fingerprint, Monitor, TrendingUp, Bot, Landmark, Boxes, ShieldCheck, CalendarDays, Globe, GraduationCap, Youtube, CalendarDays, FileText];
+  const portalIcons = [Fingerprint, Monitor, TrendingUp, Bot, Landmark, Boxes, ShieldCheck, CalendarDays, Globe, GraduationCap, Youtube, CalendarDays, FileText, Mic];
   const portals = [
   [
     "Sovereign ID",
@@ -334,6 +371,11 @@ function HomePageContent() {
     "Mission Statement",
     "Discover the purpose behind our ecosystem",
     "/mission-statement"
+  ],
+  [
+    "Recording Studio",
+    "Explore Troo Town's recording studio and creative spaces",
+    "/troo-town"
   ]
 ];
  const LINK_PILL =
@@ -361,46 +403,87 @@ function HomePageContent() {
       </div>
       <LandingParallaxDepth />
 
-      <LandingSiteAnalytics />
+      <Suspense fallback={null}>
+        <LandingAuthQuery setRequestedAuth={setRequestedAuth} setReturnToSafe={setReturnToSafe} />
+        <LandingSiteAnalytics />
+      </Suspense>
       <div className="absolute inset-0 z-[2]">
         <LandingParticleBackground />
       </div>
 
       <div className="relative z-10">
-        <nav className="spatial-nav relative z-20 flex flex-wrap items-center justify-between gap-4 px-6 py-3 border-b border-white/10">
+        <nav className="spatial-nav relative z-50 flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-white/10">
           <Link
-            href="/"
+            href="/troo-town"
+            aria-label="TROOTHHURTZ™ — Explore Troo Town"
             className="flex items-center gap-2 text-white hover:text-cyan-400 transition-colors"
             onClick={() =>
               trackLandingCta(
                 LANDING_HOME_SITE_EVENTS.HERO_BRAND,
                 "landing_nav",
                 "Hero Market logo",
-                "/",
+                "/troo-town",
               )
             }
           >
-            <span className="text-2xl font-bold">TROOTHHURTZ™</span>
+            <span className="text-xl sm:text-2xl font-bold">TROOTHHURTZ™</span>
           </Link>
-          <div className="flex items-center gap-3 flex-shrink-0 ml-auto sm:ml-0">
+          <div className="relative landing-navigation-menu ml-auto shrink-0">
+            <button
+              type="button"
+              ref={navigationButton}
+              className={`${LINK_PILL} min-h-11 gap-2 px-4`}
+              aria-label={showNavigationMenu ? "Close navigation menu" : "Open navigation menu"}
+              aria-expanded={showNavigationMenu}
+              aria-controls="landing-navigation-panel"
+              onClick={() => {
+                if (showNavigationMenu) closeNavigationMenu();
+                else setShowNavigationMenu(true);
+              }}
+            >
+              {showNavigationMenu ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
+              <span>Menu</span>
+            </button>
+            <div
+              id="landing-navigation-panel"
+              hidden={!showNavigationMenu}
+              className="absolute right-0 top-full mt-3 w-[min(22rem,calc(100vw-2rem))] max-h-[min(70vh,36rem)] overflow-y-auto overscroll-contain space-y-3 rounded-2xl border border-cyan-400/50 bg-slate-950/95 p-3 shadow-[0_0_28px_rgba(56,189,248,0.25)] backdrop-blur-xl"
+            >
+              <div className="grid grid-cols-2 gap-2">
+                {[false, true].map(mode => (
+                  <button
+                    type="button"
+                    key={String(mode)}
+                    className={`${LINK_PILL} min-h-10 justify-center`}
+                    onClick={() => {
+                      setIsRegistering(mode);
+                      setAuthOpen(true);
+                      closeNavigationMenu();
+                      requestAnimationFrame(() => document.getElementById("hero-auth")?.scrollIntoView({ block: "start" }));
+                    }}
+                  >
+                    {mode ? "Register" : "Login"}
+                  </button>
+                ))}
+              </div>
             <div className="relative demos-menu">
               <button
                 type="button"
-                className={`${LINK_PILL} cursor-pointer select-none`}
+                className={`${LINK_PILL} w-full min-h-10 justify-between cursor-pointer select-none`}
                 onClick={() => {
                   setShowDemosMenu(!showDemosMenu);
+                  setShowWelcomeMenu(false);
                   setShowStartArrow(false);
                 }}
                 aria-expanded={showDemosMenu}
-                aria-haspopup="menu"
-                aria-label="Open demos menu"
+                aria-controls="landing-demos-panel"
               >
-                DEMOS
+                DEMOS <ChevronRight className={`h-4 w-4 transition-transform ${showDemosMenu ? "rotate-90" : ""}`} aria-hidden="true" />
               </button>
               {showDemosMenu && (
                 <div
-                  className="absolute top-full right-0 mt-2 min-w-[14rem] w-56 rounded-xl border border-white/10 bg-black/70 backdrop-blur-md p-3 shadow-[0_0_28px_rgba(56,189,248,0.15)] z-50 flex flex-col gap-2"
-                  role="menu"
+                  id="landing-demos-panel"
+                  className="mt-2 flex flex-col gap-2 rounded-xl border border-white/10 p-3"
                 >
                   <p className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                     Choose industry
@@ -415,9 +498,8 @@ function HomePageContent() {
                         "Realtors",
                         "/for-realtors",
                       );
-                      setShowDemosMenu(false);
+                      closeNavigationMenu();
                     }}
-                    role="menuitem"
                   >
                     Realtors
                   </Link>
@@ -431,9 +513,8 @@ function HomePageContent() {
                         "Salon professionals",
                         "/for-salon-professionals",
                       );
-                      setShowDemosMenu(false);
+                      closeNavigationMenu();
                     }}
-                    role="menuitem"
                   >
                     Salon Professionals
                   </Link>
@@ -447,9 +528,8 @@ function HomePageContent() {
                         "Insurance",
                         "/for-insurance-brokers",
                       );
-                      setShowDemosMenu(false);
+                      closeNavigationMenu();
                     }}
-                    role="menuitem"
                   >
                     INSURANCE
                   </Link>
@@ -463,9 +543,8 @@ function HomePageContent() {
                         "Transportation",
                         "/for-transportation-services",
                       );
-                      setShowDemosMenu(false);
+                      closeNavigationMenu();
                     }}
-                    role="menuitem"
                   >
                     TRANSPORTATION
                   </Link>
@@ -479,9 +558,8 @@ function HomePageContent() {
                         "Tax preparers",
                         "/for-tax-professionals",
                       );
-                      setShowDemosMenu(false);
+                      closeNavigationMenu();
                     }}
-                    role="menuitem"
                   >
                     TAX PREPARERS
                   </Link>
@@ -495,9 +573,8 @@ function HomePageContent() {
                         "Barbershops",
                         "/for-barbershops",
                       );
-                      setShowDemosMenu(false);
+                      closeNavigationMenu();
                     }}
-                    role="menuitem"
                   >
                     BARBERSHOPS
                   </Link>
@@ -511,19 +588,18 @@ function HomePageContent() {
                         "Auto specialist",
                         "/for-mechanics",
                       );
-                      setShowDemosMenu(false);
+                      closeNavigationMenu();
                     }}
-                    role="menuitem"
                   >
                     AUTO SPECIALIST
                   </Link>
                 </div>
               )}
             </div>
-            <div className="relative welcome-menu flex items-center gap-1 flex-shrink-0">
+            <div className="relative welcome-menu space-y-2">
               {showStartArrow && (
                 <div
-                  className="animate-neon-flicker animate-neon-pulse flex items-center gap-1 px-3 py-2 rounded-lg"
+                  className="animate-neon-flicker animate-neon-pulse flex w-fit items-center gap-1 px-3 py-2 rounded-lg"
                   style={{
                     color: ELECTRIC_BLUE,
                     backgroundColor: "rgba(0, 209, 255, 0.12)",
@@ -539,19 +615,22 @@ function HomePageContent() {
                 </div>
               )}
               <button
-                className={`${LINK_PILL} cursor-pointer select-none`}
+                type="button"
+                className={`${LINK_PILL} w-full min-h-10 justify-between cursor-pointer select-none`}
                 onClick={() => {
                   setShowWelcomeMenu(!showWelcomeMenu);
+                  setShowDemosMenu(false);
                   setShowStartArrow(false);
                 }}
-                aria-label="Open Welcome menu"
+                aria-expanded={showWelcomeMenu}
+                aria-controls="landing-welcome-panel"
               >
-                Welcome
+                Welcome <ChevronRight className={`h-4 w-4 transition-transform ${showWelcomeMenu ? "rotate-90" : ""}`} aria-hidden="true" />
               </button>
               {showWelcomeMenu && (
                 <div
-                  className="absolute top-full right-0 mt-2 min-w-[14rem] w-56 rounded-xl border border-white/10 bg-black/70 backdrop-blur-md p-3 shadow-[0_0_28px_rgba(56,189,248,0.15)] z-50 flex flex-col gap-2"
-                  role="menu"
+                  id="landing-welcome-panel"
+                  className="mt-2 flex flex-col gap-2 rounded-xl border border-white/10 p-3"
                 >
                   <a
                     href="https://www.paypal.com/ncp/payment/F2TG6ELW8M2B4"
@@ -581,7 +660,7 @@ function HomePageContent() {
                           amountEstimate: "155",
                         },
                       });
-                      setShowWelcomeMenu(false);
+                      closeNavigationMenu();
                       // Track that user clicked to join community
                       try {
                         localStorage.setItem("hasJoinedCommunity", "true");
@@ -591,7 +670,6 @@ function HomePageContent() {
                         );
                       } catch {}
                     }}
-                    role="menuitem"
                   >
                     JOIN COMMUNITY
                   </a>
@@ -607,9 +685,8 @@ function HomePageContent() {
                         "Faster access (OpenSea)",
                         "https://opensea.io/item/polygon/0x7202cd71cb52ce0d71b9a13f2dacc4599b6cb13a/0",
                       );
-                      setShowWelcomeMenu(false);
+                      closeNavigationMenu();
                     }}
-                    role="menuitem"
                   >
                     Faster Access
                   </a>
@@ -622,11 +699,10 @@ function HomePageContent() {
                         "Consultations",
                         "/consultations",
                       );
-                      setShowWelcomeMenu(false);
+                      closeNavigationMenu();
                       router.push("/consultations");
                     }}
                     className={`${LINK_PILL} w-full justify-center`}
-                    role="menuitem"
                   >
                     Consultations
                   </button>
@@ -640,9 +716,8 @@ function HomePageContent() {
                         "Digital Sovereignty",
                         "/digital-sovereignty",
                       );
-                      setShowWelcomeMenu(false);
+                      closeNavigationMenu();
                     }}
-                    role="menuitem"
                   >
                     Digital Sovereignty
                   </Link>
@@ -656,9 +731,8 @@ function HomePageContent() {
                         "Broadcasting",
                         "/meet/troothhurts-meets",
                       );
-                      setShowWelcomeMenu(false);
+                      closeNavigationMenu();
                     }}
-                    role="menuitem"
                   >
                     Broadcasting
                   </Link>
@@ -672,9 +746,8 @@ function HomePageContent() {
                         "AI Agency",
                         "/ai-agent-services",
                       );
-                      setShowWelcomeMenu(false);
+                      closeNavigationMenu();
                     }}
-                    role="menuitem"
                   >
                     AI Agency
                   </Link>
@@ -688,9 +761,8 @@ function HomePageContent() {
                         "Grant writing",
                         "/grant-writing",
                       );
-                      setShowWelcomeMenu(false);
+                      closeNavigationMenu();
                     }}
-                    role="menuitem"
                   >
                     Grant Writing
                   </Link>
@@ -704,9 +776,8 @@ function HomePageContent() {
                         "Fiduciary Academy",
                         "/fiduciary-academy",
                       );
-                      setShowWelcomeMenu(false);
+                      closeNavigationMenu();
                     }}
-                    role="menuitem"
                   >
                     Fiduciary Academy
                   </Link>
@@ -720,9 +791,8 @@ function HomePageContent() {
                         "SMART TRUST™",
                         "/smart-trust",
                       );
-                      setShowWelcomeMenu(false);
+                      closeNavigationMenu();
                     }}
-                    role="menuitem"
                   >
                     SMART TRUST™
                   </Link>
@@ -737,7 +807,7 @@ function HomePageContent() {
                         "Revenue OS",
                         "/revenue-os",
                       );
-                      setShowWelcomeMenu(false);
+                      closeNavigationMenu();
                       if (typeof window !== "undefined") {
                         try {
                           window.dispatchEvent(
@@ -753,7 +823,6 @@ function HomePageContent() {
                         }
                       }
                     }}
-                    role="menuitem"
                   >
                     <span className="flex w-full items-center justify-center gap-2">
                       <span>Revenue OS</span>
@@ -771,11 +840,10 @@ function HomePageContent() {
                         "Admin login",
                         "/admin",
                       );
-                      setShowWelcomeMenu(false);
+                      closeNavigationMenu();
                       router.push("/admin");
                     }}
                     className={`${LINK_PILL} w-full justify-center`}
-                    role="menuitem"
                   >
                     🔒 Admin Login
                   </button>
@@ -783,23 +851,31 @@ function HomePageContent() {
                   <button
                     type="button"
                     onClick={async () => {
-                      setShowWelcomeMenu(false);
+                      closeNavigationMenu();
                       await handleLogout();
                     }}
                     disabled={loading || !isLoggedIn}
                     className={`${LINK_PILL} w-full justify-center disabled:opacity-40 disabled:cursor-not-allowed`}
                     aria-disabled={loading || !isLoggedIn}
                     title={isLoggedIn ? "Log out" : "Not logged in"}
-                    role="menuitem"
                   >
                     Logout
                   </button>
                 </div>
               )}
             </div>
+            </div>
           </div>
-          <div className="flex gap-2">{[false,true].map(mode=><button key={String(mode)} className={LINK_PILL} onClick={()=>{setIsRegistering(mode);setAuthOpen(true)}}>{mode?"Register":"Login"}</button>)}</div>
         </nav>
+
+        <section aria-labelledby="landing-introduction-title" className="relative mx-auto max-w-[1500px] px-6 pt-6 pb-2 text-center sm:pt-8">
+          <h1 id="landing-introduction-title" className="text-3xl sm:text-4xl xl:text-5xl font-bold tracking-tight text-white">
+            Build Your Digital Empire
+          </h1>
+          <p className="mx-auto mt-3 max-w-4xl text-base sm:text-lg leading-relaxed text-slate-200">
+            Build and grow your business with AI agents and automation, digital trust management, blockchain identity, financial readiness, digital assets and immersive virtual experiences.
+          </p>
+        </section>
 
         <section className="relative mx-auto max-w-[1500px] px-5 py-4">
 <div className="v4-layout">
@@ -812,10 +888,10 @@ left:`${8+(j*37)%84}%`,
 animationDelay:`-${j*.37}s`,
 animationDuration:`${2.6+(j%5)*.45}s`
 }}/>)}
-</span><p className="text-cyan-300 tracking-widest text-xs">DISCOVER YOUR POSSIBILITIES</p><h1 className="text-4xl xl:text-6xl font-bold text-white my-4">{portals[displayedPortal][0]}</h1><p className="text-lg text-slate-200 mb-6">{portals[displayedPortal][1]}</p><Link className={LINK_PILL} href={portals[displayedPortal][2]} onClick={()=>trackLandingCta("gateway_service_click","gateway",portals[displayedPortal][0],portals[displayedPortal][2])}>{portals[displayedPortal][0]==="YouTube"?"Visit official channel":portals[displayedPortal][0]==="Consultations"?"Schedule consultation":portals[displayedPortal][0]==="Mission Statement"?"Explore our mission":"Explore service"}</Link><button className={LINK_PILL} onClick={()=>setRealityOpen(v=>v+1)}>Ask Reality</button></div>
+</span><p className="text-cyan-300 tracking-widest text-xs">DISCOVER YOUR POSSIBILITIES</p><h2 className="text-4xl xl:text-6xl font-bold text-white my-4">{portals[displayedPortal][0]}</h2><p className="text-lg text-slate-200 mb-6">{portals[displayedPortal][1]}</p><Link className={LINK_PILL} href={portals[displayedPortal][2]} onClick={()=>trackLandingCta("gateway_service_click","gateway",portals[displayedPortal][0],portals[displayedPortal][2])}>{portals[displayedPortal][0]==="YouTube"?"Visit official channel":portals[displayedPortal][0]==="Consultations"?"Schedule consultation":portals[displayedPortal][0]==="Mission Statement"?"Explore our mission":portals[displayedPortal][0]==="Recording Studio"?"Explore in Troo Town":"Explore service"}</Link><button className={LINK_PILL} onClick={()=>setRealityOpen(v=>v+1)}>Ask Reality</button></div>
 </div>
 <div className="v4-stage"
-aria-label="Explore thirteen gateways"
+aria-label={`Explore ${portals.length} gateways`}
 onPointerLeave={()=>{
       pointerPosition.current=null;
       setHoverPortal(null);
@@ -876,7 +952,7 @@ className="v4-select">
 ) : (
   <Icon aria-hidden="true" className="v4-icon"/>
 )}
-<span>{p[0]}</span></button>{active&&<Link className={LINK_PILL} href={p[2]} onClick={()=>trackLandingCta("gateway_service_click","gateway",p[0],p[2])}>Learn More</Link>}</div></div>})}
+<span>{p[0]}</span></button>{active&&<Link className={LINK_PILL} href={p[2]} onClick={()=>trackLandingCta("gateway_service_click","gateway",p[0],p[2])}>{p[0]==="Recording Studio"?"Explore in Troo Town":"Learn More"}</Link>}</div></div>})}
 </div></div>
 <div className="flex items-center justify-center gap-4"><button className={LINK_PILL} onClick={()=>{setHoverPortal(null);setPortal(v=>(v+portals.length-1)%portals.length)}} aria-label="Previous gateway">←</button><span className="text-cyan-100">{displayedPortal+1} / {portals.length}</span><button className={LINK_PILL} onClick={()=>{setHoverPortal(null);setPortal(v=>(v+1)%portals.length)}} aria-label="Next gateway">→</button></div>
 <style jsx global>{`
@@ -1322,7 +1398,7 @@ className="v4-select">
     inset 0 0 24px #72cfff22;
 }
 
-.v4-description h1{
+.v4-description h2{
   font-size:clamp(28px,3vw,48px);
   overflow-wrap:break-word;
 }
@@ -1477,9 +1553,9 @@ className="v4-select">
                     "0 0 20px rgba(0, 212, 255, 0.3), 0 0 40px rgba(0, 212, 255, 0.15), inset 0 0 30px rgba(0, 212, 255, 0.05)",
                 }}
               >
-                <h1 className="text-3xl font-bold text-white text-center mb-2">
+                <h2 className="text-3xl font-bold text-white text-center mb-2">
                   Welcome to Hero Market
-                </h1>
+                </h2>
                 <p className="text-slate-400 text-center text-sm leading-relaxed mb-6">
                   AI marketing, business infrastructure, and token-gated digital access—in one execution
                   layer.

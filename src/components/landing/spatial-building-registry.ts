@@ -49,6 +49,12 @@ export const SPATIAL_BUILDINGS:
     "modelUrl": "/models/world-assets/stadium-elyseum.glb",
     "optimized": false,
     "enabled": true
+  },
+  "Recording Studio": {
+    service: "Recording Studio",
+    modelUrl: "/models/world-assets/troo_town_recording_studio.glb",
+    optimized: false,
+    enabled: true,
   }
 };
 
