@@ -9,7 +9,7 @@
     "dev": "next dev",
     "dev:self-hosted-tts": "node tools/self-hosted-tts-dev-server/server.mjs",
     "dev:self-hosted-stt": "node tools/self-hosted-stt-dev-server/server.mjs",
-    "build": "NODE_OPTIONS=--max-old-space-size=8192 next build --webpack",
+    "build": "NODE_OPTIONS=--max-old-space-size=6144 next build --webpack",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "rm -rf .next && NODE_OPTIONS=--max-old-space-size=8192 next build --webpack",

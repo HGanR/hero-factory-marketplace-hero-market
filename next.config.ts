@@ -14,9 +14,12 @@ const nextConfig: NextConfig = {
   transpilePackages: ["three"],
   // Required when multiple lockfiles exist (parent workspace); prevents wrong root inference
   turbopack: { root: __dirname },
-  webpack: (config) => {
-    // Limit concurrent compilation to reduce peak build memory.
-    config.parallelism = 20;
+  webpack: (config, { dev }) => {
+    // Keep production compilation within the build container's memory budget.
+    // Cold builds succeeded where restores of large Webpack caches were killed;
+    // avoid disk-cache deserialization and reduce simultaneous module builds.
+    config.parallelism = dev ? 20 : 4;
+    if (!dev) config.cache = false;
     config.resolve = config.resolve || {};
     config.resolve.alias = {
       ...(config.resolve.alias || {}),
