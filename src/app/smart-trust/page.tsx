@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/smart-trust" },
   title: "Smart Trust™ — Digital Trust Administration, Governance & Legacy Infrastructure",
   description:
     "Organize trust certificates, minutes, resolutions, amendments, governance packets, and review-ready folders from one secure dashboard. Tools for trustees, planners, and family offices — not legal advice.",
