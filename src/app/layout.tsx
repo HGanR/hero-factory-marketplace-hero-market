@@ -9,10 +9,10 @@ const inter = Inter({ subsets: ["latin"] });
 export const metadata: Metadata = {
   metadataBase: new URL("https://troothhurtz.app"),
   title: {
-    default: "TroothHurtz",
+    default: "TROOTHHURTZ™ | Digital Trust, AI & Business Automation",
     template: "%s | TroothHurtz",
   },
-  description: "TroothHurtz platform",
+  description: "Explore digital trust administration, AI agents, business automation, digital identity and digital asset tools with TroothHurtz.",
   icons: {
     // NOTE: `public/favicon.ico` in this repo is actually PNG data.
     // Many browsers ignore a PNG served as `image/x-icon`, so we explicitly serve a PNG favicon.
@@ -25,7 +25,7 @@ export const metadata: Metadata = {
     url: "https://troothhurtz.app",
     siteName: "TroothHurtz",
     title: "TroothHurtz",
-    description: "TroothHurtz platform",
+    description: "Explore digital trust administration, AI agents, business automation, digital identity and digital asset tools with TroothHurtz.",
     images: [
       {
         url: "/SOCIAL1.jpg",
@@ -39,7 +39,7 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     title: "TroothHurtz",
-    description: "TroothHurtz platform",
+    description: "Explore digital trust administration, AI agents, business automation, digital identity and digital asset tools with TroothHurtz.",
     images: ["/SOCIAL1.jpg"],
   },
 };
