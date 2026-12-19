@@ -9,4 +9,31 @@ export const metadata: Metadata = {
   openGraph: { type: "website", url: "https://troothhurtz.app/", siteName: "TroothHurtz", title: "TROOTHHURTZ™ | Digital Trust, AI & Business Automation", description, images: [{url: "/TROOTHHURTZ_SOCIAL_2026.png", alt: "TROOTHHURTZ digital trust ecosystem"}] },
   twitter: {card: "summary_large_image", title: "TROOTHHURTZ™ | Digital Trust, AI & Business Automation", description, images: ["/TROOTHHURTZ_SOCIAL_2026.png"]},
 };
-export default function Page(){return <LandingGatewayClient />;}
+const structuredData = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://troothhurtz.app/#organization",
+      "name": "TroothHurtz",
+      "url": "https://troothhurtz.app/"
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://troothhurtz.app/#website",
+      "name": "TroothHurtz",
+      "url": "https://troothhurtz.app/",
+      "publisher": {
+        "@id": "https://troothhurtz.app/#organization"
+      },
+      "description": "Digital trust management, AI agents, business automation, digital identity and digital asset tools."
+    }
+  ]
+};
+
+export default function Page() {
+  return <>
+    <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} />
+    <LandingGatewayClient />
+  </>;
+}
