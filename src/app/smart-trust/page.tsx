@@ -66,7 +66,10 @@ export default async function SmartTrustLandingPage({
     redirect(`${WORKSPACE_HREF}?${qs.toString()}`);
   }
 
-  return <SmartTrustMarketingBody />;
+  return <>
+    <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({"@context":"https://schema.org","@type":"SoftwareApplication","@id":"https://troothhurtz.app/smart-trust#software","name":"Smart Trust","url":"https://troothhurtz.app/smart-trust","applicationCategory":"BusinessApplication","description":"Tools for trust administration, governance records, minutes, resolutions and review-ready folders.","publisher":{"@id":"https://troothhurtz.app/#organization"}}).replace(/</g, "\\u003c") }} />
+    <SmartTrustMarketingBody />
+  </>;
 }
 
 const TRUST_TYPES: {
