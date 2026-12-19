@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import LandingGatewayClient from "./LandingGatewayClient";
 
-const description = "Explore Digital Trust, Sovereign ID, Smart Trust OS, AI agents, business growth, financial readiness and digital assets.";
+const description = "Explore digital trust management, AI agents, business automation, blockchain identity, financial readiness and digital asset creation.";
 export const metadata: Metadata = {
-  title: { absolute: "TROOTHHURTZ™ | Your Digital Trust Ecosystem" },
+  title: { absolute: "TROOTHHURTZ™ | Digital Trust, AI & Business Automation" },
   description,
-  openGraph: { type: "website", url: "https://troothhurtz.app/", siteName: "TroothHurtz", title: "TROOTHHURTZ™ | Your Digital Trust Ecosystem", description, images: [{url: "/TROOTHHURTZ_SOCIAL_2026.png", alt: "TROOTHHURTZ digital trust ecosystem"}] },
-  twitter: {card: "summary_large_image", title: "TROOTHHURTZ™ | Your Digital Trust Ecosystem", description, images: ["/TROOTHHURTZ_SOCIAL_2026.png"]},
+  alternates: { canonical: "https://troothhurtz.app/" },
+  openGraph: { type: "website", url: "https://troothhurtz.app/", siteName: "TroothHurtz", title: "TROOTHHURTZ™ | Digital Trust, AI & Business Automation", description, images: [{url: "/TROOTHHURTZ_SOCIAL_2026.png", alt: "TROOTHHURTZ digital trust ecosystem"}] },
+  twitter: {card: "summary_large_image", title: "TROOTHHURTZ™ | Digital Trust, AI & Business Automation", description, images: ["/TROOTHHURTZ_SOCIAL_2026.png"]},
 };
 export default function Page(){return <LandingGatewayClient />;}
