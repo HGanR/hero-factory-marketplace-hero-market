@@ -5,11 +5,5 @@
   "devCommand": "npm run dev",
   "git": {
     "deploymentEnabled": false
-  },
-  "crons": [
-    {
-      "path": "/api/cron/skipper-registration",
-      "schedule": "*/10 * * * *"
-    }
-  ]
+  }
 }
