@@ -16,7 +16,7 @@ export const SPATIAL_BUILDINGS:
   },
   "AI Agent Studio": {
     "service": "AI Agent Studio",
-    "modelUrl": "/models/world-assets/TROO_AI_STUDIOS_V7.glb",
+    "modelUrl": "/models/world-assets/TROO-Studio-V9-Materials.glb",
     "optimized": false,
     "enabled": true
   },
