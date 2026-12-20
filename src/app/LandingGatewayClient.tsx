@@ -1538,8 +1538,15 @@ className="v4-select">
 @media(min-width:1051px){
   .v4-layout{height:810px;min-height:810px;grid-template-rows:minmax(0,1fr)}
   .v4-stage{height:650px;min-height:650px;margin-block:4.5rem 5.5rem;align-self:center}
-  .v4-copy{height:500px;max-height:500px;grid-template-rows:auto minmax(0,1fr);align-content:start;align-self:center;gap:40px}
+  /* Match the upper edge of the 12-o'clock tile: 72px stage margin +
+     7% orbit offset (45.5px) - half the 138px tile (69px) ≈ 48px. */
+  .v4-copy{
+    height:auto;max-height:none;align-self:stretch;
+    padding:48px 20px 28px;gap:18px;
+    grid-template-rows:auto minmax(0,1fr);align-content:start;
+  }
   .v4-description{max-height:100%;align-self:start}
+  .v4-description h2{font-size:clamp(30px,2.7vw,44px);line-height:1.1}
 }
 @media(min-width:601px) and (max-width:1050px){
   .v4-copy{height:455px;grid-template-rows:auto minmax(0,1fr);align-content:start}
