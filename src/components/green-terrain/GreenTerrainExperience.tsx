@@ -17,6 +17,7 @@ import {moveAirportPart,airportPartOrigin,type AirportPartId} from '@/lib/troo-w
 import BuildingInteriorEditor from '../world-editor/BuildingInteriorEditor';
 import BuildingInteriorLayer from '../world-viewer/BuildingInteriorLayer';
 import {officeEntry,officeWalker,isOffice,importedBuildingName,BUILDING_NAMES} from '@/lib/troo-world/office-building';
+import { findLandingStudioPlacement, parseLandingDestination } from "@/lib/troo-world/landing-destination";
 import type {InteriorItem} from '@/lib/world-assets/interior';
 import {STOREFRONT,STOREFRONTS} from '@/lib/world-assets/storefront';
 
@@ -1490,6 +1491,37 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
       enterStadiumCamera();
     }catch(error){setModelError(error instanceof Error?error.message:'Stadium admission unavailable');}
   },[enterStadiumCamera]);
+
+  // A landing-page deep link is read once, only in public/read-only Troo Town.
+  // Wait for the published snapshot and use existing entry/collision/admission logic.
+  const handledLandingDestination = useRef(false);
+  useEffect(() => {
+    if (!readOnly || !layoutReady || layoutError || cameraState !== "world" || handledLandingDestination.current) return;
+    const raw = new URLSearchParams(window.location.search).get("destination");
+    handledLandingDestination.current = true;
+    if (raw === null) return;
+    const destination = parseLandingDestination(raw);
+    if (!destination) {
+      setModelError("This showroom destination is unavailable. You can still explore Troo Town.");
+      return;
+    }
+    if (destination === "stadium") {
+      if (!presentation["stadium-elyseum"].visible) {
+        setModelError("The stadium is not available in the published town yet.");
+        return;
+      }
+      // Preserve the original server admission check for scheduled events.
+      void handleEnterStadium();
+      return;
+    }
+    const visibleImports = imports.filter(p => oasisPreview || p.position[1] < OASIS_HEIGHT);
+    const placement = findLandingStudioPlacement(destination, visibleImports);
+    if (!placement || !isOffice(placement)) {
+      setModelError("This studio is not available for direct entry in the published town. You can still explore Troo Town.");
+      return;
+    }
+    handleEnterOffice(placement);
+  }, [readOnly, layoutReady, layoutError, cameraState, imports, oasisPreview, presentation, handleEnterOffice, handleEnterStadium]);
 
   const handleEnterPlain = useCallback((_name: string, position: [number, number, number]) => {
     if (cameraState === "inside" || cameraState === "flying-in" || cameraState === "flying-out") return;
