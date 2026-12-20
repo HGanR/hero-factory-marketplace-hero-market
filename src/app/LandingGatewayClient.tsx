@@ -349,7 +349,7 @@ function HomePageContent() {
   [
     "NFT Studio & Digital Assets",
     "Explore NFTs, Sovereign ID and Soulbound Tokens",
-    "/nft-marketplace"
+    "/dashboard/nft-studio"
   ],
   [
     "Seal Maker Studio",
@@ -396,12 +396,14 @@ function HomePageContent() {
   const selectedDetail = LANDING_SERVICE_DETAILS[selectedService[0]];
   const selectedTownHref = landingTownHref(selectedService[0]);
   const selectedServiceHref = landingExplanationHref(selectedService[0], selectedService[2]);
-  const selectedResource = selectedDetail?.market ?? selectedDetail?.resource;
+  const selectedResource = selectedService[0] === "NFT Studio & Digital Assets"
+    ? undefined
+    : selectedDetail?.market ?? selectedDetail?.resource;
   const consultationSelected = selectedService[0] === "Consultations" && displayedPortal === portal;
   const selectedServiceLabel = selectedService[0] === "YouTube" ? "Visit official channel"
     : selectedService[0] === "Consultations" ? "All consultations"
     : selectedService[0] === "Mission Statement" ? "Explore our mission"
-    : selectedService[0] === "NFT Studio & Digital Assets" ? "Explore marketplace"
+    : selectedService[0] === "NFT Studio & Digital Assets" ? "Open NFT Studio"
     : selectedService[0] === "Recording Studio" ? "Explore in Troo Town"
     : "Learn More";
  const LINK_PILL =
@@ -424,8 +426,6 @@ function HomePageContent() {
       >
         <div className="v6-city-image" />
         <div className="v6-city-atmosphere" />
-        <div className="v7-glass-floor" />
-        <div className="v7-horizon-light" />
       </div>
       <LandingParallaxDepth />
 
@@ -1036,7 +1036,7 @@ className="v4-select">
     </a>
   </div>
 )}
-{active&&<Link className={LINK_PILL} href={landingTownHref(p[0]) ?? p[2]} onClick={()=>trackLandingCta("gateway_service_click","gateway",p[0],landingTownHref(p[0]) ?? p[2])}>{landingTownHref(p[0])?"Explore in Troo Town":"Learn More"}</Link>}</div></div>})}
+{active&&<Link className={LINK_PILL} href={landingTownHref(p[0]) ?? p[2]} onClick={()=>trackLandingCta("gateway_service_click","gateway",p[0],landingTownHref(p[0]) ?? p[2])}>{p[0]==="NFT Studio & Digital Assets"?"Open NFT Studio":landingTownHref(p[0])?"Explore in Troo Town":"Learn More"}</Link>}</div></div>})}
 </div></div>
 <div className="flex items-center justify-center gap-4"><button className={LINK_PILL} onClick={()=>{setHoverPortal(null);setPortal(v=>(v+portals.length-1)%portals.length)}} aria-label="Previous gateway">←</button><span className="text-cyan-100">{displayedPortal+1} / {portals.length}</span><button className={LINK_PILL} onClick={()=>{setHoverPortal(null);setPortal(v=>(v+1)%portals.length)}} aria-label="Next gateway">→</button></div>
 <style jsx global>{`
@@ -1073,22 +1073,18 @@ className="v4-select">
   border-color:#b8faff;
 }
 
+/* City artwork floats behind the first screen, independent of document height. */
 .v6-city-horizon{
   position:absolute;
   left:0;
   right:0;
-  bottom:0;
-  height:clamp(220px,36vh,430px);
+  top:clamp(64px,10svh,110px);
+  height:clamp(420px,82svh,820px);
   overflow:hidden;
   pointer-events:none;
   z-index:1;
   isolation:isolate;
-  mask-image:linear-gradient(
-    to bottom,
-    transparent 0%,
-    #000 38%,
-    #000 100%
-  );
+  mask-image:linear-gradient(to bottom,transparent 0%,#000 16%,#000 70%,transparent 100%);
 }
 
 .v6-city-image{
@@ -1096,26 +1092,16 @@ className="v4-select">
   inset:0;
   background-image:url('/images/landing/troo-town-horizon.webp');
   background-size:cover;
-  background-position:center 72%;
-  opacity:.65;
-  filter:brightness(.68) saturate(1.2);
+  background-repeat:no-repeat;
+  background-position:center center;
+  opacity:.86;
+  filter:brightness(.78) saturate(1.12);
 }
 
 .v6-city-atmosphere{
   position:absolute;
   inset:0;
-  background:
-    linear-gradient(
-      to top,
-      #060c20 0%,
-      transparent 45%,
-      #10162f55 100%
-    ),
-    radial-gradient(
-      ellipse at 82% 65%,
-      #267dcb33,
-      transparent 60%
-    );
+  background:radial-gradient(ellipse at 72% 48%,#0c183814,#080e2233 78%);
 }
 
 .v4-stage .v4-card{
@@ -1220,25 +1206,6 @@ className="v4-select">
       );
   }
 
-  .v7-glass-floor{
-    background:
-      radial-gradient(
-        ellipse at 70% 0%,
-        #61bfff22,
-        transparent 65%
-      ),
-      linear-gradient(
-        to bottom,
-        #b4e7ff12,
-        #18355033 45%,
-        #050c1c99 100%
-      );
-    box-shadow:
-      0 -8px 55px #258dff22,
-      inset 0 1px 0 #a2dfff55,
-      inset 0 20px 70px #5cafff11;
-  }
-
   .v4-stage .v4-card{
     backdrop-filter:blur(8px);
   }
@@ -1257,82 +1224,13 @@ className="v4-select">
 
 
 
-.v6-city-horizon{
-  height:clamp(360px,54vh,680px);
-  mask-image:linear-gradient(
-    to bottom,
-    transparent,
-    #000 28%,
-    #000 100%
-  );
-}
-
-.v6-city-image{
-  background-size:100% auto;
-  background-repeat:no-repeat;
-  background-position:center bottom;
-  opacity:.85;
-  filter:brightness(.82) saturate(1.12);
-}
-
-.v6-city-atmosphere{
-  background:
-    linear-gradient(
-      to bottom,
-      #080e2200,
-      #080e2211 40%,
-      #07112488 100%
-    );
-}
-
-.v7-glass-floor{
-  position:absolute;
-  left:-15%;
-  right:-15%;
-  bottom:0;
-  height:48%;
-  transform-origin:center top;
-  background:
-    linear-gradient(
-      to bottom,
-      #86cfff18,
-      #19395644 35%,
-      #071224aa 100%
-    );
-  border-top:1px solid #80dfff55;
-  box-shadow:
-    0 -12px 55px #259dff22,
-    inset 0 12px 40px #79cfff11;
-  pointer-events:none;
-}
-
-.v7-horizon-light{
-  position:absolute;
-  left:0;
-  right:0;
-  bottom:48%;
-  height:2px;
-  background:linear-gradient(
-    90deg,
-    transparent,
-    #4abaff66 25%,
-    #c0edff99 55%,
-    #776aff55 80%,
-    transparent
-  );
-  box-shadow:
-    0 0 24px #32cfff88,
-    0 0 70px #416dff44;
-  pointer-events:none;
-}
-
 @media(max-width:600px){
   .v6-city-horizon{
-    height:360px;
+    top:clamp(92px,13svh,140px);
+    height:clamp(370px,70svh,560px);
   }
-
   .v6-city-image{
-    background-size:cover;
+    background-position:center center;
   }
 }
 
@@ -1363,9 +1261,6 @@ className="v4-select">
 }
 
 @media(max-width:600px){
-  .v6-city-horizon{
-    height:280px;
-  }
   .v4-stage .v4-card{
     animation:none;
   }

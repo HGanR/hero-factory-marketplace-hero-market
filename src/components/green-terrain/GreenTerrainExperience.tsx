@@ -16,7 +16,7 @@ import { OasisPlatform, MetropolisRim, OASIS_HEIGHT, type WorldTier } from "./Oa
 import {moveAirportPart,airportPartOrigin,type AirportPartId} from '@/lib/troo-world/airport-parts';
 import BuildingInteriorEditor from '../world-editor/BuildingInteriorEditor';
 import BuildingInteriorLayer from '../world-viewer/BuildingInteriorLayer';
-import {officeEntry,officeWalker,isOffice,importedBuildingName,BUILDING_NAMES} from '@/lib/troo-world/office-building';
+import {officeEntry,officeWalker,isOffice,isRecordingStudio,isStudioV9,importedBuildingName,BUILDING_NAMES} from '@/lib/troo-world/office-building';
 import { findLandingStudioPlacement, parseLandingDestination } from "@/lib/troo-world/landing-destination";
 import type {InteriorItem} from '@/lib/world-assets/interior';
 import {STOREFRONT,STOREFRONTS} from '@/lib/world-assets/storefront';
@@ -56,7 +56,7 @@ import AgentChatPanel from "@/components/green-terrain/AgentChatPanel";
 import { TROOTHHERTZ_AGENTS, type TroothAgent } from "@/components/green-terrain/TroothhertzTower";
 import CameraController, { type CameraState, type BuildingTarget, type PlainTarget } from "@/components/green-terrain/CameraController";
 import FirstPersonControls, { type BuildingBounds, type HoveredAgentInfo, type CollisionBox } from "@/components/green-terrain/FirstPersonControls";
-import {stadiumEntry,stadiumFloorAt,constrainStadiumMotion,constrainRoomMotion,worldOrbitEnabled,type InteriorFrame} from "@/lib/troo-world/stadium-navigation";
+import {stadiumEntry,fromInteriorLocal,stadiumFloorAt,constrainStadiumMotion,constrainRoomMotion,worldOrbitEnabled,type InteriorFrame} from "@/lib/troo-world/stadium-navigation";
 import TownCameraCollision from "@/components/green-terrain/TownCameraCollision";
 import WorldFirstPersonControls from "@/components/green-terrain/WorldFirstPersonControls";
 import FunctionalElevator from "@/components/green-terrain/FunctionalElevator";
@@ -634,6 +634,13 @@ function getMeridianCollisionBoxes(
   ];
 }
 
+/** Showroom exits use the actual scaled/rotated building frame, not a town-center spawn. */
+function showroomExterior(frame:InteriorFrame,stadium=false){
+  const position=fromInteriorLocal(stadium?[0,30,90]:[0,9,24],frame);
+  const lookAt=fromInteriorLocal(stadium?[0,8,0]:[0,2,0],frame);
+  return {position:new THREE.Vector3(...position),lookAt:new THREE.Vector3(...lookAt)};
+}
+
 // ─── Scene ────────────────────────────────────────────────────────────────────
 interface SceneProps {
   oasisPreview?: boolean;
@@ -736,8 +743,11 @@ function BuildingPresentation({state,alreadyScaled=false,onSelect,children,footp
 function townDiagnostic(layer:string){return process.env.NEXT_PUBLIC_VERCEL_ENV==="preview"&&typeof window!=="undefined"&&new URLSearchParams(window.location.search).get("isolate")?.split(",").includes(layer);}
 function Scene(props: SceneProps) {
   const orbitRef = useRef<any>(null);
+  const previousCameraState=useRef(props.cameraState);
   useEffect(() => {
-    if (!props.oasisPreview || !orbitRef.current || !worldOrbitEnabled(props.cameraState,props.worldFirstPerson)) return;
+    const justExited=previousCameraState.current==="flying-out"&&props.cameraState==="world";
+    previousCameraState.current=props.cameraState;
+    if (justExited || !props.oasisPreview || !orbitRef.current || !worldOrbitEnabled(props.cameraState,props.worldFirstPerson)) return;
     const upper = props.activeTier === "oasis";
     orbitRef.current.target.set(0,upper ? OASIS_HEIGHT + 2 : 2,0);
     camera.position.set(0,upper ? OASIS_HEIGHT + 32 : 24,upper ? 75 : 72);
@@ -1437,7 +1447,12 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
   const handleEnterOffice=useCallback((p:ImportedPlacement)=>{
     if(!isOffice(p)||cameraState!=='world')return;
     const target=officeEntry(p);setTargetFloorY(undefined);setInsideOfficeKey(p.elementKey);
-    setBuildingTarget({position:new THREE.Vector3(...target.position),lookAt:new THREE.Vector3(...target.lookAt)});
+    const studio=isRecordingStudio(p)||isStudioV9(p);
+    setBuildingTarget({
+      position:new THREE.Vector3(...target.position),
+      lookAt:new THREE.Vector3(...target.lookAt),
+      ...(studio?{exitTarget:showroomExterior(p)}:{})
+    });
     setPlainTarget(null);setInsideBuilding('office');setCameraState('flying-in');setFreeLook(false);
   },[cameraState]);
   const handleEnterNexus = useCallback(() => {
@@ -1485,7 +1500,11 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
     const entry=stadiumEntry({...layout.buildings['stadium-elyseum'],eyeHeight:1.7});
     setTargetFloorY(undefined);
     if(identity){const p=identity.pose;entry.position=[p.position[0],p.position[1]+eyeHeightFor(p),p.position[2]];entry.lookAt=[p.position[0]+Math.sin(p.yaw)*8,entry.position[1]-.15,p.position[2]+Math.cos(p.yaw)*8];}
-    setBuildingTarget({position:new THREE.Vector3(...entry.position),lookAt:new THREE.Vector3(...entry.lookAt)});
+    setBuildingTarget({
+      position:new THREE.Vector3(...entry.position),
+      lookAt:new THREE.Vector3(...entry.lookAt),
+      exitTarget:showroomExterior(layout.buildings['stadium-elyseum'],true)
+    });
     setInsideBuilding("stadium");
     setCameraState("flying-in");
     setStadiumSelected(true);
@@ -1620,6 +1639,9 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
     setCameraState("world");
     setBuildingTarget(null);
     setInsideBuilding(null);
+    setInsideOfficeKey(null);
+    setTargetFloorY(undefined);
+    setFreeLook(false);
   }, []);
 
   const handleExitBuilding = useCallback(() => {
@@ -1631,8 +1653,12 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
     setTroothhertzSelected(false);
     setStadiumSelected(false);
     setVeritasSelected(false);
+    if(buildingTarget?.exitTarget){
+      setWorldFirstPerson(false);
+      setWorldFreeLook(false);
+    }
     setCameraState("flying-out");
-  }, []);
+  }, [buildingTarget]);
 
   const handleViewNexusAgents = useCallback(() => {
     setShowNexusPanel(true);
