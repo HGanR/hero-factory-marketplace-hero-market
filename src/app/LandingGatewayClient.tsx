@@ -349,7 +349,7 @@ function HomePageContent() {
   [
     "NFT Studio & Digital Assets",
     "Explore NFTs, Sovereign ID and Soulbound Tokens",
-    "/nft-marketplace"
+    "/dashboard/nft-studio"
   ],
   [
     "Seal Maker Studio",
@@ -396,12 +396,14 @@ function HomePageContent() {
   const selectedDetail = LANDING_SERVICE_DETAILS[selectedService[0]];
   const selectedTownHref = landingTownHref(selectedService[0]);
   const selectedServiceHref = landingExplanationHref(selectedService[0], selectedService[2]);
-  const selectedResource = selectedDetail?.market ?? selectedDetail?.resource;
+  const selectedResource = selectedService[0] === "NFT Studio & Digital Assets"
+    ? undefined
+    : selectedDetail?.market ?? selectedDetail?.resource;
   const consultationSelected = selectedService[0] === "Consultations" && displayedPortal === portal;
   const selectedServiceLabel = selectedService[0] === "YouTube" ? "Visit official channel"
     : selectedService[0] === "Consultations" ? "All consultations"
     : selectedService[0] === "Mission Statement" ? "Explore our mission"
-    : selectedService[0] === "NFT Studio & Digital Assets" ? "Explore marketplace"
+    : selectedService[0] === "NFT Studio & Digital Assets" ? "Open NFT Studio"
     : selectedService[0] === "Recording Studio" ? "Explore in Troo Town"
     : "Learn More";
  const LINK_PILL =
@@ -1034,7 +1036,7 @@ className="v4-select">
     </a>
   </div>
 )}
-{active&&<Link className={LINK_PILL} href={landingTownHref(p[0]) ?? p[2]} onClick={()=>trackLandingCta("gateway_service_click","gateway",p[0],landingTownHref(p[0]) ?? p[2])}>{landingTownHref(p[0])?"Explore in Troo Town":"Learn More"}</Link>}</div></div>})}
+{active&&<Link className={LINK_PILL} href={landingTownHref(p[0]) ?? p[2]} onClick={()=>trackLandingCta("gateway_service_click","gateway",p[0],landingTownHref(p[0]) ?? p[2])}>{p[0]==="NFT Studio & Digital Assets"?"Open NFT Studio":landingTownHref(p[0])?"Explore in Troo Town":"Learn More"}</Link>}</div></div>})}
 </div></div>
 <div className="flex items-center justify-center gap-4"><button className={LINK_PILL} onClick={()=>{setHoverPortal(null);setPortal(v=>(v+portals.length-1)%portals.length)}} aria-label="Previous gateway">←</button><span className="text-cyan-100">{displayedPortal+1} / {portals.length}</span><button className={LINK_PILL} onClick={()=>{setHoverPortal(null);setPortal(v=>(v+1)%portals.length)}} aria-label="Next gateway">→</button></div>
 <style jsx global>{`
