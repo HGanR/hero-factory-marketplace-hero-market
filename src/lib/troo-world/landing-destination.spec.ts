@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findLandingStudioPlacement, landingTownHref, parseLandingDestination } from "./landing-destination";
+import { findLandingStudioPlacement, landingExplanationHref, landingTownHref, parseLandingDestination } from "./landing-destination";
 import { LANDING_SERVICE_DETAILS } from "../../components/landing/landing-service-details";
 import { SPATIAL_BUILDINGS } from "../../components/landing/spatial-building-registry";
 
@@ -29,4 +29,16 @@ test("resolve studio from the saved placement and preserve its transform", () =>
   assert.equal(findLandingStudioPlacement("ai-agent-studio", [recording, studio]), studio);
   assert.equal(findLandingStudioPlacement("recording-studio", [studio]), null);
   assert.equal(findLandingStudioPlacement("recording-studio", [recording, {...recording}]), null);
+});
+
+test("Hosting Explanation Card opens stadium interior entrance, not event hosting page", () => {
+  assert.equal(landingExplanationHref("Hosting & Virtual Events", "/troo-town/host-event"), "/troo-town?destination=stadium");
+  assert.equal(landingExplanationHref("Recording Studio", "/troo-town"), "/troo-town?destination=recording-studio");
+  assert.equal(landingExplanationHref("AI Agent Studio", "/ai-agent-services"), "/ai-agent-services");
+  assert.equal(landingExplanationHref("Mission Statement", "/mission-statement"), "/mission-statement");
+});
+test("education and business cards explain the requested virtual real estate use cases", () => {
+  assert.match(LANDING_SERVICE_DETAILS["Education & Community"].overview, /virtual school/);
+  assert.match(LANDING_SERVICE_DETAILS["Education & Community"].benefit, /50 states/);
+  assert.match(LANDING_SERVICE_DETAILS["Business Growth"].overview, /digital real estate/);
 });
