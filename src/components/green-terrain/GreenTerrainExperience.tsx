@@ -16,11 +16,13 @@ import { OasisPlatform, MetropolisRim, OASIS_HEIGHT, type WorldTier } from "./Oa
 import {moveAirportPart,airportPartOrigin,type AirportPartId} from '@/lib/troo-world/airport-parts';
 import BuildingInteriorEditor from '../world-editor/BuildingInteriorEditor';
 import BuildingInteriorLayer from '../world-viewer/BuildingInteriorLayer';
-import {officeEntry,officeWalker,isOffice,importedBuildingName,BUILDING_NAMES} from '@/lib/troo-world/office-building';
+import {officeEntry,officeWalker,isOffice,isRecordingStudio,isStudioV9,importedBuildingName,BUILDING_NAMES} from '@/lib/troo-world/office-building';
+import { findLandingStudioPlacement, parseLandingDestination } from "@/lib/troo-world/landing-destination";
 import type {InteriorItem} from '@/lib/world-assets/interior';
 import {STOREFRONT,STOREFRONTS} from '@/lib/world-assets/storefront';
 
 import NeonBulletExpress from "./NeonBulletExpress";
+import TrooPortal from "./TrooPortal";
 import { useState, useCallback, useEffect, useRef, useMemo, Suspense, lazy } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, Html, Text, useProgress } from "@react-three/drei";
@@ -54,7 +56,7 @@ import AgentChatPanel from "@/components/green-terrain/AgentChatPanel";
 import { TROOTHHERTZ_AGENTS, type TroothAgent } from "@/components/green-terrain/TroothhertzTower";
 import CameraController, { type CameraState, type BuildingTarget, type PlainTarget } from "@/components/green-terrain/CameraController";
 import FirstPersonControls, { type BuildingBounds, type HoveredAgentInfo, type CollisionBox } from "@/components/green-terrain/FirstPersonControls";
-import {stadiumEntry,stadiumFloorAt,constrainStadiumMotion,constrainRoomMotion,worldOrbitEnabled,type InteriorFrame} from "@/lib/troo-world/stadium-navigation";
+import {stadiumEntry,fromInteriorLocal,stadiumFloorAt,constrainStadiumMotion,constrainRoomMotion,worldOrbitEnabled,type InteriorFrame} from "@/lib/troo-world/stadium-navigation";
 import TownCameraCollision from "@/components/green-terrain/TownCameraCollision";
 import WorldFirstPersonControls from "@/components/green-terrain/WorldFirstPersonControls";
 import FunctionalElevator from "@/components/green-terrain/FunctionalElevator";
@@ -632,6 +634,13 @@ function getMeridianCollisionBoxes(
   ];
 }
 
+/** Showroom exits use the actual scaled/rotated building frame, not a town-center spawn. */
+function showroomExterior(frame:InteriorFrame,stadium=false){
+  const position=fromInteriorLocal(stadium?[0,30,90]:[0,9,24],frame);
+  const lookAt=fromInteriorLocal(stadium?[0,8,0]:[0,2,0],frame);
+  return {position:new THREE.Vector3(...position),lookAt:new THREE.Vector3(...lookAt)};
+}
+
 // ─── Scene ────────────────────────────────────────────────────────────────────
 interface SceneProps {
   oasisPreview?: boolean;
@@ -734,8 +743,11 @@ function BuildingPresentation({state,alreadyScaled=false,onSelect,children,footp
 function townDiagnostic(layer:string){return process.env.NEXT_PUBLIC_VERCEL_ENV==="preview"&&typeof window!=="undefined"&&new URLSearchParams(window.location.search).get("isolate")?.split(",").includes(layer);}
 function Scene(props: SceneProps) {
   const orbitRef = useRef<any>(null);
+  const previousCameraState=useRef(props.cameraState);
   useEffect(() => {
-    if (!props.oasisPreview || !orbitRef.current || !worldOrbitEnabled(props.cameraState,props.worldFirstPerson)) return;
+    const justExited=previousCameraState.current==="flying-out"&&props.cameraState==="world";
+    previousCameraState.current=props.cameraState;
+    if (justExited || !props.oasisPreview || !orbitRef.current || !worldOrbitEnabled(props.cameraState,props.worldFirstPerson)) return;
     const upper = props.activeTier === "oasis";
     orbitRef.current.target.set(0,upper ? OASIS_HEIGHT + 2 : 2,0);
     camera.position.set(0,upper ? OASIS_HEIGHT + 32 : 24,upper ? 75 : 72);
@@ -1154,10 +1166,22 @@ interface HistoryState {
 
 const MAX_UNDO_HISTORY = 50;
 
-function TownLoadingBar({layoutPending=false}:{layoutPending?:boolean}) {
+
+function PortalFirstFrame({onReady}:{onReady:()=>void}) {
+  const frames=useRef(0);
+  useFrame(()=>{
+    if(frames.current>=2)return;
+    frames.current++;
+    if(frames.current===2)onReady();
+  });
+  return null;
+}
+
+function TownLoadingBar({layoutPending=false,portal=false}:{layoutPending?:boolean;portal?:boolean}) {
   const {active,progress,loaded,total}=useProgress();
   if(!layoutPending&&(!active||(total>0&&loaded>=total)))return null;
   const known=!layoutPending&&total>0;
+  if(portal)return <TrooPortal overlay message="Loading tracked world assets…" detail={known?loaded+" / "+total+" tracked assets":"Preparing 3D environment…"} progress={known?Math.min(100,Math.max(0,Math.round(progress))):undefined}/>;
   const percent=Math.min(100,Math.max(0,Math.round(progress)));
   return <div role="status" aria-live="polite" style={{position:'absolute',top:12,left:'50%',transform:'translateX(-50%)',width:'min(420px,70vw)',zIndex:500,padding:'12px 16px',border:'1px solid #36eaff',borderRadius:12,background:'#07162aee',color:'#d9faff',boxShadow:'0 0 18px #36eaff44',pointerEvents:'none'}}>
     <style>{'@keyframes trooLoadSweep{from{background-position:200% 0}to{background-position:0 0}}'}</style>
@@ -1423,7 +1447,12 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
   const handleEnterOffice=useCallback((p:ImportedPlacement)=>{
     if(!isOffice(p)||cameraState!=='world')return;
     const target=officeEntry(p);setTargetFloorY(undefined);setInsideOfficeKey(p.elementKey);
-    setBuildingTarget({position:new THREE.Vector3(...target.position),lookAt:new THREE.Vector3(...target.lookAt)});
+    const studio=isRecordingStudio(p)||isStudioV9(p);
+    setBuildingTarget({
+      position:new THREE.Vector3(...target.position),
+      lookAt:new THREE.Vector3(...target.lookAt),
+      ...(studio?{exitTarget:showroomExterior(p)}:{})
+    });
     setPlainTarget(null);setInsideBuilding('office');setCameraState('flying-in');setFreeLook(false);
   },[cameraState]);
   const handleEnterNexus = useCallback(() => {
@@ -1471,7 +1500,11 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
     const entry=stadiumEntry({...layout.buildings['stadium-elyseum'],eyeHeight:1.7});
     setTargetFloorY(undefined);
     if(identity){const p=identity.pose;entry.position=[p.position[0],p.position[1]+eyeHeightFor(p),p.position[2]];entry.lookAt=[p.position[0]+Math.sin(p.yaw)*8,entry.position[1]-.15,p.position[2]+Math.cos(p.yaw)*8];}
-    setBuildingTarget({position:new THREE.Vector3(...entry.position),lookAt:new THREE.Vector3(...entry.lookAt)});
+    setBuildingTarget({
+      position:new THREE.Vector3(...entry.position),
+      lookAt:new THREE.Vector3(...entry.lookAt),
+      exitTarget:showroomExterior(layout.buildings['stadium-elyseum'],true)
+    });
     setInsideBuilding("stadium");
     setCameraState("flying-in");
     setStadiumSelected(true);
@@ -1488,8 +1521,81 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
       const data=await response.json();const event=admissionEvent(data.layout?.stadium);
       if(event){setAdmission(event);return;}
       enterStadiumCamera();
-    }catch(error){setModelError(error instanceof Error?error.message:'Stadium admission unavailable');}
+    }catch(error){
+      setPortalArrival(previous=>
+        previous==="arriving"?"resolved":previous
+      );
+      setModelError(error instanceof Error?error.message:'Stadium admission unavailable');
+    }
   },[enterStadiumCamera]);
+
+  // A landing-page deep link is read once, only in public/read-only Troo Town.
+  // Wait for the published snapshot and use existing entry/collision/admission logic.
+  const handledLandingDestination = useRef(false);
+  const [portalArrival,setPortalArrival]=useState<
+    "pending"|"arriving"|"admission"|"resolved"
+  >("pending");
+  const [portalComplete,setPortalComplete]=useState(false);
+  const [portalSceneCreated,setPortalSceneCreated]=useState(false);
+  const portalAssets=useProgress();
+
+  useEffect(()=>{
+    if(!readOnly||portalComplete||!layoutReady||
+       layoutError||!portalSceneCreated)return;
+    if(portalArrival!=="resolved")return;
+    if(portalAssets.active)return;
+    if(portalAssets.total>0&&
+       portalAssets.loaded<portalAssets.total)return;
+    setPortalComplete(true);
+  },[
+    readOnly,portalComplete,layoutReady,layoutError,
+    portalSceneCreated,portalArrival,portalAssets.active,
+    portalAssets.total,portalAssets.loaded
+  ]);
+
+  useEffect(()=>{
+    if(readOnly&&admission){
+      setPortalArrival(previous=>
+        previous==="arriving"?"admission":previous
+      );
+      setPortalComplete(true);
+    }
+  },[readOnly,admission]);
+  useEffect(() => {
+    if (!readOnly || !layoutReady || layoutError || cameraState !== "world" || handledLandingDestination.current) return;
+    const raw = new URLSearchParams(window.location.search).get("destination");
+    handledLandingDestination.current = true;
+    if (raw === null) {
+      setPortalArrival("resolved");
+      return;
+    }
+    const destination = parseLandingDestination(raw);
+    if (!destination) {
+      setPortalArrival("resolved");
+      setModelError("This showroom destination is unavailable. You can still explore Troo Town.");
+      return;
+    }
+    if (destination === "stadium") {
+      if (!presentation["stadium-elyseum"].visible) {
+        setPortalArrival("resolved");
+        setModelError("The stadium is not available in the published town yet.");
+        return;
+      }
+      // Preserve the original server admission check for scheduled events.
+      setPortalArrival("arriving");
+      void handleEnterStadium();
+      return;
+    }
+    const visibleImports = imports.filter(p => oasisPreview || p.position[1] < OASIS_HEIGHT);
+    const placement = findLandingStudioPlacement(destination, visibleImports);
+    if (!placement || !isOffice(placement)) {
+      setPortalArrival("resolved");
+      setModelError("This studio is not available for direct entry in the published town. You can still explore Troo Town.");
+      return;
+    }
+    setPortalArrival("arriving");
+    handleEnterOffice(placement);
+  }, [readOnly, layoutReady, layoutError, cameraState, imports, oasisPreview, presentation, handleEnterOffice, handleEnterStadium]);
 
   const handleEnterPlain = useCallback((_name: string, position: [number, number, number]) => {
     if (cameraState === "inside" || cameraState === "flying-in" || cameraState === "flying-out") return;
@@ -1515,18 +1621,27 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
   },[cameraState]);
 
   const handleCameraArrived = useCallback(() => {
+    if(readOnly){
+      setPortalArrival(previous=>
+        previous==="arriving"||previous==="admission"
+          ?"resolved":previous
+      );
+    }
     if (plainTarget) {
       setPlainTarget(null);
       setCameraState("world");
     } else {
       setCameraState("inside");
     }
-  }, [plainTarget]);
+  }, [plainTarget,readOnly]);
 
   const handleCameraExited = useCallback(() => {
     setCameraState("world");
     setBuildingTarget(null);
     setInsideBuilding(null);
+    setInsideOfficeKey(null);
+    setTargetFloorY(undefined);
+    setFreeLook(false);
   }, []);
 
   const handleExitBuilding = useCallback(() => {
@@ -1538,8 +1653,12 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
     setTroothhertzSelected(false);
     setStadiumSelected(false);
     setVeritasSelected(false);
+    if(buildingTarget?.exitTarget){
+      setWorldFirstPerson(false);
+      setWorldFreeLook(false);
+    }
     setCameraState("flying-out");
-  }, []);
+  }, [buildingTarget]);
 
   const handleViewNexusAgents = useCallback(() => {
     setShowNexusPanel(true);
@@ -1846,6 +1965,7 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
   const selectedTree = trees.find(t => t.id === selectedTreeId) ?? null;
   const selectedObject = placedObjects.find(o => o.id === selectedObjectId) ?? null;
 
+  if(!layoutReady && readOnly && !layoutError)return <TrooPortal message="Connecting to the published world…" detail="Retrieving saved world layout"/>;
   if(!layoutReady)return <main style={{padding:40,color:'white',background:'#102030',minHeight:'100vh',position:'relative'}}>{!layoutError&&<TownLoadingBar layoutPending/>}<h1>{readOnly?'Troo Town':'Green Terrain'}</h1><p role="status">{layoutError||'Loading the saved town…'}</p>{layoutError&&<button onClick={retryLayout}>Retry loading</button>}</main>;
   return (
     <div style={{ width: "100vw", height: "100dvh", background: "#6ab8d4", position: "relative", overflow: "hidden" }}>
@@ -1859,6 +1979,9 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
         dpr={[1, 1.5]}
         style={{ position: "absolute", inset: 0, touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}
       >
+        {readOnly&&!portalComplete&&(
+          <PortalFirstFrame onReady={()=>setPortalSceneCreated(true)}/>
+        )}
         <TownRenderQuality enhanced={readOnly&&!townDiagnostic("post")} />
         <Scene
           oasisPreview={oasisPreview}
@@ -1978,7 +2101,28 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
         />
       </Canvas>
 
-      <TownLoadingBar/>
+      {readOnly&&!portalComplete&&!admission&&!layoutError?(
+        <TrooPortal
+          overlay
+          message={
+            portalAssets.active
+              ?"Transporting through Troo Portal…"
+              :portalArrival==="arriving"
+                ?"Arriving at your destination…"
+                :"Preparing Troo Town…"
+          }
+          detail={
+            portalAssets.active&&portalAssets.total>0
+              ?portalAssets.loaded+" / "+portalAssets.total+" tracked assets"
+              :"Waiting for destination readiness"
+          }
+          progress={
+            portalAssets.active&&portalAssets.total>0
+              ?Math.min(100,Math.max(0,Math.round(portalAssets.progress)))
+              :undefined
+          }
+        />
+      ):<TownLoadingBar/>}
       {/* Dashboard Button */}
       <a
         href="/dashboard"
