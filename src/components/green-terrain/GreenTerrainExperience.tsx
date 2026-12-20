@@ -1155,10 +1155,18 @@ interface HistoryState {
 
 const MAX_UNDO_HISTORY = 50;
 
-function TownLoadingBar({layoutPending=false}:{layoutPending?:boolean}) {
+function TownLoadingBar({layoutPending=false,portal=false}:{layoutPending?:boolean;portal?:boolean}) {
   const {active,progress,loaded,total}=useProgress();
   if(!layoutPending&&(!active||(total>0&&loaded>=total)))return null;
   const known=!layoutPending&&total>0;
+  if(portal){
+    const percent=Math.min(100,Math.max(0,Math.round(progress)));
+    return <div role="status" aria-live="polite" style={{position:'absolute',inset:0,zIndex:500,display:'grid',placeItems:'center',background:'radial-gradient(ellipse,#102b50,#030713 70%)',color:'#b9f8ff',pointerEvents:'none'}}>
+      <style>{'@keyframes trooPortalAssetPulse{0%,100%{transform:scale(.9);opacity:.7}50%{transform:scale(1.08);opacity:1}} @media(prefers-reduced-motion:reduce){.troo-portal-asset-ring{animation:none!important}}'}</style>
+      <div aria-hidden="true" className="troo-portal-asset-ring" style={{position:'absolute',width:'min(65vw,65vh)',aspectRatio:'1',borderRadius:'50%',border:'2px solid #58eaff',boxShadow:'0 0 36px #22b8ff,inset 0 0 36px #22b8ff',animation:'trooPortalAssetPulse 2.8s ease-in-out infinite'}}/>
+      <div style={{textAlign:'center',zIndex:1,width:'min(300px,65vw)'}}><strong>TROO PORTAL™</strong><p>Loading tracked world assets…</p><progress aria-label="Tracked asset loading" max={100} value={known?percent:undefined} style={{width:'100%',accentColor:'#36eaff'}}/>{known&&<p>{percent}% · {loaded} / {total} tracked assets</p>}</div>
+    </div>;
+  }
   const percent=Math.min(100,Math.max(0,Math.round(progress)));
   return <div role="status" aria-live="polite" style={{position:'absolute',top:12,left:'50%',transform:'translateX(-50%)',width:'min(420px,70vw)',zIndex:500,padding:'12px 16px',border:'1px solid #36eaff',borderRadius:12,background:'#07162aee',color:'#d9faff',boxShadow:'0 0 18px #36eaff44',pointerEvents:'none'}}>
     <style>{'@keyframes trooLoadSweep{from{background-position:200% 0}to{background-position:0 0}}'}</style>
@@ -2011,7 +2019,7 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
         />
       </Canvas>
 
-      <TownLoadingBar/>
+      <TownLoadingBar portal={readOnly}/>
       {/* Dashboard Button */}
       <a
         href="/dashboard"
