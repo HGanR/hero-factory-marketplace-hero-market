@@ -954,7 +954,7 @@ className="v4-select">
 )}
 <span>{p[0]}</span></button>{active&&<Link className={LINK_PILL} href={p[2]} onClick={()=>trackLandingCta("gateway_service_click","gateway",p[0],p[2])}>{p[0]==="Recording Studio"?"Explore in Troo Town":"Learn More"}</Link>}</div></div>})}
 </div></div>
-<div className="flex items-center justify-center gap-4"><button className={LINK_PILL} onClick={()=>{setHoverPortal(null);setPortal(v=>(v+portals.length-1)%portals.length)}} aria-label="Previous gateway">←</button><span className="text-cyan-100">{displayedPortal+1} / {portals.length}</span><button className={LINK_PILL} onClick={()=>{setHoverPortal(null);setPortal(v=>(v+1)%portals.length)}} aria-label="Next gateway">→</button></div>
+<div className="relative z-10 flex items-center justify-center gap-4"><button className={LINK_PILL} onClick={()=>{setHoverPortal(null);setPortal(v=>(v+portals.length-1)%portals.length)}} aria-label="Previous gateway">←</button><span className="text-cyan-100">{displayedPortal+1} / {portals.length}</span><button className={LINK_PILL} onClick={()=>{setHoverPortal(null);setPortal(v=>(v+1)%portals.length)}} aria-label="Next gateway">→</button></div>
 <style jsx global>{`
 .v4-layout{display:grid;grid-template-columns:minmax(240px, .65fr) minmax(0,1.35fr);align-items:center;gap:24px;min-height:580px}
 .v4-copy{padding:20px;display:grid;gap:40px}.v4-welcome{max-width:340px;padding:16px;border:1px solid #52cfff88;border-radius:16px;background:#11213b99}.v4-description{animation:v4-in .65s ease both;min-height:250px}.spatial-headline{animation:v4-in .8s ease both}.spatial-nav{animation:v4-nav .8s ease both}
@@ -1501,11 +1501,11 @@ className="v4-select">
   }
 }
 
-/* The orbit's absolutely positioned floating cards extend beyond the stage.
-   Reserve vertical space before the orbit instead of clipping its glow. */
+/* Reserve room around the orbit for floating cards and their glow, so
+   the introduction and pagination stay clear of the absolute-positioned tiles. */
 @media(min-width:601px){
   .v4-stage{
-    margin-block-start:4.5rem;
+    margin-block:4.5rem 5.5rem;
   }
 }
 
