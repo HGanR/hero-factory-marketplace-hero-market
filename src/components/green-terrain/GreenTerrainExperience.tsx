@@ -22,6 +22,7 @@ import type {InteriorItem} from '@/lib/world-assets/interior';
 import {STOREFRONT,STOREFRONTS} from '@/lib/world-assets/storefront';
 
 import NeonBulletExpress from "./NeonBulletExpress";
+import TrooPortal from "./TrooPortal";
 import { useState, useCallback, useEffect, useRef, useMemo, Suspense, lazy } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, Html, Text, useProgress } from "@react-three/drei";
@@ -1159,14 +1160,7 @@ function TownLoadingBar({layoutPending=false,portal=false}:{layoutPending?:boole
   const {active,progress,loaded,total}=useProgress();
   if(!layoutPending&&(!active||(total>0&&loaded>=total)))return null;
   const known=!layoutPending&&total>0;
-  if(portal){
-    const percent=Math.min(100,Math.max(0,Math.round(progress)));
-    return <div role="status" aria-live="polite" style={{position:'absolute',inset:0,zIndex:500,display:'grid',placeItems:'center',background:'radial-gradient(ellipse,#102b50,#030713 70%)',color:'#b9f8ff',pointerEvents:'none'}}>
-      <style>{'@keyframes trooPortalAssetPulse{0%,100%{transform:scale(.9);opacity:.7}50%{transform:scale(1.08);opacity:1}} @media(prefers-reduced-motion:reduce){.troo-portal-asset-ring{animation:none!important}}'}</style>
-      <div aria-hidden="true" className="troo-portal-asset-ring" style={{position:'absolute',width:'min(65vw,65vh)',aspectRatio:'1',borderRadius:'50%',border:'2px solid #58eaff',boxShadow:'0 0 36px #22b8ff,inset 0 0 36px #22b8ff',animation:'trooPortalAssetPulse 2.8s ease-in-out infinite'}}/>
-      <div style={{textAlign:'center',zIndex:1,width:'min(300px,65vw)'}}><strong>TROO PORTAL™</strong><p>Loading tracked world assets…</p><progress aria-label="Tracked asset loading" max={100} value={known?percent:undefined} style={{width:'100%',accentColor:'#36eaff'}}/>{known&&<p>{percent}% · {loaded} / {total} tracked assets</p>}</div>
-    </div>;
-  }
+  if(portal)return <TrooPortal overlay message="Loading tracked world assets…" detail={known?loaded+" / "+total+" tracked assets":"Preparing 3D environment…"} progress={known?Math.min(100,Math.max(0,Math.round(progress))):undefined}/>;
   const percent=Math.min(100,Math.max(0,Math.round(progress)));
   return <div role="status" aria-live="polite" style={{position:'absolute',top:12,left:'50%',transform:'translateX(-50%)',width:'min(420px,70vw)',zIndex:500,padding:'12px 16px',border:'1px solid #36eaff',borderRadius:12,background:'#07162aee',color:'#d9faff',boxShadow:'0 0 18px #36eaff44',pointerEvents:'none'}}>
     <style>{'@keyframes trooLoadSweep{from{background-position:200% 0}to{background-position:0 0}}'}</style>
@@ -1886,7 +1880,7 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
   const selectedTree = trees.find(t => t.id === selectedTreeId) ?? null;
   const selectedObject = placedObjects.find(o => o.id === selectedObjectId) ?? null;
 
-  if(!layoutReady && readOnly && !layoutError)return <main role="status" aria-live="polite" style={{position:'fixed',inset:0,display:'grid',placeItems:'center',background:'radial-gradient(ellipse,#102b50,#030713 70%)',color:'#b9f8ff',overflow:'hidden'}}><style>{'@keyframes trooPortalPulse{0%,100%{transform:scale(.9);opacity:.7}50%{transform:scale(1.08);opacity:1}} @media(prefers-reduced-motion:reduce){.troo-portal-layout-ring{animation:none!important}}'}</style><div aria-hidden="true" className="troo-portal-layout-ring" style={{position:'absolute',width:'min(65vw,65vh)',aspectRatio:'1',borderRadius:'50%',border:'2px solid #58eaff',boxShadow:'0 0 36px #22b8ff,inset 0 0 36px #22b8ff',animation:'trooPortalPulse 2.8s ease-in-out infinite'}}/><div style={{textAlign:'center',zIndex:1,letterSpacing:2}}><strong>TROO PORTAL™</strong><p>Connecting to the published world…</p></div></main>;
+  if(!layoutReady && readOnly && !layoutError)return <TrooPortal message="Connecting to the published world…" detail="Retrieving saved world layout"/>;
   if(!layoutReady)return <main style={{padding:40,color:'white',background:'#102030',minHeight:'100vh',position:'relative'}}>{!layoutError&&<TownLoadingBar layoutPending/>}<h1>{readOnly?'Troo Town':'Green Terrain'}</h1><p role="status">{layoutError||'Loading the saved town…'}</p>{layoutError&&<button onClick={retryLayout}>Retry loading</button>}</main>;
   return (
     <div style={{ width: "100vw", height: "100dvh", background: "#6ab8d4", position: "relative", overflow: "hidden" }}>
