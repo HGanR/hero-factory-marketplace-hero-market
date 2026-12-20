@@ -36,6 +36,9 @@ const LandingParticleBackground = dynamic(
 
 import { getSpatialBuilding } from
   "@/components/landing/spatial-building-registry";
+import { LandingConsultationPanel } from "@/components/landing/LandingConsultationPanel";
+import { LANDING_SERVICE_DETAILS } from "@/components/landing/landing-service-details";
+import { landingExplanationHref, landingTownHref } from "@/lib/troo-world/landing-destination";
 
 const SpatialBuildingCanvas = dynamic(
   () => import("@/components/landing/SpatialBuildingCanvas")
@@ -55,6 +58,9 @@ const RealityChatBot = dynamic(
 );
 
 const ELECTRIC_BLUE = "#00D1FF";
+// Introduction supplied by TROOTHHURTZ; preserve native YouTube playback controls.
+const LANDING_YOUTUBE_INTRO_ID = "xpa-lTqevJE";
+const LANDING_YOUTUBE_INTRO_URL = `https://www.youtube.com/watch?v=${LANDING_YOUTUBE_INTRO_ID}`;
 
 /** Internal path only — used with `/?returnTo=` after AuthGate redirect. */
 function sanitizeReturnTo(raw: string | null | undefined): string | null {
@@ -101,6 +107,14 @@ function HomePageContent() {
  const [portal,setPortal]=useState(0);
  const [hoverPortal,setHoverPortal]=useState<number|null>(null);
  const displayedPortal=hoverPortal ?? portal;
+ useEffect(() => {
+   if (new URLSearchParams(window.location.search).get("service") === "consultations") {
+     setPortal(11);
+     setHoverPortal(null);
+     const frame = requestAnimationFrame(() => document.getElementById("landing-explanation-card")?.scrollIntoView({ block: "center" }));
+     return () => cancelAnimationFrame(frame);
+   }
+ }, []);
  const pointerPosition=useRef<{x:number;y:number}|null>(null);
  const [realityOpen,setRealityOpen]=useState(0);
   const [isRegistering, setIsRegistering] = useState(true);
@@ -335,7 +349,7 @@ function HomePageContent() {
   [
     "NFT Studio & Digital Assets",
     "Explore NFTs, Sovereign ID and Soulbound Tokens",
-    "/nft-marketplace"
+    "/dashboard/nft-studio"
   ],
   [
     "Seal Maker Studio",
@@ -378,13 +392,27 @@ function HomePageContent() {
     "/troo-town"
   ]
 ];
+  const selectedService = portals[displayedPortal];
+  const selectedDetail = LANDING_SERVICE_DETAILS[selectedService[0]];
+  const selectedTownHref = landingTownHref(selectedService[0]);
+  const selectedServiceHref = landingExplanationHref(selectedService[0], selectedService[2]);
+  const selectedResource = selectedService[0] === "NFT Studio & Digital Assets"
+    ? undefined
+    : selectedDetail?.market ?? selectedDetail?.resource;
+  const consultationSelected = selectedService[0] === "Consultations" && displayedPortal === portal;
+  const selectedServiceLabel = selectedService[0] === "YouTube" ? "Visit official channel"
+    : selectedService[0] === "Consultations" ? "All consultations"
+    : selectedService[0] === "Mission Statement" ? "Explore our mission"
+    : selectedService[0] === "NFT Studio & Digital Assets" ? "Open NFT Studio"
+    : selectedService[0] === "Recording Studio" ? "Explore in Troo Town"
+    : "Learn More";
  const LINK_PILL =
     "relative inline-flex items-center px-3 py-1 rounded-full border border-cyan-400 text-cyan-100 font-semibold " +
     "shadow-[0_0_10px_rgba(56,189,248,0.6)] hover:shadow-[0_0_16px_rgba(56,189,248,0.9)] " +
     "transition-all duration-200 hover:animate-pulse";
 
   return (
-    <div className="landing-home-root min-h-screen relative overflow-x-hidden pb-28">
+    <div className="landing-home-root min-h-screen relative overflow-x-hidden">
       <div className="absolute inset-0 z-0 bg-slate-950" aria-hidden="true" />
       <div
         className="absolute inset-0 z-0 bg-cover bg-center bg-no-repeat"
@@ -875,18 +903,57 @@ function HomePageContent() {
           </p>
         </section>
 
-        <section className="relative mx-auto max-w-[1500px] px-5 py-4">
+        <section className="v4-hero-section relative mx-auto max-w-[1500px] px-5 py-4">
 <div className="v4-layout">
 <div className="v4-copy">
 <details className="v4-welcome spatial-headline"><summary className="cursor-pointer text-cyan-100 font-semibold">Build. Automate. Own your future.</summary><p className="my-3 text-slate-200">Your digital trust ecosystem</p><button className={LINK_PILL} onClick={()=>setRealityOpen(v=>v+1)}>Enter Reality's office</button><Link className={LINK_PILL} href="/welcome-center">Welcome Center</Link></details>
-<div key={displayedPortal} className="v4-description" aria-live="polite"><span className="v72-plasma" aria-hidden="true">
+<div key={displayedPortal} id="landing-explanation-card" className="v4-description" tabIndex={0} aria-label="Explanation Card"><span className="v72-plasma" aria-hidden="true">
 {Array.from({length:12},(_,j)=><i key={j}
 style={{
 left:`${8+(j*37)%84}%`,
 animationDelay:`-${j*.37}s`,
 animationDuration:`${2.6+(j%5)*.45}s`
 }}/>)}
-</span><p className="text-cyan-300 tracking-widest text-xs">DISCOVER YOUR POSSIBILITIES</p><h2 className="text-4xl xl:text-6xl font-bold text-white my-4">{portals[displayedPortal][0]}</h2><p className="text-lg text-slate-200 mb-6">{portals[displayedPortal][1]}</p><Link className={LINK_PILL} href={portals[displayedPortal][2]} onClick={()=>trackLandingCta("gateway_service_click","gateway",portals[displayedPortal][0],portals[displayedPortal][2])}>{portals[displayedPortal][0]==="YouTube"?"Visit official channel":portals[displayedPortal][0]==="Consultations"?"Schedule consultation":portals[displayedPortal][0]==="Mission Statement"?"Explore our mission":portals[displayedPortal][0]==="Recording Studio"?"Explore in Troo Town":"Explore service"}</Link><button className={LINK_PILL} onClick={()=>setRealityOpen(v=>v+1)}>Ask Reality</button></div>
+</span>
+<p className="text-cyan-300 tracking-widest text-xs">DISCOVER YOUR POSSIBILITIES</p>
+<h2 className="text-4xl xl:text-6xl font-bold text-white my-3">{selectedService[0]}</h2>
+{selectedDetail && selectedService[0] !== "Mission Statement" && selectedService[0] !== "Consultations" ? (
+  <div className="space-y-3 text-sm leading-relaxed text-slate-200 sm:text-base">
+    <p>{selectedDetail.overview}</p>
+    <p><span className="font-semibold text-cyan-100">Who it helps: </span>{selectedDetail.audience}</p>
+    <div>
+      <p className="font-semibold text-cyan-100">Use cases</p>
+      <ul className="mt-1 list-disc space-y-0.5 pl-5">
+        {selectedDetail.useCases.map(useCase => <li key={useCase}>{useCase}</li>)}
+      </ul>
+    </div>
+    <p>{selectedDetail.benefit}</p>
+    {selectedResource && (
+      <a className="inline-block text-cyan-200 underline underline-offset-4 hover:text-white"
+        href={selectedResource.href} target="_blank" rel="noopener noreferrer"
+        onClick={() => trackLandingCta("gateway_service_click", "gateway_market", selectedResource.label, selectedResource.href)}>
+        {selectedResource.label}
+      </a>
+    )}
+  </div>
+) : <p className="text-lg text-slate-200">{selectedService[1]}</p>}
+{consultationSelected && <LandingConsultationPanel isLoggedIn={isLoggedIn} pillClass={LINK_PILL} />}
+<div className="mt-5 flex flex-wrap items-center gap-2">
+  {selectedTownHref && selectedTownHref !== selectedServiceHref && (
+    <Link className={LINK_PILL} href={selectedTownHref}
+      onClick={() => trackLandingCta("gateway_service_click", "gateway_town", selectedService[0], selectedTownHref)}>
+      Explore in Troo Town
+    </Link>
+  )}
+  <Link className={LINK_PILL} href={selectedServiceHref}
+    onClick={() => trackLandingCta("gateway_service_click", "gateway", selectedService[0], selectedServiceHref)}>
+    {selectedServiceLabel}
+  </Link>
+  {selectedService[0] === "Hosting & Virtual Events" && (
+    <Link className={LINK_PILL} href={selectedService[2]}>Host an Event</Link>
+  )}
+  {selectedService[0] !== "Mission Statement" && <button className={LINK_PILL} onClick={() => setRealityOpen(v => v + 1)}>Ask Reality</button>}
+</div></div>
 </div>
 <div className="v4-stage"
 aria-label={`Explore ${portals.length} gateways`}
@@ -901,7 +968,8 @@ const active=i===portal;
 const shownIndex=active?displayedPortal:i;
 const p=portals[shownIndex];
 const Icon=portalIcons[shownIndex];
-const building=getSpatialBuilding(p[0]);const rank=(i-portal+portals.length)%portals.length-1;const angle=rank*2*Math.PI/(portals.length-1)-Math.PI/2;return <div key={original[0]} className={`v4-slot ${active?"v4-active":""}`} style={{left:active?"50%":`${50+43*Math.cos(angle)}%`,top:active?"50%":`${50+43*Math.sin(angle)}%`,zIndex:active?20:5,transitionDelay:"0ms"}}><div className="v4-card" style={{animationDelay:`-${i*.43}s`}}><span className="v72-plasma" aria-hidden="true">
+const playingYouTubeCard=active && shownIndex===portal && p[0]==="YouTube";
+const building=getSpatialBuilding(p[0]);const rank=(i-portal+portals.length)%portals.length-1;const angle=rank*2*Math.PI/(portals.length-1)-Math.PI/2;return <div key={original[0]} className={`v4-slot ${active?"v4-active":""} ${playingYouTubeCard?"v4-video-selected":""}`} style={{left:active?"50%":`${50+43*Math.cos(angle)}%`,top:active?"50%":`${50+43*Math.sin(angle)}%`,zIndex:active?20:5,transitionDelay:"0ms"}}><div className="v4-card" style={{animationDelay:`-${i*.43}s`}}><span className="v72-plasma" aria-hidden="true">
 {Array.from({length:12},(_,j)=><i key={j}
 style={{
 left:`${8+(j*37)%84}%`,
@@ -912,7 +980,7 @@ animationDuration:`${2.6+(j%5)*.45}s`
 <button type="button"
 aria-pressed={shownIndex===portal}
 onPointerMove={e=>{
-  if(e.pointerType!=="mouse") return;
+  if(e.pointerType!=="mouse" || ["YouTube", "Consultations"].includes(portals[portal][0])) return;
   const previous=pointerPosition.current;
   const next={x:e.clientX,y:e.clientY};
 
@@ -934,7 +1002,7 @@ onClick={e=>{
   setHoverPortal(null);
 }}
 className="v4-select">
-{building ? (
+{playingYouTubeCard ? null : building ? (
   <div className="v5-building-frame">
     <Icon
       aria-hidden="true"
@@ -948,11 +1016,29 @@ className="v4-select">
     />
   </div>
 ) : (
-  <Icon aria-hidden="true" className="v4-icon"/>
+  <div className="v4-icon-frame"><Icon aria-hidden="true" className="v4-icon"/></div>
 )}
-<span>{p[0]}</span></button>{active&&<Link className={LINK_PILL} href={p[2]} onClick={()=>trackLandingCta("gateway_service_click","gateway",p[0],p[2])}>{p[0]==="Recording Studio"?"Explore in Troo Town":"Learn More"}</Link>}</div></div>})}
+<span>{p[0]}</span></button>
+{playingYouTubeCard && (
+  <div className="v4-youtube-player">
+    <iframe
+      title="TROOTHHURTZ introductory video"
+      src={`https://www.youtube-nocookie.com/embed/${LANDING_YOUTUBE_INTRO_ID}?controls=1&playsinline=1&rel=0`}
+      loading="lazy"
+      referrerPolicy="strict-origin-when-cross-origin"
+      allow="encrypted-media; picture-in-picture; fullscreen; web-share"
+      allowFullScreen
+    />
+    <a className="text-xs font-semibold text-cyan-100 underline underline-offset-4"
+      href={LANDING_YOUTUBE_INTRO_URL} target="_blank" rel="noopener noreferrer"
+      onClick={() => trackLandingCta("gateway_service_click","gateway_video","Watch introductory video on YouTube", LANDING_YOUTUBE_INTRO_URL)}>
+      Watch on YouTube
+    </a>
+  </div>
+)}
+{active&&<Link className={LINK_PILL} href={landingTownHref(p[0]) ?? p[2]} onClick={()=>trackLandingCta("gateway_service_click","gateway",p[0],landingTownHref(p[0]) ?? p[2])}>{p[0]==="NFT Studio & Digital Assets"?"Open NFT Studio":landingTownHref(p[0])?"Explore in Troo Town":"Learn More"}</Link>}</div></div>})}
 </div></div>
-<div className="relative z-10 flex items-center justify-center gap-4"><button className={LINK_PILL} onClick={()=>{setHoverPortal(null);setPortal(v=>(v+portals.length-1)%portals.length)}} aria-label="Previous gateway">←</button><span className="text-cyan-100">{displayedPortal+1} / {portals.length}</span><button className={LINK_PILL} onClick={()=>{setHoverPortal(null);setPortal(v=>(v+1)%portals.length)}} aria-label="Next gateway">→</button></div>
+<div className="v4-pagination flex items-center justify-center gap-4"><button className={LINK_PILL} onClick={()=>{setHoverPortal(null);setPortal(v=>(v+portals.length-1)%portals.length)}} aria-label="Previous gateway">←</button><span className="text-cyan-100">{displayedPortal+1} / {portals.length}</span><button className={LINK_PILL} onClick={()=>{setHoverPortal(null);setPortal(v=>(v+1)%portals.length)}} aria-label="Next gateway">→</button></div>
 <style jsx global>{`
 .v4-layout{display:grid;grid-template-columns:minmax(240px, .65fr) minmax(0,1.35fr);align-items:center;gap:24px;min-height:580px}
 .v4-copy{padding:20px;display:grid;gap:40px}.v4-welcome{max-width:340px;padding:16px;border:1px solid #52cfff88;border-radius:16px;background:#11213b99}.v4-description{animation:v4-in .65s ease both;min-height:250px}.spatial-headline{animation:v4-in .8s ease both}.spatial-nav{animation:v4-nav .8s ease both}
@@ -987,24 +1073,18 @@ className="v4-select">
   border-color:#b8faff;
 }
 
-/* Float Troo Town behind the first-screen content, rather than the footer. */
+/* City artwork floats behind the first screen, independent of document height. */
 .v6-city-horizon{
   position:absolute;
   left:0;
   right:0;
-  top:clamp(96px,16vh,176px);
-  height:clamp(460px,86vh,880px);
+  top:clamp(96px,16svh,176px);
+  height:clamp(460px,86svh,880px);
   overflow:hidden;
   pointer-events:none;
   z-index:1;
   isolation:isolate;
-  mask-image:linear-gradient(
-    to bottom,
-    transparent 0%,
-    #000 22%,
-    #000 64%,
-    transparent 100%
-  );
+  mask-image:linear-gradient(to bottom,transparent 0%,#000 16%,#000 70%,transparent 100%);
 }
 
 .v6-city-image{
@@ -1014,18 +1094,14 @@ className="v4-select">
   background-size:cover;
   background-repeat:no-repeat;
   background-position:center center;
-  opacity:.82;
+  opacity:.86;
   filter:brightness(.78) saturate(1.12);
 }
 
 .v6-city-atmosphere{
   position:absolute;
   inset:0;
-  background:radial-gradient(
-    ellipse at 72% 50%,
-    #0c18381a,
-    #080e2233 75%
-  );
+  background:radial-gradient(ellipse at 72% 48%,#0c183814,#080e2233 78%);
 }
 
 .v4-stage .v4-card{
@@ -1150,8 +1226,11 @@ className="v4-select">
 
 @media(max-width:600px){
   .v6-city-horizon{
-    top:clamp(135px,20vh,190px);
-    height:clamp(400px,66vh,600px);
+    top:clamp(92px,13svh,140px);
+    height:clamp(370px,70svh,560px);
+  }
+  .v6-city-image{
+    background-position:center center;
   }
 }
 
@@ -1401,14 +1480,6 @@ className="v4-select">
   }
 }
 
-/* Reserve room around the orbit for floating cards and their glow, so
-   the introduction and pagination stay clear of the absolute-positioned tiles. */
-@media(min-width:601px){
-  .v4-stage{
-    margin-block:4.5rem 5.5rem;
-  }
-}
-
 @media(max-width:600px){
   .v4-description{padding:16px}
   .v4-stage .v4-select{font-size:13px}
@@ -1429,8 +1500,74 @@ className="v4-select">
   }
 }
 
+
+/* Keep native player controls usable and separate from the selectable card button. */
+.v4-stage .v4-slot.v4-active.v4-video-selected{width:clamp(260px,32vw,400px)}
+.v4-stage .v4-video-selected .v4-card{animation:none;gap:10px;padding:14px}
+.v4-stage .v4-video-selected .v4-card:hover,
+.v4-stage .v4-video-selected .v4-card:focus-within{scale:1}
+.v4-youtube-player{display:grid;gap:7px;width:100%;text-align:center}
+.v4-youtube-player iframe{display:block;width:100%;min-width:200px;min-height:200px;aspect-ratio:16/9;border:0;background:#000;border-radius:8px}
+@media(max-width:600px){
+  .v4-stage .v4-slot.v4-active.v4-video-selected{width:100%;min-width:0}
+}
+/* Stable showcase: content and GLB measurements never set the orbit or pagination height. */
+.v4-hero-section{padding-bottom:2.5rem}
+.v4-pagination{position:relative;z-index:25;min-height:44px;margin-top:12px}
+.v4-pagination>span{min-width:5ch;text-align:center;font-variant-numeric:tabular-nums;white-space:nowrap}
+.v4-featured-section{margin-block:3rem 1.5rem}
+.v4-copy{min-width:0;min-height:0}
+.v4-description{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#43839a transparent}
+.v4-stage .v4-icon-frame,.v4-stage .v5-building-frame{
+  display:grid;place-items:center;flex:none;width:100%;
+  height:68px;min-height:0!important;max-height:68px;
+}
+.v4-stage .v4-active .v4-icon-frame,.v4-stage .v4-active .v5-building-frame{
+  height:120px;max-height:120px;
+}
+.v4-stage .v4-select>span{
+  display:grid;place-items:center;min-height:2.5em;
+}
+.v4-stage .v4-slot:not(.v4-active) .v4-card{
+  box-sizing:border-box;height:138px;min-height:138px;
+  justify-content:center;gap:6px;padding:8px 5px;
+}
+.v4-stage .v4-slot.v4-active:not(.v4-video-selected) .v4-card{
+  box-sizing:border-box;height:256px;justify-content:center;gap:10px;padding:16px 12px;
+}
+@media(min-width:1051px){
+  .v4-layout{height:810px;min-height:810px;grid-template-rows:minmax(0,1fr)}
+  .v4-stage{height:650px;min-height:650px;margin-block:4.5rem 5.5rem;align-self:center}
+  /* Match the upper edge of the 12-o'clock tile: 72px stage margin +
+     7% orbit offset (45.5px) - half the 138px tile (69px) ≈ 48px. */
+  .v4-copy{
+    height:auto;max-height:none;align-self:stretch;
+    padding:48px 20px 28px;gap:18px;
+    grid-template-rows:auto minmax(0,1fr);align-content:start;
+  }
+  .v4-description{max-height:100%;align-self:start}
+  .v4-description h2{font-size:clamp(30px,2.7vw,44px);line-height:1.1}
+}
+@media(min-width:601px) and (max-width:1050px){
+  .v4-copy{height:455px;grid-template-rows:auto minmax(0,1fr);align-content:start}
+  .v4-description{max-height:100%;align-self:start}
+  .v4-stage{height:540px;min-height:540px;margin-block:4.5rem 5.5rem}
+}
+@media(max-width:600px){
+  .v4-copy{height:420px;grid-template-rows:auto minmax(0,1fr);align-content:start}
+  .v4-description{max-height:100%;align-self:start}
+  .v4-stage{grid-template-rows:320px;grid-auto-rows:138px;align-items:center}
+  .v4-stage .v4-slot.v4-active{align-self:center}
+  .v4-stage .v4-video-selected .v4-card{max-height:320px;overflow-y:auto}
+  .v4-youtube-player iframe{min-width:0;min-height:0;max-height:160px}
+  .v4-stage .v4-slot:not(.v4-active) .v4-card{height:138px}
+  .v4-stage .v4-card:hover,.v4-stage .v4-card:focus-within{scale:1}
+  .v4-featured-section{margin-block:2.5rem 1rem}
+}
 `}</style>
-<h2 className="text-center text-white font-bold mt-4 mb-2">EXPLORE OUR FEATURED DEMOS</h2><div className="v72-featured-demos flex flex-wrap justify-center gap-3 pb-2">{[["Realtors","/for-realtors"],["Salon Professionals","/for-salon-professionals"],["Insurance","/for-insurance-brokers"],["Transportation","/for-transportation-services"],["Tax Preparers","/for-tax-professionals"],["Barbershops","/for-barbershops"],["Auto Specialist","/for-mechanics"]].map(d=><Link key={d[1]} href={d[1]} onClick={()=>trackLandingCta(LANDING_HOME_SITE_EVENTS.DEMOS_INDUSTRY_CTA,"gateway_demos",d[0],d[1])} className="shrink-0 rounded-xl border border-cyan-500/50 bg-gradient-to-br from-blue-900/70 to-slate-950 p-4 text-white min-w-[170px] text-center hover:border-cyan-200">{d[0]}</Link>)}</div></section>
+</section>
+<section className="v4-featured-section relative mx-auto max-w-[1500px] px-5" aria-labelledby="featured-demos-heading">
+<h2 id="featured-demos-heading" className="text-center text-white font-bold mb-4">EXPLORE OUR FEATURED DEMOS</h2><div className="v72-featured-demos flex flex-wrap justify-center gap-3 pb-2">{[["Realtors","/for-realtors"],["Salon Professionals","/for-salon-professionals"],["Insurance","/for-insurance-brokers"],["Transportation","/for-transportation-services"],["Tax Preparers","/for-tax-professionals"],["Barbershops","/for-barbershops"],["Auto Specialist","/for-mechanics"]].map(d=><Link key={d[1]} href={d[1]} onClick={()=>trackLandingCta(LANDING_HOME_SITE_EVENTS.DEMOS_INDUSTRY_CTA,"gateway_demos",d[0],d[1])} className="shrink-0 rounded-xl border border-cyan-500/50 bg-gradient-to-br from-blue-900/70 to-slate-950 p-4 text-white min-w-[170px] text-center hover:border-cyan-200">{d[0]}</Link>)}</div></section>
 <details className="mx-auto max-w-6xl px-5 text-cyan-200"><summary className="cursor-pointer">Explore more about our revenue systems and platform</summary><LandingRevenueMarketingSection /><LandingCommunityVideo /><LandingHomeScrollSections /></details>
 
         <main className={authOpen || requestedAuth === "login" || requestedAuth === "register" ? "relative flex items-center justify-center px-4 py-5 max-w-6xl mx-auto" : "hidden"}><button type="button" className="absolute top-0 right-4 z-30 text-cyan-200" onClick={()=>{setAuthOpen(false);if(requestedAuth)router.replace("/")}}>Close ×</button>
