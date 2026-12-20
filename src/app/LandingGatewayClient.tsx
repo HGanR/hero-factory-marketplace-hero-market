@@ -1501,6 +1501,14 @@ className="v4-select">
   }
 }
 
+/* The orbit's absolutely positioned floating cards extend beyond the stage.
+   Reserve vertical space before the orbit instead of clipping its glow. */
+@media(min-width:601px){
+  .v4-stage{
+    margin-block-start:4.5rem;
+  }
+}
+
 @media(max-width:600px){
   .v4-description{padding:16px}
   .v4-stage .v4-select{font-size:13px}
