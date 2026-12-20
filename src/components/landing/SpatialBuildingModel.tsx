@@ -45,11 +45,26 @@ function ArchitecturalModel({
   const pivot = useRef<THREE.Group>(null);
   const isStadium = url.endsWith("/stadium-elyseum.glb");
 
+  const isStudioV9 = url.split(/[?#]/)[0] === "/models/world-assets/TROO-Studio-V9-Materials.glb";
+
   const model = useMemo(() => {
     const root = scene.clone(true);
     const excluded: THREE.Object3D[] = [];
 
+    let keptLights = 0;
+    const lightCounts = new Map<string, number>();
     root.traverse(node => {
+      if (isStudioV9 && node instanceof THREE.PointLight) {
+        const name = node.name.replace(/(?:[._]\d+)+$/, "");
+        const cap = /FacadeAccent/i.test(name) ? 2 : 4;
+        const count = lightCounts.get(name) ?? 0;
+        if (keptLights < 14 && count < cap) {
+          node.castShadow = false;
+          lightCounts.set(name, count + 1);
+          keptLights++;
+          return;
+        }
+      }
       if (
         node instanceof THREE.Light ||
         node instanceof THREE.Camera ||
@@ -89,7 +104,7 @@ function ArchitecturalModel({
       object: centered,
       scale: normalization,
     };
-  }, [scene, isStadium]);
+  }, [scene, isStadium, isStudioV9]);
 
   useFrame(({ clock }, delta) => {
     const group = pivot.current;
@@ -101,7 +116,7 @@ function ArchitecturalModel({
 
     const emphasis = active ? 1.18 : hovered ? 1.08 : 1;
 
-    const baseYaw = isStadium ? 0.72 : 0.55;
+    const baseYaw = isStadium ? 0.72 : isStudioV9 ? -0.65 : 0.55;
     const yaw = reducedMotion
       ? baseYaw
       : baseYaw + Math.sin(t * 0.32) * (isStadium ? 0.28 : 0.45);
@@ -113,7 +128,7 @@ function ArchitecturalModel({
       delta
     );
 
-    const basePitch = isStadium ? 0.38 : 0.08;
+    const basePitch = isStadium ? 0.38 : isStudioV9 ? 0.20 : 0.08;
     group.rotation.x = reducedMotion
       ? basePitch
       : basePitch + Math.sin(t * 0.41) * 0.035;
