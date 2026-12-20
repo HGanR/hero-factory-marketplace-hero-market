@@ -37,7 +37,7 @@ const LandingParticleBackground = dynamic(
 import { getSpatialBuilding } from
   "@/components/landing/spatial-building-registry";
 import { LANDING_SERVICE_DETAILS } from "@/components/landing/landing-service-details";
-import { landingTownHref } from "@/lib/troo-world/landing-destination";
+import { landingExplanationHref, landingTownHref } from "@/lib/troo-world/landing-destination";
 
 const SpatialBuildingCanvas = dynamic(
   () => import("@/components/landing/SpatialBuildingCanvas")
@@ -386,9 +386,8 @@ function HomePageContent() {
   const selectedService = portals[displayedPortal];
   const selectedDetail = LANDING_SERVICE_DETAILS[selectedService[0]];
   const selectedTownHref = landingTownHref(selectedService[0]);
-  const selectedServiceHref = selectedService[0] === "Recording Studio"
-    ? selectedTownHref ?? selectedService[2]
-    : selectedService[2];
+  const selectedServiceHref = landingExplanationHref(selectedService[0], selectedService[2]);
+  const selectedResource = selectedDetail?.market ?? selectedDetail?.resource;
   const selectedServiceLabel = selectedService[0] === "YouTube" ? "Visit official channel"
     : selectedService[0] === "Consultations" ? "Schedule consultation"
     : selectedService[0] === "Mission Statement" ? "Explore our mission"
@@ -908,28 +907,28 @@ animationDuration:`${2.6+(j%5)*.45}s`
 </span>
 <p className="text-cyan-300 tracking-widest text-xs">DISCOVER YOUR POSSIBILITIES</p>
 <h2 className="text-4xl xl:text-6xl font-bold text-white my-3">{selectedService[0]}</h2>
-{selectedDetail ? (
+{selectedDetail && selectedService[0] !== "Mission Statement" ? (
   <div className="space-y-3 text-sm leading-relaxed text-slate-200 sm:text-base">
     <p>{selectedDetail.overview}</p>
     <p><span className="font-semibold text-cyan-100">Who it helps: </span>{selectedDetail.audience}</p>
     <div>
-      <p className="font-semibold text-cyan-100">Business use cases</p>
+      <p className="font-semibold text-cyan-100">Use cases</p>
       <ul className="mt-1 list-disc space-y-0.5 pl-5">
         {selectedDetail.useCases.map(useCase => <li key={useCase}>{useCase}</li>)}
       </ul>
     </div>
     <p>{selectedDetail.benefit}</p>
-    {selectedDetail.market && (
+    {selectedResource && (
       <a className="inline-block text-cyan-200 underline underline-offset-4 hover:text-white"
-        href={selectedDetail.market.href} target="_blank" rel="noopener noreferrer"
-        onClick={() => trackLandingCta("gateway_service_click", "gateway_market", selectedDetail.market!.label, selectedDetail.market!.href)}>
-        {selectedDetail.market.label}
+        href={selectedResource.href} target="_blank" rel="noopener noreferrer"
+        onClick={() => trackLandingCta("gateway_service_click", "gateway_market", selectedResource.label, selectedResource.href)}>
+        {selectedResource.label}
       </a>
     )}
   </div>
 ) : <p className="text-lg text-slate-200">{selectedService[1]}</p>}
 <div className="mt-5 flex flex-wrap items-center gap-2">
-  {selectedTownHref && selectedService[0] !== "Recording Studio" && (
+  {selectedTownHref && selectedTownHref !== selectedServiceHref && (
     <Link className={LINK_PILL} href={selectedTownHref}
       onClick={() => trackLandingCta("gateway_service_click", "gateway_town", selectedService[0], selectedTownHref)}>
       Explore in Troo Town
@@ -939,7 +938,10 @@ animationDuration:`${2.6+(j%5)*.45}s`
     onClick={() => trackLandingCta("gateway_service_click", "gateway", selectedService[0], selectedServiceHref)}>
     {selectedServiceLabel}
   </Link>
-  <button className={LINK_PILL} onClick={() => setRealityOpen(v => v + 1)}>Ask Reality</button>
+  {selectedService[0] === "Hosting & Virtual Events" && (
+    <Link className={LINK_PILL} href={selectedService[2]}>Host an Event</Link>
+  )}
+  {selectedService[0] !== "Mission Statement" && <button className={LINK_PILL} onClick={() => setRealityOpen(v => v + 1)}>Ask Reality</button>}
 </div></div>
 </div>
 <div className="v4-stage"
