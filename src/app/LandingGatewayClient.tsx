@@ -1756,6 +1756,26 @@ className="v4-select">
         <SpatialBuildingCanvas />
         <RealityChatBot openRequest={realityOpen} />
 
+        <section
+          aria-labelledby="digital-land-heading"
+          className="relative mx-auto max-w-5xl px-5 py-12 sm:py-16"
+        >
+          <div className="rounded-3xl border border-cyan-400/40 bg-slate-950/70 p-7 text-center shadow-[0_0_40px_rgba(0,209,255,0.16)] backdrop-blur-md sm:p-12">
+            <h2
+              id="digital-land-heading"
+              className="mx-auto max-w-3xl text-2xl font-bold leading-tight text-white sm:text-4xl"
+            >
+              If we were to give you 1,000 acres of digital land, what would you put in it first?
+            </h2>
+            <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-slate-300 sm:text-lg">
+              A business. A recording studio. A university. A marketplace. An entire city. Your imagination is where it begins.
+            </p>
+            <p className="mt-6 text-xl font-semibold text-cyan-200 sm:text-2xl">
+              Build Your Digital Empire.
+            </p>
+          </div>
+        </section>
+
         <footer className="py-4 text-center text-slate-400 text-sm border-t border-white/10">
           <div className="fixed bottom-3 left-1/2 z-40 flex w-max max-w-[94vw] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-2xl border-2 border-cyan-400/80 bg-slate-950/85 px-4 py-3 shadow-[0_0_24px_#00bfff66] backdrop-blur-xl">
             <Link
