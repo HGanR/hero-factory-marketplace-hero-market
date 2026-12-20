@@ -36,6 +36,7 @@ const LandingParticleBackground = dynamic(
 
 import { getSpatialBuilding } from
   "@/components/landing/spatial-building-registry";
+import { LandingConsultationPanel } from "@/components/landing/LandingConsultationPanel";
 import { LANDING_SERVICE_DETAILS } from "@/components/landing/landing-service-details";
 import { landingExplanationHref, landingTownHref } from "@/lib/troo-world/landing-destination";
 
@@ -106,6 +107,14 @@ function HomePageContent() {
  const [portal,setPortal]=useState(0);
  const [hoverPortal,setHoverPortal]=useState<number|null>(null);
  const displayedPortal=hoverPortal ?? portal;
+ useEffect(() => {
+   if (new URLSearchParams(window.location.search).get("service") === "consultations") {
+     setPortal(11);
+     setHoverPortal(null);
+     const frame = requestAnimationFrame(() => document.getElementById("landing-explanation-card")?.scrollIntoView({ block: "center" }));
+     return () => cancelAnimationFrame(frame);
+   }
+ }, []);
  const pointerPosition=useRef<{x:number;y:number}|null>(null);
  const [realityOpen,setRealityOpen]=useState(0);
   const [isRegistering, setIsRegistering] = useState(true);
@@ -388,8 +397,9 @@ function HomePageContent() {
   const selectedTownHref = landingTownHref(selectedService[0]);
   const selectedServiceHref = landingExplanationHref(selectedService[0], selectedService[2]);
   const selectedResource = selectedDetail?.market ?? selectedDetail?.resource;
+  const consultationSelected = selectedService[0] === "Consultations" && displayedPortal === portal;
   const selectedServiceLabel = selectedService[0] === "YouTube" ? "Visit official channel"
-    : selectedService[0] === "Consultations" ? "Schedule consultation"
+    : selectedService[0] === "Consultations" ? "All consultations"
     : selectedService[0] === "Mission Statement" ? "Explore our mission"
     : selectedService[0] === "NFT Studio & Digital Assets" ? "Explore marketplace"
     : selectedService[0] === "Recording Studio" ? "Explore in Troo Town"
@@ -897,7 +907,7 @@ function HomePageContent() {
 <div className="v4-layout">
 <div className="v4-copy">
 <details className="v4-welcome spatial-headline"><summary className="cursor-pointer text-cyan-100 font-semibold">Build. Automate. Own your future.</summary><p className="my-3 text-slate-200">Your digital trust ecosystem</p><button className={LINK_PILL} onClick={()=>setRealityOpen(v=>v+1)}>Enter Reality's office</button><Link className={LINK_PILL} href="/welcome-center">Welcome Center</Link></details>
-<div key={displayedPortal} className="v4-description" aria-live="polite"><span className="v72-plasma" aria-hidden="true">
+<div key={displayedPortal} id="landing-explanation-card" className="v4-description" aria-label="Explanation Card"><span className="v72-plasma" aria-hidden="true">
 {Array.from({length:12},(_,j)=><i key={j}
 style={{
 left:`${8+(j*37)%84}%`,
@@ -907,7 +917,7 @@ animationDuration:`${2.6+(j%5)*.45}s`
 </span>
 <p className="text-cyan-300 tracking-widest text-xs">DISCOVER YOUR POSSIBILITIES</p>
 <h2 className="text-4xl xl:text-6xl font-bold text-white my-3">{selectedService[0]}</h2>
-{selectedDetail && selectedService[0] !== "Mission Statement" ? (
+{selectedDetail && selectedService[0] !== "Mission Statement" && selectedService[0] !== "Consultations" ? (
   <div className="space-y-3 text-sm leading-relaxed text-slate-200 sm:text-base">
     <p>{selectedDetail.overview}</p>
     <p><span className="font-semibold text-cyan-100">Who it helps: </span>{selectedDetail.audience}</p>
@@ -927,6 +937,7 @@ animationDuration:`${2.6+(j%5)*.45}s`
     )}
   </div>
 ) : <p className="text-lg text-slate-200">{selectedService[1]}</p>}
+{consultationSelected && <LandingConsultationPanel isLoggedIn={isLoggedIn} pillClass={LINK_PILL} />}
 <div className="mt-5 flex flex-wrap items-center gap-2">
   {selectedTownHref && selectedTownHref !== selectedServiceHref && (
     <Link className={LINK_PILL} href={selectedTownHref}
@@ -969,7 +980,7 @@ animationDuration:`${2.6+(j%5)*.45}s`
 <button type="button"
 aria-pressed={shownIndex===portal}
 onPointerMove={e=>{
-  if(e.pointerType!=="mouse" || portals[portal][0]==="YouTube") return;
+  if(e.pointerType!=="mouse" || ["YouTube", "Consultations"].includes(portals[portal][0])) return;
   const previous=pointerPosition.current;
   const next={x:e.clientX,y:e.clientY};
 
