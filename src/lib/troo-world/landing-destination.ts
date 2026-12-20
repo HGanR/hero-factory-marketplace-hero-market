@@ -30,6 +30,13 @@ export function landingTownHref(service: string): string | null {
   return destination ? `/troo-town?destination=${destination}` : null;
 }
 
+/** Primary Explanation Card action: enter an approved showroom directly. */
+export function landingExplanationHref(service: string, fallback: string): string {
+  return service === "Recording Studio" || service === "Hosting & Virtual Events"
+    ? landingTownHref(service) ?? fallback
+    : fallback;
+}
+
 /** Resolve the actual saved placement, not hardcoded world-space coordinates. */
 export function findLandingStudioPlacement<T extends { glbUrl: string }>(
   destination: StudioDestination,
