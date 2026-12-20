@@ -8,12 +8,18 @@
 import { useRef, useEffect } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
+import { collectTownVolumes } from "./TownCameraCollision";
+import { constrainTownCamera, type Point3 } from "@/lib/troo-world/town-collision";
 
 export type CameraState = "world" | "flying-in" | "inside" | "flying-out";
 
-export interface BuildingTarget {
+export interface CameraView {
   position: THREE.Vector3;
   lookAt: THREE.Vector3;
+}
+export interface BuildingTarget extends CameraView {
+  /** Optional explicit exterior viewpoint, instead of the pre-entry camera. */
+  exitTarget?: CameraView;
 }
 
 /** Cardinal plain fly-to uses the same camera target shape as buildings. */
@@ -43,7 +49,7 @@ export default function CameraController({
   onExited,
   orbitRef,
 }: CameraControllerProps) {
-  const { camera } = useThree();
+  const { camera, scene } = useThree();
 
   const flightStart = useRef<{
     fromPos: THREE.Vector3;
@@ -76,13 +82,14 @@ export default function CameraController({
   useEffect(() => {
     const flyTarget = buildingTarget ?? plainTarget;
     if (state === "flying-in" && flyTarget) {
-      savedWorld.current = {
-        pos: camera.position.clone(),
-        lookAt: new THREE.Vector3(0, 0, 0),
-      };
-
       _dir.current.set(0, 0, -1).applyQuaternion(camera.quaternion);
       const currentLookAt = camera.position.clone().add(_dir.current.multiplyScalar(10));
+      savedWorld.current = {
+        pos: camera.position.clone(),
+        lookAt: orbitRef.current?.enabled && orbitRef.current?.target
+          ? orbitRef.current.target.clone()
+          : currentLookAt.clone(),
+      };
 
       flightStart.current = {
         fromPos: camera.position.clone(),
@@ -99,17 +106,22 @@ export default function CameraController({
       _dir.current.set(0, 0, -1).applyQuaternion(camera.quaternion);
       const currentLookAt = camera.position.clone().add(_dir.current.multiplyScalar(10));
 
+      const outside = buildingTarget?.exitTarget;
+      const requested = outside?.position.toArray() as Point3 | undefined;
+      const destination = requested
+        ? new THREE.Vector3(...constrainTownCamera(requested, requested, collectTownVolumes(scene)))
+        : savedWorld.current.pos.clone();
       flightStart.current = {
         fromPos: camera.position.clone(),
         fromLookAt: currentLookAt,
-        toPos: savedWorld.current.pos.clone(),
-        toLookAt: savedWorld.current.lookAt.clone(),
+        toPos: destination,
+        toLookAt: outside?.lookAt.clone() ?? savedWorld.current.lookAt.clone(),
         elapsed: 0,
       };
 
       if (orbitRef.current) orbitRef.current.enabled = false;
     }
-  }, [state, buildingTarget, plainTarget, camera, orbitRef]);
+  }, [state, buildingTarget, plainTarget, camera, scene, orbitRef]);
 
   useFrame((_, delta) => {
     if (state !== "flying-in" && state !== "flying-out") return;
@@ -147,9 +159,9 @@ export default function CameraController({
         if (orbitRef.current) {
           orbitRef.current.enabled = true;
           orbitRef.current.minDistance = 5;
-          orbitRef.current.maxDistance = 180;
+          orbitRef.current.maxDistance = Math.max(180, f.toPos.distanceTo(f.toLookAt) + 1);
           orbitRef.current.maxPolarAngle = Math.PI / 2 - 0.05;
-          orbitRef.current.target.set(0, 0, 0);
+          orbitRef.current.target.copy(f.toLookAt);
           orbitRef.current.update();
         }
         onExited();
