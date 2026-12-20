@@ -5,6 +5,7 @@ export type LandingServiceDetail = {
   useCases: readonly string[];
   benefit: string;
   market?: { label: string; href: string };
+  resource?: { label: string; href: string };
 };
 
 export const LANDING_SERVICE_DETAILS: Readonly<Record<string, LandingServiceDetail>> = {
@@ -21,10 +22,10 @@ export const LANDING_SERVICE_DETAILS: Readonly<Record<string, LandingServiceDeta
     benefit: "Spend less time searching for records and build a clearer administrative history. A digital record alone does not establish a valid trust.",
   },
   "Business Growth": {
-    overview: "Build a more organized revenue system with marketing, lead management and customer follow-up.",
+    overview: "Grow your business with AI-assisted marketing, automated customer follow-up and digital real estate. Imagine placing a virtual storefront, office or venue in your 3D world to introduce customers to your products and services.",
     audience: "Entrepreneurs and growing businesses.",
-    useCases: ["Lead capture and follow-up", "Marketing workflows", "Customer onboarding"],
-    benefit: "Connect your marketing activity to measurable business opportunities.",
+    useCases: ["Engage customers with virtual storefronts and product demos", "Use AI agents for lead capture and follow-up", "Explore paid workshops, memberships and events"],
+    benefit: "Reach new audiences and explore additional revenue streams while managing operating costs. Revenue depends on customer demand, execution and expenses; it is not guaranteed.",
   },
   "AI Agent Studio": {
     overview: "An AI agent is a digital assistant that can answer questions and carry out defined tasks using approved tools and workflows.",
@@ -52,7 +53,7 @@ export const LANDING_SERVICE_DETAILS: Readonly<Record<string, LandingServiceDeta
     benefit: "Create a professional, recognizable mark. Whether a seal is legally needed depends on the document and applicable rules.",
   },
   "Hosting & Virtual Events": {
-    overview: "An immersive virtual venue brings people together in a shared digital space for presentations, performances and meetings.",
+    overview: "Step inside Troo Town’s stadium to explore an immersive virtual venue for presentations, performances and meetings.",
     audience: "Event hosts, educators, artists and businesses.",
     useCases: ["Virtual concerts and showcases", "Workshops and conferences", "Client demonstrations and meetings"],
     benefit: "Reach audiences beyond a physical venue and explore ticketed experiences or sponsorships.",
@@ -64,10 +65,11 @@ export const LANDING_SERVICE_DETAILS: Readonly<Record<string, LandingServiceDeta
     benefit: "Give customers a clear way to discover your business and take the next step.",
   },
   "Education & Community": {
-    overview: "Learn practical skills for digital business, assets, trust administration and AI through an educational community.",
-    audience: "Entrepreneurs, learners and creators.",
-    useCases: ["Explore workshops", "Learn business and digital asset concepts", "Connect with other learners"],
-    benefit: "Build confidence and practical knowledge before choosing your next project.",
+    overview: "Learn, connect and create educational spaces. Our vision includes placing a virtual school in your own 3D world, where parents can teach alongside their children and support home education.",
+    audience: "Families, homeschool educators, entrepreneurs and lifelong learners.",
+    useCases: ["Imagine a virtual classroom for parent-led homeschooling", "Explore workshops and learning activities", "Connect with other learners and educational communities"],
+    benefit: "Home education requirements vary across the 50 states. Parents remain responsible for meeting applicable requirements; a virtual school asset is not itself an accredited school or proof of compliance.",
+    resource: { label: "Explore state-by-state home education requirements", href: "https://www.ed.gov/birth-grade-12-education/education-choice/state-regulation-of-private-and-home-schools" },
   },
   "YouTube": {
     overview: "Discover the TROOTHHURTZ ecosystem through videos, demonstrations and educational content.",
