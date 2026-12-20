@@ -1,6 +1,6 @@
 "use client";
 export default function TrooPortal({message="Initializing Troo Town…",detail="Connecting to the 3D world",progress,overlay=false}:{message?:string;detail?:string;progress?:number;overlay?:boolean}){
- return <main role="status" aria-live="polite" className="troo-transit" style={overlay?{position:"absolute",zIndex:500,pointerEvents:"none"}:undefined}>
+ return <main role="status" aria-live="polite" className="troo-transit" style={overlay?{position:"absolute",zIndex:500,pointerEvents:"auto"}:undefined}>
   <div aria-hidden="true" className="troo-ring"/>
   <div className="troo-copy"><strong>TROO PORTAL™</strong><p>{message}</p><small>{detail}</small>{progress!==undefined&&<div><progress aria-label="Tracked asset progress" max={100} value={progress}/><p>{progress}%</p></div>}</div>
   <style jsx>{`

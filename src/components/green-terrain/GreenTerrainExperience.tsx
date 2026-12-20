@@ -1156,6 +1156,17 @@ interface HistoryState {
 
 const MAX_UNDO_HISTORY = 50;
 
+
+function PortalFirstFrame({onReady}:{onReady:()=>void}) {
+  const frames=useRef(0);
+  useFrame(()=>{
+    if(frames.current>=2)return;
+    frames.current++;
+    if(frames.current===2)onReady();
+  });
+  return null;
+}
+
 function TownLoadingBar({layoutPending=false,portal=false}:{layoutPending?:boolean;portal?:boolean}) {
   const {active,progress,loaded,total}=useProgress();
   if(!layoutPending&&(!active||(total>0&&loaded>=total)))return null;
@@ -1491,37 +1502,79 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
       const data=await response.json();const event=admissionEvent(data.layout?.stadium);
       if(event){setAdmission(event);return;}
       enterStadiumCamera();
-    }catch(error){setModelError(error instanceof Error?error.message:'Stadium admission unavailable');}
+    }catch(error){
+      setPortalArrival(previous=>
+        previous==="arriving"?"resolved":previous
+      );
+      setModelError(error instanceof Error?error.message:'Stadium admission unavailable');
+    }
   },[enterStadiumCamera]);
 
   // A landing-page deep link is read once, only in public/read-only Troo Town.
   // Wait for the published snapshot and use existing entry/collision/admission logic.
   const handledLandingDestination = useRef(false);
+  const [portalArrival,setPortalArrival]=useState<
+    "pending"|"arriving"|"admission"|"resolved"
+  >("pending");
+  const [portalComplete,setPortalComplete]=useState(false);
+  const [portalSceneCreated,setPortalSceneCreated]=useState(false);
+  const portalAssets=useProgress();
+
+  useEffect(()=>{
+    if(!readOnly||portalComplete||!layoutReady||
+       layoutError||!portalSceneCreated)return;
+    if(portalArrival!=="resolved")return;
+    if(portalAssets.active)return;
+    if(portalAssets.total>0&&
+       portalAssets.loaded<portalAssets.total)return;
+    setPortalComplete(true);
+  },[
+    readOnly,portalComplete,layoutReady,layoutError,
+    portalSceneCreated,portalArrival,portalAssets.active,
+    portalAssets.total,portalAssets.loaded
+  ]);
+
+  useEffect(()=>{
+    if(readOnly&&admission){
+      setPortalArrival(previous=>
+        previous==="arriving"?"admission":previous
+      );
+      setPortalComplete(true);
+    }
+  },[readOnly,admission]);
   useEffect(() => {
     if (!readOnly || !layoutReady || layoutError || cameraState !== "world" || handledLandingDestination.current) return;
     const raw = new URLSearchParams(window.location.search).get("destination");
     handledLandingDestination.current = true;
-    if (raw === null) return;
+    if (raw === null) {
+      setPortalArrival("resolved");
+      return;
+    }
     const destination = parseLandingDestination(raw);
     if (!destination) {
+      setPortalArrival("resolved");
       setModelError("This showroom destination is unavailable. You can still explore Troo Town.");
       return;
     }
     if (destination === "stadium") {
       if (!presentation["stadium-elyseum"].visible) {
+        setPortalArrival("resolved");
         setModelError("The stadium is not available in the published town yet.");
         return;
       }
       // Preserve the original server admission check for scheduled events.
+      setPortalArrival("arriving");
       void handleEnterStadium();
       return;
     }
     const visibleImports = imports.filter(p => oasisPreview || p.position[1] < OASIS_HEIGHT);
     const placement = findLandingStudioPlacement(destination, visibleImports);
     if (!placement || !isOffice(placement)) {
+      setPortalArrival("resolved");
       setModelError("This studio is not available for direct entry in the published town. You can still explore Troo Town.");
       return;
     }
+    setPortalArrival("arriving");
     handleEnterOffice(placement);
   }, [readOnly, layoutReady, layoutError, cameraState, imports, oasisPreview, presentation, handleEnterOffice, handleEnterStadium]);
 
@@ -1549,13 +1602,19 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
   },[cameraState]);
 
   const handleCameraArrived = useCallback(() => {
+    if(readOnly){
+      setPortalArrival(previous=>
+        previous==="arriving"||previous==="admission"
+          ?"resolved":previous
+      );
+    }
     if (plainTarget) {
       setPlainTarget(null);
       setCameraState("world");
     } else {
       setCameraState("inside");
     }
-  }, [plainTarget]);
+  }, [plainTarget,readOnly]);
 
   const handleCameraExited = useCallback(() => {
     setCameraState("world");
@@ -1894,6 +1953,9 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
         dpr={[1, 1.5]}
         style={{ position: "absolute", inset: 0, touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}
       >
+        {readOnly&&!portalComplete&&(
+          <PortalFirstFrame onReady={()=>setPortalSceneCreated(true)}/>
+        )}
         <TownRenderQuality enhanced={readOnly&&!townDiagnostic("post")} />
         <Scene
           oasisPreview={oasisPreview}
@@ -2013,7 +2075,28 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
         />
       </Canvas>
 
-      <TownLoadingBar portal={readOnly}/>
+      {readOnly&&!portalComplete&&!admission&&!layoutError?(
+        <TrooPortal
+          overlay
+          message={
+            portalAssets.active
+              ?"Transporting through Troo Portal…"
+              :portalArrival==="arriving"
+                ?"Arriving at your destination…"
+                :"Preparing Troo Town…"
+          }
+          detail={
+            portalAssets.active&&portalAssets.total>0
+              ?portalAssets.loaded+" / "+portalAssets.total+" tracked assets"
+              :"Waiting for destination readiness"
+          }
+          progress={
+            portalAssets.active&&portalAssets.total>0
+              ?Math.min(100,Math.max(0,Math.round(portalAssets.progress)))
+              :undefined
+          }
+        />
+      ):<TownLoadingBar/>}
       {/* Dashboard Button */}
       <a
         href="/dashboard"
