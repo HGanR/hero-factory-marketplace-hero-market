@@ -398,8 +398,6 @@ function HomePageContent() {
       >
         <div className="v6-city-image" />
         <div className="v6-city-atmosphere" />
-        <div className="v7-glass-floor" />
-        <div className="v7-horizon-light" />
       </div>
       <LandingParallaxDepth />
 
@@ -989,12 +987,13 @@ className="v4-select">
   border-color:#b8faff;
 }
 
+/* Float Troo Town behind the first-screen content, rather than the footer. */
 .v6-city-horizon{
   position:absolute;
   left:0;
   right:0;
-  bottom:0;
-  height:clamp(220px,36vh,430px);
+  top:clamp(96px,16vh,176px);
+  height:clamp(460px,86vh,880px);
   overflow:hidden;
   pointer-events:none;
   z-index:1;
@@ -1002,8 +1001,9 @@ className="v4-select">
   mask-image:linear-gradient(
     to bottom,
     transparent 0%,
-    #000 38%,
-    #000 100%
+    #000 22%,
+    #000 64%,
+    transparent 100%
   );
 }
 
@@ -1012,26 +1012,20 @@ className="v4-select">
   inset:0;
   background-image:url('/images/landing/troo-town-horizon.webp');
   background-size:cover;
-  background-position:center 72%;
-  opacity:.65;
-  filter:brightness(.68) saturate(1.2);
+  background-repeat:no-repeat;
+  background-position:center center;
+  opacity:.82;
+  filter:brightness(.78) saturate(1.12);
 }
 
 .v6-city-atmosphere{
   position:absolute;
   inset:0;
-  background:
-    linear-gradient(
-      to top,
-      #060c20 0%,
-      transparent 45%,
-      #10162f55 100%
-    ),
-    radial-gradient(
-      ellipse at 82% 65%,
-      #267dcb33,
-      transparent 60%
-    );
+  background:radial-gradient(
+    ellipse at 72% 50%,
+    #0c18381a,
+    #080e2233 75%
+  );
 }
 
 .v4-stage .v4-card{
@@ -1136,25 +1130,6 @@ className="v4-select">
       );
   }
 
-  .v7-glass-floor{
-    background:
-      radial-gradient(
-        ellipse at 70% 0%,
-        #61bfff22,
-        transparent 65%
-      ),
-      linear-gradient(
-        to bottom,
-        #b4e7ff12,
-        #18355033 45%,
-        #050c1c99 100%
-      );
-    box-shadow:
-      0 -8px 55px #258dff22,
-      inset 0 1px 0 #a2dfff55,
-      inset 0 20px 70px #5cafff11;
-  }
-
   .v4-stage .v4-card{
     backdrop-filter:blur(8px);
   }
@@ -1173,82 +1148,10 @@ className="v4-select">
 
 
 
-.v6-city-horizon{
-  height:clamp(360px,54vh,680px);
-  mask-image:linear-gradient(
-    to bottom,
-    transparent,
-    #000 28%,
-    #000 100%
-  );
-}
-
-.v6-city-image{
-  background-size:100% auto;
-  background-repeat:no-repeat;
-  background-position:center bottom;
-  opacity:.85;
-  filter:brightness(.82) saturate(1.12);
-}
-
-.v6-city-atmosphere{
-  background:
-    linear-gradient(
-      to bottom,
-      #080e2200,
-      #080e2211 40%,
-      #07112488 100%
-    );
-}
-
-.v7-glass-floor{
-  position:absolute;
-  left:-15%;
-  right:-15%;
-  bottom:0;
-  height:48%;
-  transform-origin:center top;
-  background:
-    linear-gradient(
-      to bottom,
-      #86cfff18,
-      #19395644 35%,
-      #071224aa 100%
-    );
-  border-top:1px solid #80dfff55;
-  box-shadow:
-    0 -12px 55px #259dff22,
-    inset 0 12px 40px #79cfff11;
-  pointer-events:none;
-}
-
-.v7-horizon-light{
-  position:absolute;
-  left:0;
-  right:0;
-  bottom:48%;
-  height:2px;
-  background:linear-gradient(
-    90deg,
-    transparent,
-    #4abaff66 25%,
-    #c0edff99 55%,
-    #776aff55 80%,
-    transparent
-  );
-  box-shadow:
-    0 0 24px #32cfff88,
-    0 0 70px #416dff44;
-  pointer-events:none;
-}
-
 @media(max-width:600px){
   .v6-city-horizon{
-    height:360px;
-  }
-
-  .v6-city-image{
-    background-size:cover;
+    top:clamp(135px,20vh,190px);
+    height:clamp(400px,66vh,600px);
   }
 }
 
@@ -1279,9 +1182,6 @@ className="v4-select">
 }
 
 @media(max-width:600px){
-  .v6-city-horizon{
-    height:280px;
-  }
   .v4-stage .v4-card{
     animation:none;
   }
@@ -1785,54 +1685,6 @@ className="v4-select">
         </section>
 
         <footer className="py-4 text-center text-slate-400 text-sm border-t border-white/10">
-          <div className="fixed bottom-3 left-1/2 z-40 flex w-max max-w-[94vw] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-2xl border-2 border-cyan-400/80 bg-slate-950/85 px-4 py-3 shadow-[0_0_24px_#00bfff66] backdrop-blur-xl">
-            <Link
-              href="/consultations"
-              className={LINK_PILL}
-              onClick={() =>
-                trackLandingCta(
-                  LANDING_HOME_SITE_EVENTS.FOOTER_CTA,
-                  "footer",
-                  "Consultations",
-                  "/consultations",
-                )
-              }
-            >
-              Consultations
-            </Link>
-            <a
-              href="https://www.youtube.com/@officialtroothhurtz"
-              target="_blank"
-              rel="noreferrer"
-              className={LINK_PILL}
-              aria-label="YouTube"
-              onClick={() =>
-                trackLandingCta(
-                  LANDING_HOME_SITE_EVENTS.FOOTER_CTA,
-                  "footer",
-                  "YouTube",
-                  "https://www.youtube.com/@officialtroothhurtz",
-                )
-              }
-            >
-              YouTube
-            </a>
-            <Link
-              href="/mission-statement"
-              className={LINK_PILL}
-              onClick={() =>
-                trackLandingCta(
-                  LANDING_HOME_SITE_EVENTS.FOOTER_CTA,
-                  "footer",
-                  "Mission statement",
-                  "/mission-statement",
-                )
-              }
-            >
-              Mission Statement
-            </Link>
-            <button type="button" className={LINK_PILL} onClick={()=>setRealityOpen(v=>v+1)}>Reality</button>
-          </div>
           <p>© 2026 Hero Market. All rights reserved.</p>
         </footer>
       </div>
