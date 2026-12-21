@@ -1,15 +1,63 @@
 import * as THREE from 'three';
+import {sovereignIDEntry} from './sovereign-id-navigation';
 import {terrainLibraryAssetForModel} from './terrain-library';
 import {fromInteriorLocal,toInteriorLocal,type InteriorFrame} from './stadium-navigation';
 import {STOREFRONT,LEVEL2_STORE,storefrontForModel} from '../world-assets/storefront';
 export const isRecordingStudio=(p:{glbUrl:string})=>p.glbUrl.split(/[?#]/)[0]==='/models/world-assets/troo_town_recording_studio.glb';
 export const isStudioV9=(p:{glbUrl:string})=>p.glbUrl.split(/[?#]/)[0]==='/models/world-assets/TROO-Studio-V9-Materials.glb';
-export const isOffice=(p:{glbUrl:string})=>!!storefrontForModel(p.glbUrl)||isRecordingStudio(p)||isStudioV9(p);
+export const isSovereignID=(p:{glbUrl:string})=>p.glbUrl.split(/[?#]/)[0]==='/models/world-assets/TROO_ID_STUDIO_V1.glb';
+export const isOffice=(p:{glbUrl:string})=>!!storefrontForModel(p.glbUrl)||isRecordingStudio(p)||isStudioV9(p)||isSovereignID(p);
 export const BUILDING_NAMES:Record<string,string>={'nexus-tower':'Nexus Tower','meridian-tower':'Meridian Tower','troothhertz-tower':'Troothhertz Tower','stadium-elyseum':'TROOTHHERTZ Stadium','veritas-school':'Veritas'};
 export function importedBuildingName(p:{glbUrl:string;elementKey:string}){return storefrontForModel(p.glbUrl)?.name??terrainLibraryAssetForModel(p.glbUrl)?.name??(p.elementKey.startsWith('airport-')?'Airport':p.elementKey);}
-export function officeEntry(frame:InteriorFrame&{glbUrl?:string}){if(frame.glbUrl&&(isRecordingStudio({glbUrl:frame.glbUrl})||isStudioV9({glbUrl:frame.glbUrl})))return{position:fromInteriorLocal([0,1.72,3.8],frame),lookAt:fromInteriorLocal([-2.5,1.2,-2.6],frame)};return{position:fromInteriorLocal([4.5,2.15,2.8],frame),lookAt:fromInteriorLocal([0,2.15,-2],frame)};}
+export function officeEntry(frame:InteriorFrame&{glbUrl?:string}){if(frame.glbUrl&&isSovereignID({glbUrl:frame.glbUrl}))return sovereignIDEntry(frame);if(frame.glbUrl&&(isRecordingStudio({glbUrl:frame.glbUrl})||isStudioV9({glbUrl:frame.glbUrl})))return{position:fromInteriorLocal([0,1.72,3.8],frame),lookAt:fromInteriorLocal([-2.5,1.2,-2.6],frame)};return{position:fromInteriorLocal([4.5,2.15,2.8],frame),lookAt:fromInteriorLocal([0,2.15,-2],frame)};}
+/** The ID pavilion uses its own GLB floor, stair and physical obstruction meshes. */
+function sovereignIDWalker(frame:InteriorFrame,findModel:()=>THREE.Object3D|undefined){
+ const eye=1.7*frame.scale,ray=new THREE.Raycaster(),down=new THREE.Vector3(0,-1,0);
+ const normal=new THREE.Vector3(),normalMatrix=new THREE.Matrix3();
+ let floor=frame.position[1]+.41*frame.scale;
+ let cachedRoot:THREE.Object3D|undefined,surfaces:THREE.Mesh[]=[],blockers:THREE.Mesh[]=[];
+ const nameOf=(n:THREE.Object3D)=>n.name.toLowerCase().replace(/[^a-z0-9]/g,'');
+ return{floor:()=>floor,move:(from:[number,number,number],wanted:[number,number,number]):[number,number,number]=>{
+  const root=findModel();if(!root)return from;
+  root.updateWorldMatrix(true,true);
+  if(root!==cachedRoot||!surfaces.length){
+   cachedRoot=root;surfaces=[];blockers=[];
+   root.traverse(n=>{
+    const mesh=n as THREE.Mesh;if(!mesh.isMesh||!mesh.visible)return;
+    const name=nameOf(n);
+    if(/^(01foundation|uppergalleryfloor|12stairsmidnighttitanium|threshold)/.test(name))surfaces.push(mesh);
+    else if(/^(02glazing|03structuralribs|04mezzanine|07atrium|receptiondeskbody|receptioncounter|identityverificationfeaturewall|10kiosks|11furnishing|12stairsbrushedplatinum|14landscaping)/.test(name))blockers.push(mesh);
+   });
+  }
+  if(!surfaces.length)return from;
+  let p=toInteriorLocal(from,frame);const target=toInteriorLocal(wanted,frame);floor=from[1]-eye;
+  const dx=target[0]-p[0],dz=target[2]-p[2];
+  const count=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.1));
+  const step=(x:number,z:number)=>{
+   if(Math.abs(x)>12.75||z< -8.1||z>9.65)return false;
+   const w=fromInteriorLocal([x,0,z],frame);
+   ray.set(new THREE.Vector3(w[0],floor+.30*frame.scale,w[2]),down);ray.far=.65*frame.scale;
+   const hit=ray.intersectObjects(surfaces,false).find(h=>h.face&&normal.copy(h.face.normal).applyMatrix3(normalMatrix.getNormalMatrix(h.object.matrixWorld)).normalize().y>.5);
+   if(!hit||Math.abs(hit.point.y-floor)>.30*frame.scale)return false;
+   const start=fromInteriorLocal([p[0],0,p[2]],frame),direction=new THREE.Vector3(w[0]-start[0],0,w[2]-start[2]),length=direction.length();
+   if(length>1e-8){
+    direction.normalize();
+    const side=new THREE.Vector3(-direction.z,0,direction.x);
+    for(const h of [.45,1.05,1.60])for(const offset of [-.18,0,.18]){
+     const origin=new THREE.Vector3(start[0],Math.max(floor,hit.point.y)+h*frame.scale,start[2]).addScaledVector(side,offset*frame.scale);
+     ray.set(origin,direction);ray.far=length+.15*frame.scale;
+     if(ray.intersectObjects(blockers,false).length)return false;
+    }
+   }
+   floor=hit.point.y;p=[x,0,z];return true;
+  };
+  for(let i=0;i<count;i++){if(!step(p[0]+dx/count,p[2]+dz/count)){if(!step(p[0]+dx/count,p[2]))step(p[0],p[2]+dz/count)}}
+  const result=fromInteriorLocal(p,frame);result[1]=floor+eye;return result;
+ }};
+}
 /** Read the supplied model's walkable collision meshes, including its sloping stair ramps. */
 export function officeWalker(frame:InteriorFrame&{glbUrl?:string},findModel:()=>THREE.Object3D|undefined){
+ if(frame.glbUrl&&isSovereignID({glbUrl:frame.glbUrl}))return sovereignIDWalker(frame,findModel);
  if(frame.glbUrl&&(isRecordingStudio({glbUrl:frame.glbUrl})||isStudioV9({glbUrl:frame.glbUrl}))){
   const eye=1.7*frame.scale;let floor=frame.position[1]+.02*frame.scale;
   const ray=new THREE.Raycaster(),origin=new THREE.Vector3(),down=new THREE.Vector3(0,-1,0);

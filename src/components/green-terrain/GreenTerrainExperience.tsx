@@ -16,7 +16,8 @@ import { OasisPlatform, MetropolisRim, OASIS_HEIGHT, type WorldTier } from "./Oa
 import {moveAirportPart,airportPartOrigin,type AirportPartId} from '@/lib/troo-world/airport-parts';
 import BuildingInteriorEditor from '../world-editor/BuildingInteriorEditor';
 import BuildingInteriorLayer from '../world-viewer/BuildingInteriorLayer';
-import {officeEntry,officeWalker,isOffice,isRecordingStudio,isStudioV9,importedBuildingName,BUILDING_NAMES} from '@/lib/troo-world/office-building';
+import {officeEntry,officeWalker,isOffice,isRecordingStudio,isStudioV9,isSovereignID,importedBuildingName,BUILDING_NAMES} from '@/lib/troo-world/office-building';
+import {sovereignIDExterior} from "@/lib/troo-world/sovereign-id-navigation";
 import { findLandingStudioPlacement, parseLandingDestination } from "@/lib/troo-world/landing-destination";
 import type {InteriorItem} from '@/lib/world-assets/interior';
 import {STOREFRONT,STOREFRONTS} from '@/lib/world-assets/storefront';
@@ -1448,10 +1449,12 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
     if(!isOffice(p)||cameraState!=='world')return;
     const target=officeEntry(p);setTargetFloorY(undefined);setInsideOfficeKey(p.elementKey);
     const studio=isRecordingStudio(p)||isStudioV9(p);
+    const idStudio=isSovereignID(p);
+    const idExterior=idStudio?sovereignIDExterior(p):null;
     setBuildingTarget({
       position:new THREE.Vector3(...target.position),
       lookAt:new THREE.Vector3(...target.lookAt),
-      ...(studio?{exitTarget:showroomExterior(p)}:{})
+      ...(idExterior?{exitTarget:{position:new THREE.Vector3(...idExterior.position),lookAt:new THREE.Vector3(...idExterior.lookAt)}}:studio?{exitTarget:showroomExterior(p)}:{})
     });
     setPlainTarget(null);setInsideBuilding('office');setCameraState('flying-in');setFreeLook(false);
   },[cameraState]);

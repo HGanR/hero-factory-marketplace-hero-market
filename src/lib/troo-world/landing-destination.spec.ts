@@ -12,10 +12,11 @@ test("all 14 current landing services have educational copy", () => {
   }
 });
 test("only supported building routes are allowed", () => {
+  assert.equal(landingTownHref("Sovereign ID"), "/troo-town?destination=sovereign-id");
   assert.equal(landingTownHref("Recording Studio"), "/troo-town?destination=recording-studio");
   assert.equal(landingTownHref("AI Agent Studio"), "/troo-town?destination=ai-agent-studio");
   assert.equal(landingTownHref("Hosting & Virtual Events"), "/troo-town?destination=stadium");
-  for (const service of ["NFT Studio & Digital Assets", "Seal Maker Studio", "Digital Trust & Smart Trust OS", "Sovereign ID", "Financial Readiness", "Education & Community", "YouTube"]) {
+  for (const service of ["NFT Studio & Digital Assets", "Seal Maker Studio", "Digital Trust & Smart Trust OS", "Financial Readiness", "Education & Community", "YouTube"]) {
     assert.equal(landingTownHref(service), null, service);
   }
   for (const value of [null, "", "https://unknown.invalid", "../admin", "NFT Studio", "constructor"]) {
@@ -41,4 +42,12 @@ test("education and business cards explain the requested virtual real estate use
   assert.match(LANDING_SERVICE_DETAILS["Education & Community"].overview, /virtual school/);
   assert.match(LANDING_SERVICE_DETAILS["Education & Community"].benefit, /50 states/);
   assert.match(LANDING_SERVICE_DETAILS["Business Growth"].overview, /digital real estate/);
+});
+
+test("Sovereign ID resolves only its unique published model", () => {
+  const id = {glbUrl: SPATIAL_BUILDINGS["Sovereign ID"].modelUrl,position:[7,0,12],scale:.35,rotationY:.8};
+  assert.equal(parseLandingDestination("sovereign-id"),"sovereign-id");
+  assert.equal(findLandingStudioPlacement("sovereign-id",[id]),id);
+  assert.equal(findLandingStudioPlacement("sovereign-id",[]),null);
+  assert.equal(findLandingStudioPlacement("sovereign-id",[id,{...id}]),null);
 });

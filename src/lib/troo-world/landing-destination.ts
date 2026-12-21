@@ -3,6 +3,7 @@
  * registry until their walkable interiors and placement transforms are tested.
  */
 const STUDIO_MODELS = {
+  "sovereign-id": "/models/world-assets/TROO_ID_STUDIO_V1.glb",
   "recording-studio": "/models/world-assets/troo_town_recording_studio.glb",
   "ai-agent-studio": "/models/world-assets/TROO-Studio-V9-Materials.glb",
 } as const;
@@ -11,13 +12,14 @@ export type StudioDestination = keyof typeof STUDIO_MODELS;
 export type LandingDestination = StudioDestination | "stadium";
 
 export function parseLandingDestination(value: string | null): LandingDestination | null {
-  return value === "recording-studio" || value === "ai-agent-studio" || value === "stadium"
+  return value === "sovereign-id" || value === "recording-studio" || value === "ai-agent-studio" || value === "stadium"
     ? value
     : null;
 }
 
 export function landingDestinationForService(service: string): LandingDestination | null {
   switch (service) {
+    case "Sovereign ID": return "sovereign-id";
     case "Recording Studio": return "recording-studio";
     case "AI Agent Studio": return "ai-agent-studio";
     case "Hosting & Virtual Events": return "stadium";
