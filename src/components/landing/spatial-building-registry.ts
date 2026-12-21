@@ -8,6 +8,12 @@ export type SpatialBuilding = {
 
 export const SPATIAL_BUILDINGS:
   Record<string, SpatialBuilding> = {
+  "Sovereign ID": {
+    service: "Sovereign ID",
+    modelUrl: "/models/world-assets/TROO_ID_STUDIO_V1.glb",
+    optimized: false,
+    enabled: true,
+  },
   "Digital Trust & Smart Trust OS": {
     "service": "Digital Trust & Smart Trust OS",
     "modelUrl": "/models/world-assets/SMART_TRUST_HQ_V5.glb",
