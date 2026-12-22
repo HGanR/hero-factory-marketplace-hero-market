@@ -26,3 +26,24 @@ Optional reviewed focus: creative, service_business, digital_product, virtual_ex
 Run: node --import tsx --test src/lib/executive-agent/skipper-entrepreneur-roadmap.spec.ts
 
 The validation branch removes configured Vercel cron entries; retain the verified production scheduler configuration when planning any later production release.
+
+## Phase 2: member-linked progress (validation only)
+
+The POST /api/admin/executive-agent/skipper/entrepreneur-roadmap/progress endpoint is disabled unless VERCEL_ENV=preview and SKIPPER_ENTREPRENEUR_ROADMAP_PROGRESS_ENABLED=true. The database adapter refuses any schema except skipper_validation, even if accidentally linked to a production database URL. Explicitly install scripts/sql/skipper-entrepreneur-roadmap.sql in the isolated schema before use; no migration was executed by this commit.
+
+An authenticated active executive admin can:
+- enroll a verified, consenting member using the ID of an existing matched incoming message and explicit human confirmation that this message contains the member's roadmap opt-in (not generic email consent);
+- preview their current draft and revision (omit revision on preview to discover current revision);
+- record a bounded, reviewed, member-provided summary for the next stage, referencing a matched inbound message in the same thread and enrollment;
+- pause or decline roadmap participation, or erase the stored roadmap with the current revision.
+
+Example synthetic commands (same-origin authenticated JSON):
+    {"action":"enroll","memberId":123,"revision":0,"incomingId":"<64-hex-id>","focus":"creative","memberConfirmed":true}
+    {"action":"preview","memberId":123}
+    {"action":"answer","memberId":123,"revision":1,"incomingId":"<64-hex-id>","stage":"vision","summary":"Member wants to build a recording service.","reviewed":true}
+    {"action":"pause","memberId":123,"revision":2}
+    {"action":"delete","memberId":123,"revision":3}
+
+Each evidence ID must resolve inside the database to the correct verified account, SKIPPER agent, sent notification and matched thread. The operator is responsible for verifying actual assent and summarizing replies faithfully; thread matching alone is not proof of intent. Do not include credentials, identity documents, financial account details, or other unnecessary sensitive information in summaries. Store only encrypted progress tied to member/revision using existing correspondence encryption. A row expires after 90 days (no silent extension); expired progress is blocked pending an explicit admin deletion. A blocked preview returns only the revision and reason, allowing erasure without revealing saved answers. Actual deletion of expired rows requires an administrator's retention procedure; no automatic cleanup job is installed. Pause/decline affect roadmap only; existing correspondence opt-out handling remains mandatory and separate. Re-enrollment/resume, edited answers, automated extraction, admin UI and email approval/send integration are not implemented here. Do not use a historical opt-in to restart a deleted profile.
+
+No raw message bodies, recipients, provider credentials, draft sends, or approval/queue mutations are exposed by this endpoint. Existing email gates and production settings are unchanged. Integration testing with synthetic DB rows remains necessary before any release.
