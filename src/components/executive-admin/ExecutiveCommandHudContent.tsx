@@ -21,6 +21,7 @@ import { ExecutiveSubjectAgentChatPanel } from "./ExecutiveSubjectAgentChatPanel
 import { TrooTownEvanaPanel } from "./TrooTownEvanaPanel";
 import { StephonSiteBuilderPanel } from "./StephonSiteBuilderPanel";
 import { ExecutiveBentleyCampaignHud } from "./ExecutiveBentleyCampaignHud";
+import { SkipperEntrepreneurDevelopmentPanel } from "./SkipperEntrepreneurDevelopmentPanel";
 
 import {
   ExecutiveOperationsHudModule,
@@ -144,6 +145,8 @@ export function ExecutiveCommandHudContent(props: ExecutiveCommandHudContentProp
   }
 
   switch (activePromptId) {
+    case "entrepreneurial_development":
+      return <SkipperEntrepreneurDevelopmentPanel />;
     case "bentley_campaign":
       return (
         <ExecutiveBentleyCampaignHud

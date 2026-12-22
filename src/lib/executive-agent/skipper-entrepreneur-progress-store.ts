@@ -11,6 +11,10 @@ const recordId = (memberId: number, revision: number) => "entrepreneur-progress:
 export function entrepreneurProgressEnabled() {
   return process.env.VERCEL_ENV === "preview" && process.env.SKIPPER_ENTREPRENEUR_ROADMAP_PROGRESS_ENABLED === "true";
 }
+function reviewedProfile(p: ReturnType<typeof validateProgress>) {
+  if (p.participation !== "confirmed") return null;
+  return { focus: p.focus, reviewedAnswers: Object.entries(p.answers).map(([stage, answer]) => ({stage, summary: answer.summary})) };
+}
 const number = (value: unknown) => typeof value === "number" || (typeof value === "string" && /^[0-9]+$/.test(value)) ? Number(value) : NaN;
 
 export async function reviewMemberEntrepreneurProgress(adminId: number, request: ProgressRequest, signal: AbortSignal) {
@@ -91,7 +95,7 @@ export async function reviewMemberEntrepreneurProgress(adminId: number, request:
 
         if (request.action === "preview") {
           if (!current) return { draftOnly: true, revision: 0, roadmap: null };
-          return { draftOnly: true, revision, roadmap: draftForProgress(current) };
+          return { draftOnly: true, revision, roadmap: draftForProgress(current), profile: reviewedProfile(current) };
         }
         if (request.action !== "enroll" && request.action !== "answer") reject("INVALID_PROGRESS");
         const evidenceRequest = request as Extract<ProgressCommand, {action: "enroll" | "answer"}>;
@@ -136,7 +140,7 @@ export async function reviewMemberEntrepreneurProgress(adminId: number, request:
               (memberId, revision, encryptedProgress, reviewedBy, createdAt, updatedAt, expiresAt)
               VALUES (${memberId}, ${nextRevision}, ${encrypted}, ${adminId}, UTC_TIMESTAMP(), UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 90 DAY))`);
         if ((result as unknown as {affectedRows?: number}).affectedRows !== 1) reject("REVISION_CONFLICT");
-        return { draftOnly: true, revision: nextRevision, roadmap: draftForProgress(next) };
+        return { draftOnly: true, revision: nextRevision, roadmap: draftForProgress(next), profile: reviewedProfile(next) };
       }
     });
   }, signal);

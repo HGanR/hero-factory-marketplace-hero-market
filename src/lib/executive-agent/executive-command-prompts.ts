@@ -43,6 +43,7 @@ export type ExecutiveCommandPromptId =
   | "executive_posture"
   | "revenue_overview"
   | "bentley_campaign"
+  | "entrepreneurial_development"
   | "pending_approvals";
 
 export type ExecutiveCommandPrompt = {
@@ -106,6 +107,13 @@ export const EXECUTIVE_COMMAND_PROMPTS: ExecutiveCommandPrompt[] = [
     description: "Today's sign-ups and onboarding follow-up.",
     voicePhrases: ["new registrations", "show new registrations", "check new registrations", "new sign-ups"],
     operationalKind: "new_registrations",
+  },
+  {
+    id: "entrepreneurial_development",
+    label: "Entrepreneurial Development",
+    category: "operations",
+    description: "Review verified member goals, development milestones, and correspondence drafts.",
+    voicePhrases: ["entrepreneurial development", "open entrepreneur roadmap", "from imagination to monetization"],
   },
   {
     id: "agent_network",
