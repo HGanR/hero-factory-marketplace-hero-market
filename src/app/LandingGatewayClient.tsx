@@ -319,8 +319,13 @@ function HomePageContent() {
     router.refresh();
   };
 
-  const portalIcons = [Compass, Fingerprint, Monitor, TrendingUp, Bot, Landmark, Boxes, ShieldCheck, CalendarDays, Globe, GraduationCap, Youtube, CalendarDays, FileText, Mic];
+  const portalIcons = [Youtube, Compass, Fingerprint, Monitor, TrendingUp, Bot, Landmark, Boxes, ShieldCheck, CalendarDays, Globe, GraduationCap, CalendarDays, FileText, Mic];
   const portals = [
+  [
+    "YouTube",
+    "Explore our official channel and platform demonstrations",
+    "https://www.youtube.com/@officialtroothhurtz"
+  ],
   [
     "Where Do I Start?",
     "Turn your idea into a business with a clear path forward.",
@@ -375,11 +380,6 @@ function HomePageContent() {
     "Education & Community",
     "Learn and connect",
     "/fiduciary-academy"
-  ],
-  [
-    "YouTube",
-    "Explore our official channel and platform demonstrations",
-    "https://www.youtube.com/@officialtroothhurtz"
   ],
   [
     "Consultations",
