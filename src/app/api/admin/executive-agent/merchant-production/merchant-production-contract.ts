@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 export type Brief = {businessName:string;location:string;officialWebsite:string;objective:string;fidelity:"faithful-reconstruction"|"concept-redesign";identityConfirmed:true};
-export type CivilBrief={kind:"civil-concept";cityName:string;buildings:{name:string;floors:1|2}[];glass:"clear"|"blue-tinted"|"frosted"|"reflective"|"bronze-tinted";neon:boolean;referenceImage?:string};
+export type CivilBrief={kind:"civil-concept";cityName:string;buildings:{name:string;floors:1|2;width?:number;depth?:number}[];glass:"clear"|"blue-tinted"|"frosted"|"reflective"|"bronze-tinted";neon:boolean;referenceImage?:string};
 export type ProductionBrief=Brief|CivilBrief;
 export type CivilProgress={state:"queued"|"running"|"cancelling"|"ready-for-review"|"failed"|"cancelled"|"interrupted";completed:number;total:number};
 export type Job = {id:string;brief:ProductionBrief;state:"queued"|"claimed"|"imported"|"cancelled";workerId:string|null;localProjectId:string|null;requestHash:string;progress?:CivilProgress|null};
@@ -18,7 +18,9 @@ export function civilBrief(raw:unknown):CivilBrief{
  const valid=(v:unknown,max:number):v is string=>typeof v==="string"&&v===v.trim()&&v.length>=1&&v.length<=max&&/^[A-Za-z0-9][A-Za-z0-9 &-]*$/.test(v);
  if(b.kind!=="civil-concept"||!valid(b.cityName,60)||!Array.isArray(b.buildings)||b.buildings.length<1||b.buildings.length>8||typeof b.neon!=="boolean"||typeof b.glass!=="string"||!["clear","blue-tinted","frosted","reflective","bronze-tinted"].includes(b.glass))throw new MerchantError("Complete the bounded civil concept brief.");
  const seen=new Set<string>();
- const buildings=b.buildings.map(raw=>{const item=object(raw,["name","floors"]);if(!valid(item.name,26)||(item.floors!==1&&item.floors!==2)||seen.has(item.name.toLowerCase()))throw new MerchantError("Choose unique building signs (26 characters maximum) and one or two floors.");seen.add(item.name.toLowerCase());return {name:item.name,floors:item.floors as 1|2};});
+ const buildings=b.buildings.map(raw=>{const item=object(raw,["name","floors","width","depth"]);if(!valid(item.name,26)||(item.floors!==1&&item.floors!==2)||seen.has(item.name.toLowerCase()))throw new MerchantError("Choose unique building signs (26 characters maximum) and one or two floors.");seen.add(item.name.toLowerCase());const dim=(v:unknown):v is number=>typeof v==="number"&&Number.isInteger(v)&&v>=12&&v<=60;
+ if("width" in item||"depth" in item){if(!dim(item.width)||!dim(item.depth))throw new MerchantError("Width and depth must both be whole metres from 12 to 60.");return {name:item.name,floors:item.floors as 1|2,width:item.width,depth:item.depth};}
+ return {name:item.name,floors:item.floors as 1|2};});
  let referenceImage:string|undefined;
  if("referenceImage" in b){
   const v=b.referenceImage;
@@ -90,3 +92,4 @@ export async function operate(raw:unknown,p:Ports,allowCivil=false){
   }
   throw new MerchantError("Unsupported merchant operation.");
 }
+
