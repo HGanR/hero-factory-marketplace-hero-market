@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 export type Brief = {businessName:string;location:string;officialWebsite:string;objective:string;fidelity:"faithful-reconstruction"|"concept-redesign";identityConfirmed:true};
-export type CivilBrief={kind:"civil-concept";cityName:string;buildings:{name:string;floors:1|2}[];glass:"clear"|"blue-tinted"|"frosted"|"reflective"|"bronze-tinted";neon:boolean};
+export type CivilBrief={kind:"civil-concept";cityName:string;buildings:{name:string;floors:1|2}[];glass:"clear"|"blue-tinted"|"frosted"|"reflective"|"bronze-tinted";neon:boolean;referenceImage?:string};
 export type ProductionBrief=Brief|CivilBrief;
 export type CivilProgress={state:"queued"|"running"|"cancelling"|"ready-for-review"|"failed"|"cancelled"|"interrupted";completed:number;total:number};
 export type Job = {id:string;brief:ProductionBrief;state:"queued"|"claimed"|"imported"|"cancelled";workerId:string|null;localProjectId:string|null;requestHash:string;progress?:CivilProgress|null};
@@ -14,12 +14,20 @@ function object(value:unknown, keys:string[]):Record<string,unknown>{
 function field(value:unknown,max:number){if(typeof value!=="string"||!value.trim()||value.length>max||/[\x00-\x1f\x7f\uD800-\uDFFF]/u.test(value))throw new MerchantError("Complete the business brief.");return value.trim();}
 function ident(v:unknown,pattern:RegExp){if(typeof v!=="string"||!pattern.test(v))throw new MerchantError("Invalid request identifier.");return v;}
 export function civilBrief(raw:unknown):CivilBrief{
- const b=object(raw,["kind","cityName","buildings","glass","neon"]);
+ const b=object(raw,["kind","cityName","buildings","glass","neon","referenceImage"]);
  const valid=(v:unknown,max:number):v is string=>typeof v==="string"&&v===v.trim()&&v.length>=1&&v.length<=max&&/^[A-Za-z0-9][A-Za-z0-9 &-]*$/.test(v);
  if(b.kind!=="civil-concept"||!valid(b.cityName,60)||!Array.isArray(b.buildings)||b.buildings.length<1||b.buildings.length>8||typeof b.neon!=="boolean"||typeof b.glass!=="string"||!["clear","blue-tinted","frosted","reflective","bronze-tinted"].includes(b.glass))throw new MerchantError("Complete the bounded civil concept brief.");
  const seen=new Set<string>();
  const buildings=b.buildings.map(raw=>{const item=object(raw,["name","floors"]);if(!valid(item.name,26)||(item.floors!==1&&item.floors!==2)||seen.has(item.name.toLowerCase()))throw new MerchantError("Choose unique building signs (26 characters maximum) and one or two floors.");seen.add(item.name.toLowerCase());return {name:item.name,floors:item.floors as 1|2};});
- return {kind:"civil-concept",cityName:b.cityName,buildings,glass:b.glass as CivilBrief["glass"],neon:b.neon};
+ let referenceImage:string|undefined;
+ if("referenceImage" in b){
+  const v=b.referenceImage;
+  if(typeof v!=="string"||v.length<4||v.length>48000||v.length%4||!/^[A-Za-z0-9+/]+={0,2}$/.test(v))throw new MerchantError("Use a bounded JPEG reference.");
+  const bytes=Buffer.from(v,"base64");
+  if(bytes.toString("base64")!==v||bytes.subarray(0,3).toString("hex")!=="ffd8ff"||bytes.subarray(-2).toString("hex")!=="ffd9")throw new MerchantError("Invalid JPEG reference.");
+  referenceImage=v;
+ }
+ return {kind:"civil-concept",cityName:b.cityName,buildings,glass:b.glass as CivilBrief["glass"],neon:b.neon,...(referenceImage?{referenceImage}:{})};
 }
 export function brief(raw:unknown):ProductionBrief{
  if(raw&&typeof raw==="object"&&"kind" in raw)return civilBrief(raw);
