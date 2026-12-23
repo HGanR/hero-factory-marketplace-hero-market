@@ -16,9 +16,10 @@ import {
 } from "lucide-react";
 
 export const metadata = {
-  title: "For real estate agents | TroothHurtz",
-  description:
-    "Turn every listing into a smart client experience — branded site, 24/7 assistant, live demo link.",
+  title: "For real estate agents",
+  description: "Turn every listing into a smart client experience — branded site, 24/7 assistant, live demo link.",
+  alternates: { canonical: "/for-realtors" },
+  openGraph: { title: "For real estate agents | TROOTHHURTZ", description: "Turn every listing into a smart client experience — branded site, 24/7 assistant, live demo link.", url: "/for-realtors", images: ["/SOCIAL1.jpg"] },
 };
 
 /** Locked background (fintech depth, realtor-clean) */
