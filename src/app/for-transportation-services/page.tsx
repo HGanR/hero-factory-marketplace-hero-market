@@ -22,9 +22,10 @@ import { AiRevenueOSDemoBridge } from "@/components/shared/AiRevenueOSDemoBridge
 import { AiRevenueOSHighlight } from "@/components/shared/AiRevenueOSHighlight";
 
 export const metadata = {
-  title: "For transportation services | TroothHurtz",
-  description:
-    "AI-powered booking and intake for limo, chauffeur, black car, airport transfer, event, and shuttle operators.",
+  title: "For transportation services",
+  description: "AI-powered booking and intake for limo, chauffeur, black car, airport transfer, event, and shuttle operators.",
+  alternates: { canonical: "/for-transportation-services" },
+  openGraph: { title: "For transportation services | TROOTHHURTZ", description: "AI-powered booking and intake for limo, chauffeur, black car, airport transfer, event, and shuttle operators.", url: "/for-transportation-services", images: ["/SOCIAL1.jpg"] },
 };
 
 const pageBg: CSSProperties = {
