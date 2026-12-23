@@ -25,9 +25,22 @@ function hostFromUrl(raw: string | null | undefined): string {
   }
 }
 
+/** Normalize observed AI referral labels without guessing from crawler user agents. */
+function aiSource(value: string): string | null {
+  const h = value.trim().toLowerCase().replace(/^www\./, "");
+  if (["chatgpt", "chatgpt.com", "chat.openai.com"].includes(h)) return "chatgpt.com";
+  if (["perplexity", "perplexity.ai"].includes(h)) return "perplexity.ai";
+  if (["claude", "claude.ai"].includes(h)) return "claude.ai";
+  if (["gemini", "gemini.google.com"].includes(h)) return "gemini.google.com";
+  if (["copilot", "copilot.microsoft.com"].includes(h)) return "copilot.microsoft.com";
+  return null;
+}
+
 function platformHintFromHost(host: string): string | null {
   const h = host.toLowerCase();
   if (!h) return null;
+  const ai = aiSource(h);
+  if (ai) return ai;
   if (h.includes("facebook.") || h === "fb.com" || h.includes("l.facebook.com")) return "facebook";
   if (h.includes("instagram.")) return "instagram";
   if (h.includes("linkedin.")) return "linkedin";
@@ -53,7 +66,7 @@ export function resolveTrafficAttribution(input: AttributionInput): TrafficAttri
   const utmCampaign = norm(input.utmCampaign);
   if (utmSource) {
     return {
-      source: utmSource.toLowerCase().slice(0, 64),
+      source: aiSource(utmSource) ?? utmSource.toLowerCase().slice(0, 64),
       medium: (utmMedium || "utm").toLowerCase().slice(0, 64),
       campaign: utmCampaign.slice(0, 128),
       referrer: norm(input.referrerUrl).slice(0, 2000),
