@@ -25,3 +25,10 @@ test("only the imported civil receiver can report progress; no false or regressi
  assert.deepEqual((await operate(done,p))?.progress,done.progress);
  await assert.rejects(operate(req,p));
 });
+test('civil reference JPEG envelope stays in canonical brief and binds request hash',async()=>{
+ const referenceImage=Buffer.from([255,216,255,224,0,1,255,217]).toString('base64');
+ const p=store(),req={...submit,brief:{...civil,referenceImage}};
+ const row=await operate(req,p,true);assert.equal(row.brief.referenceImage,referenceImage);
+ await assert.rejects(operate({...req,brief:civil},p,true));
+ for(const bad of ['abcd','a'.repeat(48004),' /9j/2Q=='])assert.throws(()=>brief({...civil,referenceImage:bad}));
+});
