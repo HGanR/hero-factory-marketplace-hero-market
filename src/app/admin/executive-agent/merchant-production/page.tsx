@@ -34,7 +34,7 @@ export default function MerchantProductionPage(){
  async function submitCivil(e:FormEvent<HTMLFormElement>){
   e.preventDefault();if(busy)return;setBusy(true);setMessage("");
   const form=e.currentTarget,f=new FormData(form);
-  const buildings=String(f.get("buildings")||"").split(/\r?\n/).filter(line=>line.trim()).map(line=>{const [name,floors,...extra]=line.split("|");return {name:name.trim(),floors:extra.length?0:Number(floors)};});
+  const buildings=String(f.get("buildings")||"").split(/\r?\n/).filter(line=>line.trim()).map(line=>{const [name,floors,...extra]=line.split("|");return {name:name.trim(),floors:extra.length!==0&&extra.length!==2?0:Number(floors),...(extra.length===2?{width:Number(extra[0]),depth:Number(extra[1])}:{})};});
   const brief={kind:"civil-concept",cityName:String(f.get("cityName")||"").trim(),buildings,glass:f.get("glass"),neon:f.get("neon")==="on"};
   civilId.current??=crypto.randomUUID();
   try{const file=f.get("referenceImage");const referenceImage=file instanceof File&&file.size?await referenceThumbnail(file):undefined;const r=await fetch(api,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operation:"submit",requestId:civilId.current,brief:{...brief,...(referenceImage?{referenceImage}:{})},confirmed:f.get("civilConfirmed")==="on"})});const data=await r.json();if(!r.ok)throw Error(data.error);
@@ -60,10 +60,10 @@ export default function MerchantProductionPage(){
   </form>
   <section id="civil-mode" className="space-y-3">
    <h2 className="text-xl font-semibold">Civil Engineer Mode</h2>
-   <p className="text-sm text-slate-300">Create a private futuristic concept district. Build a 200 × 200 m concept district with one- or two-floor commercial buildings, streets, sidewalks and landscaping, plus entry metadata. An optional reference guides accent color, not architectural reconstruction. Publication remains a separate step.</p>
+   <p className="text-sm text-slate-300">Create a private futuristic concept district. Build a private waterfront concept with curved roads, a bridge, a river and pond, landscaping and entry metadata. One building reserves land for 30 similar footprints in total; multiple buildings form a bounded district. An optional reference guides accent color, not architectural reconstruction. Publication remains a separate step.</p>
    <form onSubmit={submitCivil} className="space-y-4 rounded-xl border border-cyan-800 bg-slate-900/80 p-5">
     <label className="block">District name<input className={field} name="cityName" required maxLength={60} placeholder="Troo Town Entrepreneurial District"/></label>
-    <label className="block">Building names and floors (one per line, Name | 1 or 2)<textarea className={field} name="buildings" rows={6} required maxLength={300} placeholder={"Entrepreneurship Academy | 2\nDigital Media Studios | 1\nVirtual Marketplace | 2"}/></label>
+    <label className="block">Building names, floors and optional width/depth in metres (Name | 1 or 2 | width | depth; default 24 × 20 m)<textarea className={field} name="buildings" rows={6} required maxLength={500} placeholder={"Entrepreneurship Academy | 2 | 30 | 40\nDigital Media Studios | 1\nVirtual Marketplace | 2"}/></label>
     <label className="block">Optional city theme image<input className={field} type="file" name="referenceImage" accept="image/jpeg,image/png,image/webp"/><span className="text-sm text-slate-400">A small thumbnail is saved with the private job and delivered to paired Desktop. Upload only images you are authorized to use; no sensitive imagery.</span></label>
     <label className="block">Glass style<select className={field} name="glass"><option value="clear">Clear see-through glass</option><option value="blue-tinted">Blue-tinted</option><option value="frosted">Frosted</option><option value="reflective">Reflective</option><option value="bronze-tinted">Bronze-tinted</option></select></label>
     <label className="flex items-center gap-2"><input type="checkbox" name="neon" defaultChecked/> Neon piping on windows, doors and exterior</label>
@@ -76,3 +76,4 @@ export default function MerchantProductionPage(){
   {jobs.length===0?<p className="text-slate-400">No confirmed requests shown.</p>:jobs.map(job=><div key={job.id} className="flex items-center justify-between gap-4 rounded border border-slate-700 p-3"><div><strong>{job.brief.cityName||job.brief.businessName}</strong><p className="text-sm text-slate-300">{job.state==="imported"?(job.brief.kind==="civil-concept"?"Desktop accepted private build":"Intake received by Desktop — no build yet"):job.state==="claimed"?"Desktop receiving":job.state}</p>{job.progress&&<p className="text-sm text-cyan-200">{job.progress.state} · {job.progress.completed} / {job.progress.total} completed buildings</p>}</div>{job.state==="queued"&&<button disabled={busy} onClick={()=>void cancel(job.id)} className="text-cyan-300">Cancel</button>}</div>)}</section>
  </div></main>;
 }
+
