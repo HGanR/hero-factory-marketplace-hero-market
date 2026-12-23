@@ -60,7 +60,7 @@ export default function MerchantProductionPage(){
   </form>
   <section id="civil-mode" className="space-y-3">
    <h2 className="text-xl font-semibold">Civil Engineer Mode</h2>
-   <p className="text-sm text-slate-300">Create a private futuristic concept district. Build a private waterfront concept with curved roads, a bridge, a river and pond, landscaping and entry metadata. One building reserves land for 30 similar footprints in total; multiple buildings form a bounded district. An optional reference guides accent color, not architectural reconstruction. Publication remains a separate step.</p>
+   <p className="text-sm text-slate-300">Create a private futuristic concept district. Build a private waterfront concept with curved roads, a bridge, a river and pond, landscaping and entry metadata. One building uses a compact waterfront site with six similar footprints in total (one occupied and five reserved); multiple buildings form a bounded district. An optional reference guides accent color, not architectural reconstruction. Publication remains a separate step.</p>
    <form onSubmit={submitCivil} className="space-y-4 rounded-xl border border-cyan-800 bg-slate-900/80 p-5">
     <label className="block">District name<input className={field} name="cityName" required maxLength={60} placeholder="Troo Town Entrepreneurial District"/></label>
     <label className="block">Building names, floors and optional width/depth in metres (Name | 1 or 2 | width | depth; default 24 × 20 m)<textarea className={field} name="buildings" rows={6} required maxLength={500} placeholder={"Entrepreneurship Academy | 2 | 30 | 40\nDigital Media Studios | 1\nVirtual Marketplace | 2"}/></label>
