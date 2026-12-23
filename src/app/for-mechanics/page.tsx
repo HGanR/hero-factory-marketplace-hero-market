@@ -21,9 +21,10 @@ import { AiRevenueOSDemoBridge } from "@/components/shared/AiRevenueOSDemoBridge
 import { AiRevenueOSHighlight } from "@/components/shared/AiRevenueOSHighlight";
 
 export const metadata = {
-  title: "For mechanics & autobody specialists | TroothHurtz",
-  description:
-    "Help your shop book more work, reduce missed calls, automate estimate intake and follow-up, and communicate repair status with an AI-powered website and assistant.",
+  title: "For mechanics & autobody specialists",
+  description: "Help your shop book more work, reduce missed calls, automate estimate intake and follow-up, and communicate repair status with an AI-powered website and assistant.",
+  alternates: { canonical: "/for-mechanics" },
+  openGraph: { title: "For mechanics & autobody specialists | TROOTHHURTZ", description: "Help your shop book more work, reduce missed calls, automate estimate intake and follow-up, and communicate repair status with an AI-powered website and assistant.", url: "/for-mechanics", images: ["/SOCIAL1.jpg"] },
 };
 
 const pageBg: CSSProperties = {
