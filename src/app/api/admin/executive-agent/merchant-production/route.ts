@@ -15,7 +15,7 @@ function view(row:Row):Job{
 async function service(owner:number){
  const db=await getDb();
  async function get(id:string){const [rows]=await db.execute(sql`SELECT id,brief_json,request_hash,state,worker_id,local_project_id,civil_progress_json FROM skipper_merchant_requests WHERE id=${id} AND admin_user_id=${owner} LIMIT 1`) as unknown as [Row[],unknown];return rows[0]?view(rows[0]):null;}
- async function list(){const [rows]=await db.execute(sql`SELECT id,brief_json,request_hash,state,worker_id,local_project_id,civil_progress_json FROM skipper_merchant_requests WHERE admin_user_id=${owner} ORDER BY CASE WHEN state IN ('queued','claimed') THEN 0 ELSE 1 END, created_at ASC LIMIT 100`) as unknown as [Row[],unknown];return rows.map(view);}
+ async function list(){const [rows]=await db.execute(sql`SELECT id,brief_json,request_hash,state,worker_id,local_project_id,civil_progress_json FROM skipper_merchant_requests WHERE admin_user_id=${owner} ORDER BY CASE WHEN state IN ('queued','claimed') THEN 0 ELSE 1 END, created_at ASC LIMIT 100`) as unknown as [Row[],unknown];return rows.map(row=>{const job=view(row);if("kind" in job.brief){const {referenceImage,...rest}=job.brief;return {...job,brief:rest};}return job;});}
  async function changed(query:ReturnType<typeof sql>){const [result]=await db.execute(query) as unknown as [{affectedRows:number},unknown];return result.affectedRows===1;}
  return {list,get,
   create:async(id:string,b:Job["brief"],h:string)=>{await db.execute(sql`INSERT INTO skipper_merchant_requests(id,admin_user_id,brief_json,request_hash,state) VALUES(${id},${owner},${JSON.stringify(b)},${h},'queued')`);},
@@ -33,9 +33,9 @@ export async function POST(req:NextRequest){
  const owner=await getExecutiveAdminUserId(req);if(owner==null)return reply({ok:false,error:"Unauthorized"},401);
  if(req.headers.get("origin")!==new URL(req.url).origin)return reply({ok:false,error:"Same-origin request required."},403);
  if(process.env.SKIPPER_MERCHANT_DISPATCH_ENABLED!=="true")return reply({ok:false,error:"Merchant dispatch is not enabled."},503);
- const length=Number(req.headers.get("content-length"));if(!Number.isFinite(length)||length>16000)return reply({ok:false,error:"Request too large."},413);
+ const length=Number(req.headers.get("content-length"));if(!Number.isFinite(length)||length>55000)return reply({ok:false,error:"Request too large."},413);
  try{const reader=req.body?.getReader();if(!reader)return reply({ok:false,error:"Request body required."},400);
- const chunks:Uint8Array[]=[];let bytes=0;try{for(;;){const next=await reader.read();if(next.done)break;bytes+=next.value.byteLength;if(bytes>16000){await reader.cancel();return reply({ok:false,error:"Request too large."},413);}chunks.push(next.value);}}finally{reader.releaseLock();}
+ const chunks:Uint8Array[]=[];let bytes=0;try{for(;;){const next=await reader.read();if(next.done)break;bytes+=next.value.byteLength;if(bytes>55000){await reader.cancel();return reply({ok:false,error:"Request too large."},413);}chunks.push(next.value);}}finally{reader.releaseLock();}
  const raw=new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks));
  const job=await operate(JSON.parse(raw),await service(owner),process.env.SKIPPER_CIVIL_CONCEPT_ENABLED==="true");return reply({ok:true,accountId:String(owner),job});}
  catch(e){return reply({ok:false,error:e instanceof MerchantError?e.message:"Merchant operation not confirmed. Review before retrying."},e instanceof MerchantError?e.status:e instanceof SyntaxError?400:503);}
