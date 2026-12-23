@@ -59,8 +59,8 @@ const RealityChatBot = dynamic(
 
 const ELECTRIC_BLUE = "#00D1FF";
 // Introduction supplied by TROOTHHURTZ; preserve native YouTube playback controls.
-const LANDING_YOUTUBE_INTRO_ID = "xpa-lTqevJE";
-const LANDING_YOUTUBE_INTRO_URL = `https://www.youtube.com/watch?v=${LANDING_YOUTUBE_INTRO_ID}`;
+const LANDING_YOUTUBE_INTRO_ID = "9Er1WhXrQy4";
+const LANDING_YOUTUBE_INTRO_URL = `https://youtube.com/shorts/${LANDING_YOUTUBE_INTRO_ID}?feature=share`;
 
 /** Internal path only — used with `/?returnTo=` after AuthGate redirect. */
 function sanitizeReturnTo(raw: string | null | undefined): string | null {
@@ -323,8 +323,8 @@ function HomePageContent() {
   const portals = [
   [
     "YouTube",
-    "Explore our official channel and platform demonstrations",
-    "https://www.youtube.com/@officialtroothhurtz"
+    "Watch our introductory video and discover the TROOTHHURTZ platform.",
+    LANDING_YOUTUBE_INTRO_URL
   ],
   [
     "Where Do I Start?",
@@ -406,7 +406,7 @@ function HomePageContent() {
     : selectedDetail?.market ?? selectedDetail?.resource;
   const consultationSelected = selectedService[0] === "Consultations" && displayedPortal === portal;
   const selectedServiceLabel = selectedService[0] === "Where Do I Start?" ? "Begin Your Journey"
-    : selectedService[0] === "YouTube" ? "Visit official channel"
+    : selectedService[0] === "YouTube" ? "Watch Video"
     : selectedService[0] === "Consultations" ? "All consultations"
     : selectedService[0] === "Mission Statement" ? "Explore our mission"
     : selectedService[0] === "NFT Studio & Digital Assets" ? "Open NFT Studio"
@@ -1054,7 +1054,7 @@ className="v4-select">
     </a>
   </div>
 )}
-{active&&<Link className={LINK_PILL} href={landingTownHref(p[0]) ?? p[2]} onClick={()=>trackLandingCta("gateway_service_click","gateway",p[0],landingTownHref(p[0]) ?? p[2])}>{p[0]==="Where Do I Start?"?"Begin Your Journey":p[0]==="NFT Studio & Digital Assets"?"Open NFT Studio":landingTownHref(p[0])?"Explore in Troo Town":"Learn More"}</Link>}</div></div>})}
+{active&&<Link className={LINK_PILL} href={landingTownHref(p[0]) ?? p[2]} onClick={()=>trackLandingCta("gateway_service_click","gateway",p[0],landingTownHref(p[0]) ?? p[2])}>{p[0]==="YouTube"?"Watch Video":p[0]==="Where Do I Start?"?"Begin Your Journey":p[0]==="NFT Studio & Digital Assets"?"Open NFT Studio":landingTownHref(p[0])?"Explore in Troo Town":"Learn More"}</Link>}</div></div>})}
 </div></div>
 <div className="v4-pagination flex items-center justify-center gap-4"><button className={LINK_PILL} onClick={()=>{setHoverPortal(null);setPortal(v=>(v+portals.length-1)%portals.length)}} aria-label="Previous gateway">←</button><span className="text-cyan-100">{displayedPortal+1} / {portals.length}</span><button className={LINK_PILL} onClick={()=>{setHoverPortal(null);setPortal(v=>(v+1)%portals.length)}} aria-label="Next gateway">→</button></div>
 <style jsx global>{`
