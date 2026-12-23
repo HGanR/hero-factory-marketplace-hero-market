@@ -23,8 +23,9 @@ import { AiRevenueOSHighlight } from "@/components/shared/AiRevenueOSHighlight";
 
 export const metadata = {
   title: "AI Websites & Booking Systems for Barbershops",
-  description:
-    "Help your barbershop book more clients, reduce no-shows, automate follow-up, and grow repeat business with an AI-powered website and assistant.",
+  description: "Help your barbershop book more clients, reduce no-shows, automate follow-up, and grow repeat business with an AI-powered website and assistant.",
+  alternates: { canonical: "/for-barbershops" },
+  openGraph: { title: "AI Websites & Booking Systems for Barbershops | TROOTHHURTZ", description: "Help your barbershop book more clients, reduce no-shows, automate follow-up, and grow repeat business with an AI-powered website and assistant.", url: "/for-barbershops", images: ["/SOCIAL1.jpg"] },
 };
 
 const pageBg: CSSProperties = {
