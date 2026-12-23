@@ -17,9 +17,10 @@ import { AiRevenueOSDemoBridge } from "@/components/shared/AiRevenueOSDemoBridge
 import { AiRevenueOSHighlight } from "@/components/shared/AiRevenueOSHighlight";
 
 export const metadata = {
-  title: "For insurance brokers | TroothHurtz",
-  description:
-    "24/7 insurance intake, coverage Q&A, quote routing, and renewal follow-up — built for brokerages and agencies.",
+  title: "For insurance brokers",
+  description: "24/7 insurance intake, coverage Q&A, quote routing, and renewal follow-up — built for brokerages and agencies.",
+  alternates: { canonical: "/for-insurance-brokers" },
+  openGraph: { title: "For insurance brokers | TROOTHHURTZ", description: "24/7 insurance intake, coverage Q&A, quote routing, and renewal follow-up — built for brokerages and agencies.", url: "/for-insurance-brokers", images: ["/SOCIAL1.jpg"] },
 };
 
 const pageBg: CSSProperties = {
