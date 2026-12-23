@@ -4,13 +4,28 @@ import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { trackSiteEvent } from "@/lib/analytics/site-analytics-client";
 
+// Anonymous views are collected only for the verified public marketing pages.
+// Home retains its existing LandingSiteAnalytics instrumentation.
+const publicMarketingPaths = new Set([
+  "/smart-trust",
+  "/digital-sovereignty",
+  "/ai-agent-services",
+  "/for-realtors",
+  "/for-salon-professionals",
+  "/for-insurance-brokers",
+  "/for-transportation-services",
+  "/for-tax-professionals",
+  "/for-barbershops",
+  "/for-mechanics"
+]);
+
 function hasMarketplaceSessionCookie(): boolean {
   if (typeof document === "undefined") return false;
   return document.cookie.includes("auth-token=") || document.cookie.includes("admin-token=");
 }
 
 /**
- * Tracks authenticated marketplace page views for Executive Analytics (approved-user activity).
+ * Tracks authenticated marketplace activity and anonymous public marketing page views.
  */
 export function MarketplaceSessionAnalytics() {
   const pathname = usePathname();
@@ -18,16 +33,17 @@ export function MarketplaceSessionAnalytics() {
 
   useEffect(() => {
     if (!pathname || pathname === lastPathRef.current) return;
-    if (!hasMarketplaceSessionCookie()) return;
+    const authenticated = hasMarketplaceSessionCookie();
+    if (!authenticated && !publicMarketingPaths.has(pathname)) return;
     lastPathRef.current = pathname;
     void trackSiteEvent({
       path: pathname,
       eventType: "page_view",
       metadata: {
-        eventName: "marketplace.session.page_view",
-        source: "authenticated_session",
+        eventName: authenticated ? "marketplace.session.page_view" : "public_marketing.page_view",
+        source: authenticated ? "authenticated_session" : "public_marketing",
         route: pathname,
-        label: "Authenticated page view",
+        label: authenticated ? "Authenticated page view" : "Public marketing page view",
       },
     });
   }, [pathname]);
