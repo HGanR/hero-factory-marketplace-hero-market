@@ -19,9 +19,10 @@ import { AiRevenueOSDemoBridge } from "@/components/shared/AiRevenueOSDemoBridge
 import { AiRevenueOSHighlight } from "@/components/shared/AiRevenueOSHighlight";
 
 export const metadata = {
-  title: "For tax professionals | TroothHurtz",
-  description:
-    "AI-powered tax professional websites — service clarity, guided intake, document workflow, and 24/7 assistant support.",
+  title: "For tax professionals",
+  description: "AI-powered tax professional websites — service clarity, guided intake, document workflow, and 24/7 assistant support.",
+  alternates: { canonical: "/for-tax-professionals" },
+  openGraph: { title: "For tax professionals | TROOTHHURTZ", description: "AI-powered tax professional websites — service clarity, guided intake, document workflow, and 24/7 assistant support.", url: "/for-tax-professionals", images: ["/SOCIAL1.jpg"] },
 };
 
 const pageBg: CSSProperties = {
