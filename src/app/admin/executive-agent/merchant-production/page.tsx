@@ -2,6 +2,21 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 const api="/api/admin/executive-agent/merchant-production";
 type Job={id:string;brief:{businessName?:string;kind?:string;cityName?:string};state:string;localProjectId:string|null;progress?:{state:string;completed:number;total:number}|null};
+async function referenceThumbnail(file:File){
+ if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size>8*1024*1024)throw Error("Choose a JPEG, PNG or WebP reference up to 8 MB.");
+ const bitmap=await createImageBitmap(file);
+ try{
+  if(bitmap.width*bitmap.height>16000000||Math.min(bitmap.width,bitmap.height)<16)throw Error("Reference dimensions are unsupported.");
+  const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");if(!ctx)throw Error("Image processing unavailable.");
+  for(const size of [768,512,384,256]){
+   const scale=Math.min(1,size/Math.max(bitmap.width,bitmap.height));
+   canvas.width=Math.max(16,Math.round(bitmap.width*scale));canvas.height=Math.max(16,Math.round(bitmap.height*scale));
+   ctx.fillStyle="#101827";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+   for(const q of [.82,.65,.45]){const data=canvas.toDataURL("image/jpeg",q).split(",")[1];if(data&&data.length<=48000)return data;}
+  }
+  throw Error("Reference could not be compressed.");
+ }finally{bitmap.close();}
+}
 export default function MerchantProductionPage(){
  const [jobs,setJobs]=useState<Job[]>([]),[message,setMessage]=useState(""),[busy,setBusy]=useState(false);
  const requestId=useRef<string|null>(null),civilId=useRef<string|null>(null);
@@ -22,7 +37,7 @@ export default function MerchantProductionPage(){
   const buildings=String(f.get("buildings")||"").split(/\r?\n/).filter(line=>line.trim()).map(line=>{const [name,floors,...extra]=line.split("|");return {name:name.trim(),floors:extra.length?0:Number(floors)};});
   const brief={kind:"civil-concept",cityName:String(f.get("cityName")||"").trim(),buildings,glass:f.get("glass"),neon:f.get("neon")==="on"};
   civilId.current??=crypto.randomUUID();
-  try{const r=await fetch(api,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operation:"submit",requestId:civilId.current,brief,confirmed:f.get("civilConfirmed")==="on"})});const data=await r.json();if(!r.ok)throw Error(data.error);
+  try{const file=f.get("referenceImage");const referenceImage=file instanceof File&&file.size?await referenceThumbnail(file):undefined;const r=await fetch(api,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operation:"submit",requestId:civilId.current,brief:{...brief,...(referenceImage?{referenceImage}:{})},confirmed:f.get("civilConfirmed")==="on"})});const data=await r.json();if(!r.ok)throw Error(data.error);
    setMessage("Private Civil Mode build queued for paired SKIPPER Desktop.");civilId.current=null;form.reset();await refresh();
   }catch(e){setMessage(e instanceof Error?e.message:"City request not confirmed. Retry the same brief.");}finally{setBusy(false);}
  }
@@ -32,7 +47,7 @@ export default function MerchantProductionPage(){
   <a href="/admin/executive-agent" className="text-cyan-300">← Executive Admin</a>
   <h1 className="text-3xl font-semibold">Grand Entail Production</h1>
   <a href="#civil-mode" className="text-cyan-300">Civil Engineer Mode</a>
-  <p className="text-slate-300">Request a private merchant intake for paired SKIPPER Desktop. Reference uploads and actual production approval remain local for this milestone.</p>
+  <p className="text-slate-300">Request a private merchant intake for paired SKIPPER Desktop. Merchant reference uploads and actual production approval remain local.</p>
   <h2 className="text-xl font-semibold">Merchant Production</h2>
   <form onSubmit={submit} className="space-y-4 rounded-xl border border-cyan-800 bg-slate-900/80 p-5">
    <label className="block">Business name<input className={field} name="businessName" maxLength={160} required/></label>
@@ -45,10 +60,11 @@ export default function MerchantProductionPage(){
   </form>
   <section id="civil-mode" className="space-y-3">
    <h2 className="text-xl font-semibold">Civil Engineer Mode</h2>
-   <p className="text-sm text-slate-300">Create a private futuristic concept district. This checkpoint plans a 200 × 200 m grid and creates separate one- or two-floor commercial GLBs with entry metadata. Reference-image reconstruction, rendered infrastructure, and world publication are not included yet.</p>
+   <p className="text-sm text-slate-300">Create a private futuristic concept district. Build a 200 × 200 m concept district with one- or two-floor commercial buildings, streets, sidewalks and landscaping, plus entry metadata. An optional reference guides accent color, not architectural reconstruction. Publication remains a separate step.</p>
    <form onSubmit={submitCivil} className="space-y-4 rounded-xl border border-cyan-800 bg-slate-900/80 p-5">
     <label className="block">District name<input className={field} name="cityName" required maxLength={60} placeholder="Troo Town Entrepreneurial District"/></label>
     <label className="block">Building names and floors (one per line, Name | 1 or 2)<textarea className={field} name="buildings" rows={6} required maxLength={300} placeholder={"Entrepreneurship Academy | 2\nDigital Media Studios | 1\nVirtual Marketplace | 2"}/></label>
+    <label className="block">Optional city theme image<input className={field} type="file" name="referenceImage" accept="image/jpeg,image/png,image/webp"/><span className="text-sm text-slate-400">A small thumbnail is saved with the private job and delivered to paired Desktop. Upload only images you are authorized to use; no sensitive imagery.</span></label>
     <label className="block">Glass style<select className={field} name="glass"><option value="clear">Clear see-through glass</option><option value="blue-tinted">Blue-tinted</option><option value="frosted">Frosted</option><option value="reflective">Reflective</option><option value="bronze-tinted">Bronze-tinted</option></select></label>
     <label className="flex items-center gap-2"><input type="checkbox" name="neon" defaultChecked/> Neon piping on windows, doors and exterior</label>
     <label className="flex items-center gap-2"><input type="checkbox" name="civilConfirmed" required/> Authorize one private concept build on paired Desktop (up to eight buildings).</label>
