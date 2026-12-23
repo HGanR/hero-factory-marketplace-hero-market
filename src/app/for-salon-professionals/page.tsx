@@ -17,9 +17,10 @@ import { AiRevenueOSDemoBridge } from "@/components/shared/AiRevenueOSDemoBridge
 import { AiRevenueOSHighlight } from "@/components/shared/AiRevenueOSHighlight";
 
 export const metadata = {
-  title: "For salon professionals | TroothHurtz",
-  description:
-    "Branded site, automated client assistant, and a live link for stylists, nail techs, and suite operators.",
+  title: "For salon professionals",
+  description: "Branded site, automated client assistant, and a live link for stylists, nail techs, and suite operators.",
+  alternates: { canonical: "/for-salon-professionals" },
+  openGraph: { title: "For salon professionals | TROOTHHURTZ", description: "Branded site, automated client assistant, and a live link for stylists, nail techs, and suite operators.", url: "/for-salon-professionals", images: ["/SOCIAL1.jpg"] },
 };
 
 const pageBg: CSSProperties = {
