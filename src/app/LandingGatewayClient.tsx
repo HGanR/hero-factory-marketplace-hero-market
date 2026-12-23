@@ -6,7 +6,7 @@ import { landingCtaMetadata, LANDING_HOME_SITE_EVENTS } from "@/lib/analytics/la
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ChevronRight, Eye, EyeOff, ShieldCheck, Fingerprint, Monitor, TrendingUp, Bot, Landmark, Boxes, Globe, GraduationCap, Youtube, CalendarDays, FileText, Menu, X, Mic } from "lucide-react";
+import { ChevronRight, Eye, EyeOff, ShieldCheck, Fingerprint, Monitor, TrendingUp, Bot, Landmark, Boxes, Globe, GraduationCap, Youtube, CalendarDays, FileText, Menu, X, Mic, Compass } from "lucide-react";
 import { LandingParallaxDepth } from "@/components/landing/LandingParallaxDepth";
 import { LandingAmbientChips } from "@/components/landing/LandingAmbientChips";
 import { LandingRotatingTagline } from "@/components/landing/LandingRotatingTagline";
@@ -109,7 +109,7 @@ function HomePageContent() {
  const displayedPortal=hoverPortal ?? portal;
  useEffect(() => {
    if (new URLSearchParams(window.location.search).get("service") === "consultations") {
-     setPortal(11);
+     setPortal(12);
      setHoverPortal(null);
      const frame = requestAnimationFrame(() => document.getElementById("landing-explanation-card")?.scrollIntoView({ block: "center" }));
      return () => cancelAnimationFrame(frame);
@@ -319,8 +319,18 @@ function HomePageContent() {
     router.refresh();
   };
 
-  const portalIcons = [Fingerprint, Monitor, TrendingUp, Bot, Landmark, Boxes, ShieldCheck, CalendarDays, Globe, GraduationCap, Youtube, CalendarDays, FileText, Mic];
+  const portalIcons = [Youtube, Compass, Fingerprint, Monitor, TrendingUp, Bot, Landmark, Boxes, ShieldCheck, CalendarDays, Globe, GraduationCap, CalendarDays, FileText, Mic];
   const portals = [
+  [
+    "YouTube",
+    "Explore our official channel and platform demonstrations",
+    "https://www.youtube.com/@officialtroothhurtz"
+  ],
+  [
+    "Where Do I Start?",
+    "Turn your idea into a business with a clear path forward.",
+    "/?auth=register"
+  ],
   [
     "Sovereign ID",
     "Digital identity and verification",
@@ -372,11 +382,6 @@ function HomePageContent() {
     "/fiduciary-academy"
   ],
   [
-    "YouTube",
-    "Explore our official channel and platform demonstrations",
-    "https://www.youtube.com/@officialtroothhurtz"
-  ],
-  [
     "Consultations",
     "Schedule a conversation about your goals",
     "/consultations"
@@ -400,7 +405,8 @@ function HomePageContent() {
     ? undefined
     : selectedDetail?.market ?? selectedDetail?.resource;
   const consultationSelected = selectedService[0] === "Consultations" && displayedPortal === portal;
-  const selectedServiceLabel = selectedService[0] === "YouTube" ? "Visit official channel"
+  const selectedServiceLabel = selectedService[0] === "Where Do I Start?" ? "Begin Your Journey"
+    : selectedService[0] === "YouTube" ? "Visit official channel"
     : selectedService[0] === "Consultations" ? "All consultations"
     : selectedService[0] === "Mission Statement" ? "Explore our mission"
     : selectedService[0] === "NFT Studio & Digital Assets" ? "Open NFT Studio"
@@ -915,9 +921,21 @@ animationDelay:`-${j*.37}s`,
 animationDuration:`${2.6+(j%5)*.45}s`
 }}/>)}
 </span>
-<p className="text-cyan-300 tracking-widest text-xs">DISCOVER YOUR POSSIBILITIES</p>
+<p className="text-cyan-300 tracking-widest text-xs">{selectedService[0] === "Where Do I Start?" ? "YOUR ENTREPRENEURIAL JOURNEY" : "DISCOVER YOUR POSSIBILITIES"}</p>
 <h2 className="text-4xl xl:text-6xl font-bold text-white my-3">{selectedService[0]}</h2>
-{selectedDetail && selectedService[0] !== "Mission Statement" && selectedService[0] !== "Consultations" ? (
+{selectedService[0] === "Where Do I Start?" ? (
+  <div className="space-y-3 text-sm leading-relaxed text-slate-200 sm:text-base">
+    <p>Every empire begins with an idea. Whether you&apos;re starting from scratch or expanding an existing business, we&apos;ll help you identify the resources, technology and strategy needed to bring your vision to life.</p>
+    <ol className="list-decimal space-y-1 pl-5">
+      <li>Identify your idea and business objectives.</li>
+      <li>Discover your customers and develop your offer.</li>
+      <li>Create your digital assets and business infrastructure.</li>
+      <li>Build your AI workforce and automate operations.</li>
+      <li>Launch, monetize and grow your business.</li>
+    </ol>
+    <p className="font-semibold text-cyan-100">You don&apos;t need to know every tool. You just need to know what you want to accomplish.</p>
+  </div>
+) : selectedDetail && selectedService[0] !== "Mission Statement" && selectedService[0] !== "Consultations" ? (
   <div className="space-y-3 text-sm leading-relaxed text-slate-200 sm:text-base">
     <p>{selectedDetail.overview}</p>
     <p><span className="font-semibold text-cyan-100">Who it helps: </span>{selectedDetail.audience}</p>
@@ -1036,7 +1054,7 @@ className="v4-select">
     </a>
   </div>
 )}
-{active&&<Link className={LINK_PILL} href={landingTownHref(p[0]) ?? p[2]} onClick={()=>trackLandingCta("gateway_service_click","gateway",p[0],landingTownHref(p[0]) ?? p[2])}>{p[0]==="NFT Studio & Digital Assets"?"Open NFT Studio":landingTownHref(p[0])?"Explore in Troo Town":"Learn More"}</Link>}</div></div>})}
+{active&&<Link className={LINK_PILL} href={landingTownHref(p[0]) ?? p[2]} onClick={()=>trackLandingCta("gateway_service_click","gateway",p[0],landingTownHref(p[0]) ?? p[2])}>{p[0]==="Where Do I Start?"?"Begin Your Journey":p[0]==="NFT Studio & Digital Assets"?"Open NFT Studio":landingTownHref(p[0])?"Explore in Troo Town":"Learn More"}</Link>}</div></div>})}
 </div></div>
 <div className="v4-pagination flex items-center justify-center gap-4"><button className={LINK_PILL} onClick={()=>{setHoverPortal(null);setPortal(v=>(v+portals.length-1)%portals.length)}} aria-label="Previous gateway">←</button><span className="text-cyan-100">{displayedPortal+1} / {portals.length}</span><button className={LINK_PILL} onClick={()=>{setHoverPortal(null);setPortal(v=>(v+1)%portals.length)}} aria-label="Next gateway">→</button></div>
 <style jsx global>{`
