@@ -32,3 +32,10 @@ test('civil reference JPEG envelope stays in canonical brief and binds request h
  await assert.rejects(operate({...req,brief:civil},p,true));
  for(const bad of ['abcd','a'.repeat(48004),' /9j/2Q=='])assert.throws(()=>brief({...civil,referenceImage:bad}));
 });
+
+test("civil optional dimensions are bounded and paired in request hash",async()=>{
+ const p=store();const b={...civil,buildings:[{name:"Studio",floors:2,width:30,depth:40}]};
+ const row=await operate({...submit,brief:b},p,true);assert.deepEqual(row.brief.buildings,b.buildings);
+ for(const sizes of [{width:30},{width:11,depth:40},{width:30.5,depth:40},{width:61,depth:40}])assert.throws(()=>brief({...civil,buildings:[{name:"Studio",floors:2,...sizes}]}));
+ await assert.rejects(operate({...submit,brief:{...b,buildings:[{...b.buildings[0],width:31}]}},p,true));
+});
