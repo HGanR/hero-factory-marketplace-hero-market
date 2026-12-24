@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { UI_COPY } from "@/config/uiCopy";
-import { CLIENT_SERVICE_OPTIONS } from "@/lib/clients/clients-create-payload";
+import { CLIENT_SERVICE_GROUPS } from "@/lib/clients/clients-create-payload";
 import { setSelectedClientId } from "@/lib/client-context/selected-client";
 import {
   CRM_ONLY_WORKSPACE_PREFIX,
@@ -327,12 +327,19 @@ function NewClientPageInner() {
             </p>
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Requested services">
-              {CLIENT_SERVICE_OPTIONS.map((label) => {
+            <div className="space-y-2" role="group" aria-label="Requested services">
+              {CLIENT_SERVICE_GROUPS.map((group) => (
+                <details key={group.label} className="rounded-lg border border-border p-3">
+                  <summary className="cursor-pointer text-sm font-medium">
+                    {group.label} ({group.services.filter((service) => requestedServices.includes(service)).length} selected)
+                  </summary>
+                  <div className="mt-3 flex flex-wrap gap-2">
+              {group.services.map((label) => {
                 const selected = requestedServices.includes(label);
                 return (
                   <button
                     key={label}
+                    aria-pressed={selected}
                     type="button"
                     onClick={() =>
                       setRequestedServices((prev) =>
@@ -349,6 +356,9 @@ function NewClientPageInner() {
                   </button>
                 );
               })}
+                  </div>
+                </details>
+              ))}
             </div>
             <p className="text-xs text-muted-foreground">Optional — you can add or change services later.</p>
           </CardContent>
