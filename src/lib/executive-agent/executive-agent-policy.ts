@@ -104,6 +104,7 @@ export function canInvokeReadTool(toolName: string, granted: Set<ExecutiveAgentS
     getPlatformAnalyticsSummary: "read:analytics",
     getInboxEngagementSummary: "read:analytics",
     getKnowledgeBaseSummary: "read:analytics",
+    backStacksResearch: "read:analytics",
     getClientFulfillmentOperations: "read:crm",
     getExecutiveFulfillmentOperationsOverview: "read:crm",
     getExecutiveFulfillmentOperationsBriefing: "read:crm",
