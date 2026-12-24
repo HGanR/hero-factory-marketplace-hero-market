@@ -1,6 +1,7 @@
 "use client";
 
 import { SkipperVaultControl } from "./SkipperVaultControl";
+import { BackStacksResearchCard } from "./BackStacksResearchCard";
 import { SkipperCommercialMockPanel } from "./SkipperCommercialMockPanel";
 import { SkipperGovernedAuthorityControl } from "./SkipperGovernedAuthorityControl";
 import { advanceTrustConversation, confirmedTrustAssignment, isTrustDelegationRequest, type TrustConversation } from "@/lib/skipper/conversational-trust";
@@ -3111,6 +3112,7 @@ export function ExecutiveAgentDashboard() {
             {!executiveRoutinesBusy && executiveRoutines.length === 0 ? (
               <p className="text-xs text-slate-500">No routines yet — daily briefing seed runs when you open this tab.</p>
             ) : null}
+            <BackStacksResearchCard />
             <div className="mt-8 border-t border-[#00A3FF]/15 pt-4">
               <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.22em] text-[#00A3FF]/90">Knowledge base</h2>
               {knowledgeError ? <p className="mb-2 text-xs text-amber-200">{knowledgeError}</p> : null}
