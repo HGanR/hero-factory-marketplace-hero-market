@@ -89,7 +89,19 @@ export function ExecutiveSkipperCommandStage({
         </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(180px,0.65fr)_minmax(0,1.55fr)_minmax(240px,0.85fr)] lg:items-stretch">
-          <aside className="order-2 max-h-[540px] overflow-auto rounded-sm border border-cyan-300/70 bg-gradient-to-br from-[#102b40] via-[#061322] to-[#17112e] p-3 shadow-[0_0_18px_#22d3ee55,inset_0_0_20px_#a855f733] lg:order-none"><h3 className="mb-3 text-lg font-semibold text-white">Command Modules</h3><div className="space-y-2">{EXECUTIVE_COMMAND_PROMPTS.map(p => <button key={p.id} type="button" onClick={() => onSelectPrompt?.(p.id)} aria-pressed={activePromptId === p.id} className={`block w-full rounded-md border px-3 py-2 text-left text-sm text-cyan-50 ${activePromptId === p.id ? "border-cyan-200 bg-cyan-500/20 shadow-[0_0_12px_#22d3ee88]" : "border-cyan-800 bg-[#071b2c] hover:border-cyan-300"}`}>{p.label}</button>)}</div></aside>
+          <aside className="order-2 max-h-[540px] overflow-auto rounded-sm border border-cyan-300/70 bg-gradient-to-br from-[#102b40] via-[#061322] to-[#17112e] p-3 shadow-[0_0_18px_#22d3ee55,inset_0_0_20px_#a855f733] lg:order-none"><h3 className="mb-3 text-lg font-semibold text-white">Command Modules</h3><div className="space-y-2">{EXECUTIVE_COMMAND_PROMPTS.map(p => {
+  const communicationIds: string[] = ["inbox_signals", "new_registrations", "conversations_signals", "bentley_campaign"];
+  if (p.id === "inbox_signals") return (
+    <details key="communications-sales" className="rounded-md border border-cyan-800 bg-[#071b2c] p-2">
+      <summary className="cursor-pointer px-1 py-1 text-sm font-semibold text-cyan-50">Communications &amp; Sales</summary>
+      <div className="mt-2 space-y-2">
+        {EXECUTIVE_COMMAND_PROMPTS.filter(p => communicationIds.includes(p.id)).map(p => <button key={p.id} type="button" onClick={() => onSelectPrompt?.(p.id)} aria-pressed={activePromptId === p.id} className={`block w-full rounded-md border px-3 py-2 text-left text-sm text-cyan-50 ${activePromptId === p.id ? "border-cyan-200 bg-cyan-500/20 shadow-[0_0_12px_#22d3ee88]" : "border-cyan-800 bg-[#071b2c] hover:border-cyan-300"}`}>{p.label}</button>)}
+      </div>
+    </details>
+  );
+  if (communicationIds.includes(p.id)) return null;
+  return <button key={p.id} type="button" onClick={() => onSelectPrompt?.(p.id)} aria-pressed={activePromptId === p.id} className={`block w-full rounded-md border px-3 py-2 text-left text-sm text-cyan-50 ${activePromptId === p.id ? "border-cyan-200 bg-cyan-500/20 shadow-[0_0_12px_#22d3ee88]" : "border-cyan-800 bg-[#071b2c] hover:border-cyan-300"}`}>{p.label}</button>;
+})}</div></aside>
           <div className="relative mx-auto flex min-h-[400px] w-full min-w-0 max-w-xl flex-col gap-3 lg:mx-0 lg:min-h-[540px] lg:max-w-none">
             <div
               className="pointer-events-none absolute -inset-2 rounded-[1.75rem] border opacity-70 transition-[border-color,box-shadow] duration-500 lg:-inset-3"
