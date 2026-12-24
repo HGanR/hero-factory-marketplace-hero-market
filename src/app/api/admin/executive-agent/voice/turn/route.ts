@@ -4,6 +4,7 @@ import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id
 import { getDb } from "@/lib/db";
 import type { ExecutiveOrchestratorResult } from "@/lib/executive-agent/executive-agent-orchestrator";
 import { runExecutiveOrchestrator } from "@/lib/executive-agent/executive-agent-orchestrator";
+import { parseBackStacksCommand } from "@/lib/executive-agent/backstacks-research";
 import {
   getExecutiveVoiceSessionForAdmin,
   getLatestExecutiveVoiceTurnForSession,
@@ -118,7 +119,11 @@ export async function POST(req: NextRequest) {
 
     let result: ExecutiveOrchestratorResult;
 
-    if (voiceClass.classification === "greeting_only") {
+    if (parseBackStacksCommand(transcript) !== null) {
+      result = await runExecutiveOrchestrator(db, {
+        adminUserId, prompt: transcript, mode: body.mode, dryRun: body.dryRun, source: "voice",
+      });
+    } else if (voiceClass.classification === "greeting_only") {
       const latestTurn = await getLatestExecutiveVoiceTurnForSession(db, sessionId, adminUserId);
       const greeting = handleSkipperVoiceGreeting(transcript, { isFreshSession: latestTurn == null });
       result = buildVoiceShortCircuitResult(greeting.answer, {
@@ -199,6 +204,7 @@ export async function POST(req: NextRequest) {
 
     const shortCircuit = result.plannerMeta.voiceShortCircuit;
     if (
+      parseBackStacksCommand(transcript) === null &&
       shortCircuit !== "fresh_greeting" &&
       shortCircuit !== "presence_greeting" &&
       shortCircuit !== "analytics_clarification" &&
