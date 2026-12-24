@@ -1,4 +1,5 @@
 import "server-only";
+import { parseBackStacksCommand, researchBackStacks, backStacksAnswer } from "./backstacks-research";
 
 import {
   isSkipperEmailRequest,
@@ -346,6 +347,38 @@ export async function runExecutiveOrchestrator(
     outputJson: null,
     approvalStatus: "not_required",
   });
+
+  const backStacksQuery = parseBackStacksCommand(input.prompt);
+  if (backStacksQuery !== null) {
+    let answer: string;
+    const insights: ExecutiveOrchestratorResult["insights"] = [];
+    if (!canInvokeReadTool("backStacksResearch", granted)) {
+      answer = "BackStacks research permission is required.";
+    } else if (input.dryRun) {
+      answer = "Dry run: BackStacks would query public research providers. No external requests were made.";
+    } else {
+      try {
+        const report = await researchBackStacks(backStacksQuery);
+        answer = backStacksAnswer(report);
+        insights.push({ title: "BackStacks", detail: answer, data: { ...report } });
+      } catch (error) {
+        answer = error instanceof Error ? error.message : "BackStacks could not complete research.";
+      }
+      await insertExecutiveAgentAuditLog(db, {
+        id: randomUUID(), adminUserId: input.adminUserId, prompt: input.prompt,
+        toolName: "backStacksResearch", actionType: "read_tool",
+        targetType: "platform", inputJson: JSON.stringify({ publicResearch: true }),
+        outputJson: JSON.stringify({ answer, providerResult: insights.length > 0 }).slice(0, 50000),
+        approvalStatus: "not_required",
+      });
+    }
+    return {
+      answer, insights, recommendedActions: [], todos: [], charts: [],
+      referencedClients: [], referencedAgents: [], requiresApproval: [],
+      plannerMeta: { reasoningMode: "deterministic", confidence: 1, proposedApprovalsCount: 0 },
+      suggestedMemoryItems: [],
+    };
+  }
 
   if (isSimpleExecutiveGreeting(input.prompt)) {
     return {
