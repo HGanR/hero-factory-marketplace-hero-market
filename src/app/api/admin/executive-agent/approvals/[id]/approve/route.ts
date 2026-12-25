@@ -1,4 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import {
+  validateWorkforceCreationConfirmation,
+} from "@/lib/executive-agent/workforce/workforce-creation-confirmation";
+import {
+  readWorkforceConfirmationBody,
+} from "@/lib/executive-agent/workforce/workforce-confirmation-body";
+
 import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id";
 import { getSchemaDb as getDb } from "@/lib/db";
 import { executeExecutiveAuthorizedAction } from "@/lib/executive-agent/executive-action-executors";
@@ -23,6 +30,41 @@ export async function POST(_req: NextRequest, ctx: RouteCtx) {
   if (!row) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
   if (row.status !== "pending") {
     return NextResponse.json({ error: "INVALID_STATE", message: "Only pending approvals can be approved." }, { status: 409 });
+  }
+
+  if (row.proposedAction === "createWorkforceAgent") {
+    const confirmation =
+      await readWorkforceConfirmationBody(_req);
+
+    const validated =
+      validateWorkforceCreationConfirmation(
+        adminUserId,
+        row,
+        confirmation
+      );
+
+    if (!validated.ok) {
+      return NextResponse.json(
+        {
+          error: validated.reason,
+          message:
+            "Review and confirm the exact pending workforce design.",
+        },
+        { status: 409 }
+      );
+    }
+
+    // Deliberate containment: confirmation does not
+    // authorize execution until database isolation
+    // and remaining runtime boundaries are verified.
+    return NextResponse.json(
+      {
+        error: "WORKFORCE_EXECUTION_DISABLED",
+        message:
+          "Design confirmation validated. Workforce execution remains disabled.",
+      },
+      { status: 409 }
+    );
   }
 
   const authority = await claimPersistedExecutionAuthority(
