@@ -2804,7 +2804,7 @@ export function ExecutiveAgentDashboard() {
 
       <div className="relative z-10 mx-auto max-w-[1920px] px-3 pb-[calc(9rem+env(safe-area-inset-bottom,0px))] pt-4 sm:px-6">
         <header className="mb-4 space-y-4 rounded-2xl border border-cyan-400/20 bg-slate-950/50 p-4 shadow-lg backdrop-blur-md">
-          {activeSubjectId === "site_builder" && (
+          {activeSubjectId === "command_center" && activeCommandPromptId === "agent_network" && (
             <ExecutiveAgentCommandCenter
               onSubmitWorkforceDesign={submitWorkforceDesign}
             />
