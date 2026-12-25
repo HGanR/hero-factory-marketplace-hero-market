@@ -1,6 +1,8 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
+import type { ExecutiveWorkforceIntelligence } from "@/lib/executive-agent/workforce/workforce-intelligence-reader";
 import { Mic } from "lucide-react";
 import { EXECUTIVE_COMMAND_PROMPTS } from "@/lib/executive-agent/executive-command-prompts";
 import type { ExecutiveOrbCanvasProps } from "./ExecutiveOrbCanvas";
@@ -51,6 +53,30 @@ export function ExecutiveSkipperCommandStage({
   onMicClick,
   cinematic,
 }: Props) {
+  const networkOpen = activePromptId === "agent_network";
+  const [network, setNetwork] = useState<ExecutiveWorkforceIntelligence | null>(null);
+  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+  const [networkError, setNetworkError] = useState("");
+  const [page, setPage] = useState(0);
+  useEffect(() => {
+    if (!networkOpen) return;
+    const controller = new AbortController();
+    setNetwork(null);
+    setNetworkError("");
+    setSelectedAgentId(null);
+    setPage(0);
+    fetch("/api/admin/executive-agent/workforce", {credentials:"same-origin",cache:"no-store",signal:controller.signal})
+      .then(async response => {
+        if (!response.ok) throw new Error("Unavailable");
+        const result: ExecutiveWorkforceIntelligence = await response.json();
+        if (result.readOnly !== true || !Array.isArray(result.workforce?.agents) || !Array.isArray(result.workforce?.visualAssets)) throw new Error("Unavailable");
+        if (!controller.signal.aborted) setNetwork(result);
+      }).catch(() => { if (!controller.signal.aborted) setNetworkError("Authorized workforce unavailable."); });
+    return () => controller.abort();
+  }, [networkOpen]);
+  const workforce = network?.workforce.agents.filter(agent => !["skipper","executive_admin"].includes(agent.name.trim().toLowerCase()) && agent.runtimeType !== "executive_admin") ?? [];
+  const visibleAgents = workforce.slice(page * 8, page * 8 + 8);
+  const selectedAgent = workforce.find(agent => agent.id === selectedAgentId);
   const displayIntensity = cinematic?.cinematicOrbIntensity ?? orbIntensity;
   const focusStyle = (cinematic?.commandFocusCssVars ?? {}) as CSSProperties;
   const orbVars = cinematic?.orbCssVars ?? {};
@@ -89,7 +115,7 @@ export function ExecutiveSkipperCommandStage({
         </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(180px,0.65fr)_minmax(0,1.55fr)_minmax(240px,0.85fr)] lg:items-stretch">
-          <aside className="order-2 max-h-[540px] overflow-auto rounded-sm border border-cyan-300/70 bg-gradient-to-br from-[#102b40] via-[#061322] to-[#17112e] p-3 shadow-[0_0_18px_#22d3ee55,inset_0_0_20px_#a855f733] lg:order-none"><h3 className="mb-3 text-lg font-semibold text-white">Command Modules</h3><div className="space-y-2">{EXECUTIVE_COMMAND_PROMPTS.map(p => <button key={p.id} type="button" onClick={() => onSelectPrompt?.(p.id)} aria-pressed={activePromptId === p.id} className={`block w-full rounded-md border px-3 py-2 text-left text-sm text-cyan-50 ${activePromptId === p.id ? "border-cyan-200 bg-cyan-500/20 shadow-[0_0_12px_#22d3ee88]" : "border-cyan-800 bg-[#071b2c] hover:border-cyan-300"}`}>{p.label}</button>)}</div></aside>
+          <aside className="order-2 max-h-[540px] overflow-auto rounded-sm border border-cyan-300/70 bg-gradient-to-br from-[#102b40] via-[#061322] to-[#17112e] p-3 shadow-[0_0_18px_#22d3ee55,inset_0_0_20px_#a855f733] lg:order-none"><h3 className="mb-3 text-lg font-semibold text-white">Command Modules</h3><div className="space-y-2">{EXECUTIVE_COMMAND_PROMPTS.map(p => <button key={p.id} type="button" onClick={() => onSelectPrompt?.(p.id)} aria-pressed={activePromptId === p.id} className={`block w-full rounded-md border px-3 py-2 text-left text-sm text-cyan-50 ${p.id === "agent_network" ? "border-yellow-300 bg-yellow-400/90 !text-slate-950 font-bold" : activePromptId === p.id ? "border-cyan-200 bg-cyan-500/20 shadow-[0_0_12px_#22d3ee88]" : "border-cyan-800 bg-[#071b2c] hover:border-cyan-300"}`}>{p.label}</button>)}</div></aside>
           <div className="relative mx-auto flex min-h-[400px] w-full min-w-0 max-w-xl flex-col gap-3 lg:mx-0 lg:min-h-[540px] lg:max-w-none">
             <div
               className="pointer-events-none absolute -inset-2 rounded-[1.75rem] border opacity-70 transition-[border-color,box-shadow] duration-500 lg:-inset-3"
@@ -103,13 +129,36 @@ export function ExecutiveSkipperCommandStage({
               <div className="relative min-h-[320px] w-full">
                 <div aria-hidden className="absolute inset-0 flex items-center justify-center overflow-hidden bg-[radial-gradient(ellipse_at_center,#10285b_0%,#050d20_55%,#020611_85%)]">
                   <div className="absolute bottom-[9%] h-[13%] w-[78%] rounded-[50%] border-2 border-cyan-300 shadow-[0_0_24px_#00e5ff,inset_0_0_22px_#8b5cf6]"/>
-                  <div className="relative aspect-square w-[min(72%,340px)] rounded-full border-2 border-cyan-100 bg-[radial-gradient(circle_at_30%_22%,#a5f3fc_0%,#0876b8_8%,#122357_35%,#100b35_70%,#7c3aed_100%)] shadow-[0_0_16px_#fff,0_0_38px_#22d3ee,0_0_70px_#7c3aed,inset_0_0_35px_#67e8f9]">
+                  <div className={`relative aspect-square ${networkOpen ? "w-[min(32%,180px)]" : "w-[min(72%,340px)]"} rounded-full border-2 border-cyan-100 bg-[radial-gradient(circle_at_30%_22%,#a5f3fc_0%,#0876b8_8%,#122357_35%,#100b35_70%,#7c3aed_100%)] shadow-[0_0_16px_#fff,0_0_38px_#22d3ee,0_0_70px_#7c3aed,inset_0_0_35px_#67e8f9]`}>
                     <div className="absolute inset-[-9%] rounded-full border border-dashed border-cyan-200/70 shadow-[0_0_18px_#22d3ee66]" style={{transform: "rotate(-22deg) scaleY(.88)"}}/><div className="absolute inset-[-16%] rounded-full border border-violet-400/50 shadow-[0_0_20px_#8b5cf655]" style={{transform: "rotate(28deg) scaleY(.75)"}}/><div className="absolute inset-[4%] rounded-full border-2 border-cyan-100/60 shadow-[inset_0_0_28px_#67e8f9,0_0_12px_#22d3ee]"/>{[0,1,2,3,4].map(i => <div key={i} className="absolute inset-[8%] rounded-full border border-cyan-300/60 shadow-[0_0_8px_#22d3ee]" style={{transform: `rotate(${i*36}deg) scaleX(.45)`}} />)}
                   </div>
                   <div className="absolute inset-x-[5%] flex h-[35%] items-center justify-center gap-[3px]">
                     {Array.from({length:49},(_,i) => { const wave=cinematic?.voiceWaveform ?? []; const v=wave.length ? Math.max(0,Math.min(1,wave[i%wave.length] ?? 0)) : 0; return <span key={i} className="w-[3px] rounded-full bg-cyan-100 shadow-[0_0_8px_#22d3ee,0_0_14px_#a855f7] transition-[height] duration-75" style={{height:`${Math.max(3,v*100)}%`}}/>; })}
                   </div>
                 </div>
+                {networkOpen && (
+                  <div className="absolute inset-0 z-10">
+                    <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                      {visibleAgents.map((agent,i) => {
+                        const angle = i * Math.PI * 2 / visibleAgents.length - Math.PI / 2;
+                        return <line key={agent.id} x1="50" y1="50" x2={50+36*Math.cos(angle)} y2={50+35*Math.sin(angle)} stroke={selectedAgentId===agent.id?"#facc15":"#38bdf8"} strokeWidth=".35" />;
+                      })}
+                    </svg>
+                    {visibleAgents.map((agent,i) => {
+                      const angle = i * Math.PI * 2 / visibleAgents.length - Math.PI / 2;
+                      const portrait = network?.workforce.visualAssets.find(asset => asset.agentId===agent.id)?.profile.status==="available";
+                      return <button key={agent.id} type="button" aria-pressed={selectedAgentId===agent.id} onClick={()=>setSelectedAgentId(agent.id)} style={{left:`${50+36*Math.cos(angle)}%`,top:`${50+35*Math.sin(angle)}%`}} className={`absolute flex w-[25%] -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-md border bg-slate-950/95 p-1 text-left text-[10px] ${selectedAgentId===agent.id?"border-yellow-300":"border-cyan-500/60"}`}>
+                        {portrait && <img className="h-8 w-8 shrink-0 rounded object-cover" src={`/api/admin/executive-agent/workforce/portrait?agentId=${encodeURIComponent(agent.id)}`} alt="" />}
+                        <span className="min-w-0 break-words text-cyan-100">{agent.name}<span className="block text-slate-400">{agent.status}</span></span>
+                      </button>;
+                    })}
+                    <button type="button" onClick={()=>setSelectedAgentId(null)} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded bg-slate-950/80 px-2 py-1 text-xs font-bold tracking-widest text-white">SKIPPER</button>
+                    <div className="absolute bottom-1 left-1 right-1 flex flex-wrap items-center justify-center gap-2 text-[10px] text-cyan-200">
+                      {networkError || (!network ? "Loading authorized agents…" : workforce.length===0 ? "No authorized agent records" : "Registry connections · not live execution")}
+                      {workforce.length>8 && <><button type="button" disabled={page===0} onClick={()=>setPage(p=>p-1)}>Previous</button><span>{page+1}/{Math.ceil(workforce.length/8)}</span><button type="button" disabled={(page+1)*8>=workforce.length} onClick={()=>setPage(p=>p+1)}>Next</button></>}
+                    </div>
+                  </div>
+                )}
                 {cinematic ? (
                   <ExecutiveOperationalPulse
                     pulseKind={cinematic.orbPulseKind}
@@ -172,7 +221,18 @@ export function ExecutiveSkipperCommandStage({
               hudStyle={cinematic?.hudStyle}
               fillHeight
             >
-              {hudContent}
+              {networkOpen && selectedAgent ? (
+                <section className="space-y-3 rounded-lg border border-cyan-400/30 p-3 text-sm text-slate-200">
+                  <h3 className="text-lg font-semibold text-cyan-100">{selectedAgent.name}</h3>
+                  <p>{selectedAgent.description ?? "No recorded description"}</p>
+                  <p>Runtime: {selectedAgent.runtimeType ?? "Unknown"}</p>
+                  <p>Recorded status: {selectedAgent.status}</p>
+                  <p>Building bindings: {selectedAgent.assignmentStatus}</p>
+                  {selectedAgent.assignments.map(binding=><p key={binding.id} className="break-all text-xs">{binding.worldId} / {binding.buildingId}</p>)}
+                  <p className="text-xs text-slate-400">Read-only registry. Live execution, knowledge and permissions are not established by this view.</p>
+                  <button type="button" onClick={()=>setSelectedAgentId(null)} className="rounded border border-cyan-400/40 px-2 py-1">Return to executive overview</button>
+                </section>
+              ) : hudContent}
             </ExecutiveDynamicHudDisplay>
           </div>
         </div>
