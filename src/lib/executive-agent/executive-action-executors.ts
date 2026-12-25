@@ -2,6 +2,11 @@ import { createOrdinaryAgentId } from "@/lib/executive-agent/workforce/workforce
 import "server-only";
 
 import {
+  validateWorkforceCreationApproval,
+} from "./workforce/workforce-creation-approval";
+
+
+import {
   createWorkforceAgentId,
 } from "./workforce/workforce-identity";
 
@@ -1310,6 +1315,36 @@ async function executeExecutiveApprovedAction(
       result,
     });
     return result;
+  }
+
+  if (action === "createWorkforceAgent") {
+    const validated =
+      validateWorkforceCreationApproval(
+        adminUserId,
+        approval
+      );
+
+    if (!validated.ok) {
+      const result: ExecutiveActionExecutorResult = {
+        ok: false,
+        status: "failed",
+        message: validated.message,
+      };
+
+      await auditExecutor(db, {
+        adminUserId,
+        approvalId: approval.id,
+        proposedAction: action,
+        targetType: approval.targetType,
+        targetId: approval.targetId,
+        payloadJson: approval.payloadJson,
+        result,
+      });
+
+      return result;
+    }
+
+    payload = validated.payload;
   }
 
   const exec = EXECUTIVE_ACTION_EXECUTORS[action];
