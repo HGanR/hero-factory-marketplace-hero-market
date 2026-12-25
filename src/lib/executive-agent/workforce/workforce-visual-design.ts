@@ -1,6 +1,6 @@
 import {
   WorkforceAgentCreationPayloadSchema,
-} from "./workforce-agent-persistence";
+} from "./workforce-creation-schema";
 
 import {
   WORKFORCE_CREATION_COMMAND,

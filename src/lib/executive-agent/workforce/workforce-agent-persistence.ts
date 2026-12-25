@@ -2,13 +2,17 @@ import { assertGovernedCreationIdentity } from "./workforce-creation-identity";
 import { z } from "zod";
 import {
   buildWorkforceAgentDraft,
-  WorkforceAgentDesignSchema,
 } from "./workforce-agent-design";
 
-export const WorkforceAgentCreationPayloadSchema =
-  z.object({
-    design: WorkforceAgentDesignSchema,
-  }).strict();
+import {
+  WorkforceAgentCreationPayloadSchema,
+} from "./workforce-creation-schema";
+
+export {
+  WorkforceAgentCreationPayloadSchema,
+} from "./workforce-creation-schema";
+
+
 
 const IdentitySchema = z.object({
   agentId: z.string().uuid().refine(value => {
