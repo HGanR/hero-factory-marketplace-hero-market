@@ -6,14 +6,14 @@ import type { MySql2Database } from "drizzle-orm/mysql2";
 import * as schema from "@/lib/db/schema";
 import { executiveAgentAuditLogs } from "@/lib/db/schema";
 import {
-  executeExecutiveApprovedAction,
+  executeExecutiveAuthorizedAction,
   type ExecutiveActionExecutorResult,
 } from "@/lib/executive-agent/executive-action-executors";
 import {
-  claimExecutiveApproval,
   getExecutiveApprovalById,
   setExecutiveApprovalStatus,
 } from "@/lib/executive-agent/executive-agent-approvals-store";
+import { claimPersistedExecutionAuthority } from "./executive-persisted-authority";
 import { insertExecutiveAgentAuditLog } from "@/lib/executive-agent/executive-agent-audit";
 import {
   buildAutomationMeta,
@@ -61,7 +61,8 @@ export async function executeGovernedAutomationForAdmin(
   | AutomationExecutionResult
   | { ok: false; error: string; code: string; httpStatus: number; policyValidation?: unknown }
 > {
-  const row = await getExecutiveApprovalById(db, input.approvalId, input.adminUserId);
+  const stored = await getExecutiveApprovalById(db, input.approvalId, input.adminUserId);
+  const row = stored ? Object.freeze({ ...stored }) : null;
   if (!row) {
     return { ok: false, error: "NOT_FOUND", code: "NOT_FOUND", httpStatus: 404 };
   }
@@ -118,8 +119,11 @@ export async function executeGovernedAutomationForAdmin(
   // The conditional UPDATE is the concurrency boundary. Validation above is
   // intentionally performed before claiming so policy denials do not consume
   // an approval; only one request can transition pending -> approved.
-  const claimed = await claimExecutiveApproval(db, row.id, input.adminUserId);
-  if (!claimed) {
+  const authority = await claimPersistedExecutionAuthority(db, {
+    adminUserId: input.adminUserId,
+    reviewedApproval: row,
+  });
+  if (!authority) {
     return {
       ok: false,
       error: "This approval is no longer pending or has already been claimed.",
@@ -132,9 +136,9 @@ export async function executeGovernedAutomationForAdmin(
   // executor exceptions into a terminal failed result so the claim is closed.
   let exec: ExecutiveActionExecutorResult;
   try {
-    exec = await executeExecutiveApprovedAction(db, {
+    exec = await executeExecutiveAuthorizedAction(db, {
       adminUserId: input.adminUserId,
-      approval: { ...row, status: "approved" },
+      authority,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unexpected execution failure.";
