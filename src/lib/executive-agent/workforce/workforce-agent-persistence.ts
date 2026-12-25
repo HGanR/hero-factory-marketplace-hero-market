@@ -1,0 +1,49 @@
+import { z } from "zod";
+import {
+  buildWorkforceAgentDraft,
+  WorkforceAgentDesignSchema,
+} from "./workforce-agent-design";
+
+export const WorkforceAgentCreationPayloadSchema =
+  z.object({
+    design: WorkforceAgentDesignSchema,
+  }).strict();
+
+const IdentitySchema = z.object({
+  agentId: z.string().uuid(),
+  adminUserId: z.number().int().positive()
+    .max(Number.MAX_SAFE_INTEGER),
+}).strict();
+
+export function buildWorkforceAgentInsert(
+  identity: unknown,
+  raw: unknown
+) {
+  const scope = IdentitySchema.parse(identity);
+
+  const payload =
+    WorkforceAgentCreationPayloadSchema.parse(raw);
+
+  const draft = buildWorkforceAgentDraft(payload.design);
+
+  return {
+    id: scope.agentId,
+    userId: scope.adminUserId,
+    name: draft.name,
+    description: draft.description,
+    systemPrompt: draft.systemPrompt,
+    agentRuntimeType: draft.agentRuntimeType,
+    status: "draft" as const,
+    toolsJson: JSON.stringify({
+      permissions: [],
+      knowledgeSources: [],
+      workforceGovernance: {
+        version: draft.version,
+        role: draft.role,
+        activationRequiresSeparateApproval: true,
+        buildingAssignmentRequiresSeparateApproval: true,
+        operationalAuthority: false,
+      },
+    }),
+  };
+}
