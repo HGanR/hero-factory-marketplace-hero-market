@@ -1,9 +1,15 @@
+
+import {
+  collectWorkforceTransactionEvidence,
+} from "./workforce-transaction-evidence";
+
 import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
   verifyWorkforceWriteConnection,
   transferVerifiedWorkforceOwnership,
+  transferVerifiedWorkforceLifecycle,
   type WorkforceWriteConnectionPort,
 } from "./workforce-write-connection";
 
@@ -1036,4 +1042,399 @@ test("transaction ownership itself cannot be transferred again", async () => {
   );
 
   assert.equal(owner.retire(), true);
+});
+
+test("fabricated lifecycle capability is rejected", () => {
+  for (const value of [
+    null,
+    undefined,
+    {},
+    [],
+    true,
+    1,
+    "verified",
+    Object.freeze({
+      mutationAuthorized: false,
+      operationalAuthority: false,
+      retire() {},
+    }),
+  ]) {
+    assert.equal(
+      transferVerifiedWorkforceLifecycle(value),
+      null
+    );
+  }
+});
+
+test("copied and proxied capabilities cannot transfer lifecycle", async () => {
+  const f = fixture();
+
+  const verified =
+    await verifyWorkforceWriteConnection(
+      environment,
+      f.connect
+    );
+
+  assert.equal(
+    transferVerifiedWorkforceLifecycle({
+      ...verified,
+    }),
+    null
+  );
+
+  assert.equal(
+    transferVerifiedWorkforceLifecycle(
+      new Proxy(verified, {})
+    ),
+    null
+  );
+
+  verified.retire();
+});
+
+test("verified lifecycle transfer is single-use", async () => {
+  const f = fixture();
+
+  const verified =
+    await verifyWorkforceWriteConnection(
+      environment,
+      f.connect
+    );
+
+  const lifecycle =
+    transferVerifiedWorkforceLifecycle(verified);
+
+  assert.ok(lifecycle);
+
+  assert.equal(
+    transferVerifiedWorkforceLifecycle(verified),
+    null
+  );
+
+  assert.equal(
+    transferVerifiedWorkforceOwnership(verified),
+    null
+  );
+
+  lifecycle.destroy();
+});
+
+test("ordinary ownership transfer prevents lifecycle transfer", async () => {
+  const f = fixture();
+
+  const verified =
+    await verifyWorkforceWriteConnection(
+      environment,
+      f.connect
+    );
+
+  const owner =
+    transferVerifiedWorkforceOwnership(verified);
+
+  assert.ok(owner);
+
+  assert.equal(
+    transferVerifiedWorkforceLifecycle(verified),
+    null
+  );
+
+  assert.equal(owner.retire(), true);
+});
+
+test("retired verification cannot transfer lifecycle", async () => {
+  const f = fixture();
+
+  const verified =
+    await verifyWorkforceWriteConnection(
+      environment,
+      f.connect
+    );
+
+  verified.retire();
+
+  assert.equal(
+    transferVerifiedWorkforceLifecycle(verified),
+    null
+  );
+
+  assert.equal(
+    f.events.filter(e => e === "terminate").length,
+    1
+  );
+});
+
+test("previous verification owner cannot interrupt lifecycle", async () => {
+  const f = fixture();
+
+  const verified =
+    await verifyWorkforceWriteConnection(
+      environment,
+      f.connect
+    );
+
+  const lifecycle =
+    transferVerifiedWorkforceLifecycle(verified);
+
+  assert.ok(lifecycle);
+
+  await lifecycle.beginTransaction();
+
+  verified.retire();
+
+  assert.equal(
+    f.events.includes("terminate"),
+    false
+  );
+
+  await lifecycle.rollback();
+  await lifecycle.end();
+
+  assert.equal(
+    f.events.filter(e => e === "terminate").length,
+    1
+  );
+});
+
+test("verified lifecycle exposes no SQL interface", async () => {
+  const f = fixture();
+
+  const verified =
+    await verifyWorkforceWriteConnection(
+      environment,
+      f.connect
+    );
+
+  const lifecycle =
+    transferVerifiedWorkforceLifecycle(verified);
+
+  assert.ok(lifecycle);
+  assert.ok(Object.isFrozen(lifecycle));
+
+  assert.deepEqual(
+    Object.keys(lifecycle).sort(),
+    [
+      "beginTransaction",
+      "commit",
+      "rollback",
+      "end",
+      "destroy",
+    ].sort()
+  );
+
+  for (const property of [
+    "connection",
+    "query",
+    "execute",
+    "owner",
+    "credentials",
+  ]) {
+    assert.equal(property in lifecycle, false);
+  }
+
+  lifecycle.destroy();
+});
+
+test("competing ownership and lifecycle transfers have one winner", async () => {
+  const f = fixture();
+
+  const verified =
+    await verifyWorkforceWriteConnection(
+      environment,
+      f.connect
+    );
+
+  const results = await Promise.all(
+    Array.from(
+      { length: 50 },
+      async (_, index) => index % 2 === 0
+        ? transferVerifiedWorkforceLifecycle(
+            verified
+          )
+        : transferVerifiedWorkforceOwnership(
+            verified
+          )
+    )
+  );
+
+  const winners = results.filter(
+    value => value !== null
+  );
+
+  assert.equal(winners.length, 1);
+
+  const winner = winners[0]!;
+
+  if ("destroy" in winner) {
+    winner.destroy();
+  } else {
+    assert.equal(winner.retire(), true);
+  }
+
+  assert.equal(
+    f.events.filter(e => e === "terminate").length,
+    1
+  );
+});
+
+test("verified lifecycle preserves independent driver binding", async () => {
+  const first = fixture();
+  const second = fixture();
+
+  const a =
+    await verifyWorkforceWriteConnection(
+      environment,
+      first.connect
+    );
+
+  const b =
+    await verifyWorkforceWriteConnection(
+      environment,
+      second.connect
+    );
+
+  const lifecycleA =
+    transferVerifiedWorkforceLifecycle(a);
+
+  const lifecycleB =
+    transferVerifiedWorkforceLifecycle(b);
+
+  assert.ok(lifecycleA);
+  assert.ok(lifecycleB);
+
+  await lifecycleA.beginTransaction();
+
+  assert.equal(
+    second.events.includes("begin"),
+    false
+  );
+
+  lifecycleA.destroy();
+
+  assert.equal(
+    second.events.includes("terminate"),
+    false
+  );
+
+  lifecycleB.destroy();
+});
+
+test("verified lifecycle integrates with collector using simulated mutation", async () => {
+  const f = fixture();
+
+  const verified =
+    await verifyWorkforceWriteConnection(
+      environment,
+      f.connect
+    );
+
+  const lifecycle =
+    transferVerifiedWorkforceLifecycle(verified);
+
+  assert.ok(lifecycle);
+
+  const result =
+    await collectWorkforceTransactionEvidence(
+      lifecycle,
+      async () => {
+        f.events.push("simulated-mutation");
+        return 1;
+      }
+    );
+
+  assert.equal(result.status, "committed");
+  assert.equal(result.credentialIssuanceAuthorized, false);
+  assert.equal(result.operationalAuthority, false);
+
+  assert.deepEqual(f.events, [
+    "connect",
+    "SELECT DATABASE() AS db, CURRENT_USER() AS account",
+    "SHOW SESSION STATUS LIKE 'Ssl_cipher'",
+    "begin",
+    "simulated-mutation",
+    "commit",
+    "end",
+    "terminate",
+  ]);
+});
+
+test("verified lifecycle collector rolls back unexpected affected rows", async () => {
+  const f = fixture();
+
+  const verified =
+    await verifyWorkforceWriteConnection(
+      environment,
+      f.connect
+    );
+
+  const lifecycle =
+    transferVerifiedWorkforceLifecycle(verified);
+
+  assert.ok(lifecycle);
+
+  const result =
+    await collectWorkforceTransactionEvidence(
+      lifecycle,
+      async () => 0
+    );
+
+  assert.equal(result.status, "rejected");
+  assert.equal(result.committed, false);
+
+  assert.equal(
+    f.events.includes("commit"),
+    false
+  );
+
+  assert.deepEqual(
+    f.events.slice(-4),
+    [
+      "begin",
+      "rollback",
+      "end",
+      "terminate",
+    ]
+  );
+});
+
+test("verified lifecycle retirement failure preserves acknowledged commit", async () => {
+  const f = fixture({
+    failTermination: true,
+  });
+
+  const verified =
+    await verifyWorkforceWriteConnection(
+      environment,
+      f.connect
+    );
+
+  const lifecycle =
+    transferVerifiedWorkforceLifecycle(verified);
+
+  assert.ok(lifecycle);
+
+  const result =
+    await collectWorkforceTransactionEvidence(
+      lifecycle,
+      async () => 1
+    );
+
+  assert.equal(
+    result.status,
+    "committed-cleanup-failed"
+  );
+
+  assert.equal(result.committed, true);
+  assert.equal(result.reconciliationRequired, true);
+  assert.equal(result.automaticRetryAllowed, false);
+  assert.equal(result.credentialIssuanceAuthorized, false);
+
+  assert.equal(
+    transferVerifiedWorkforceLifecycle(verified),
+    null
+  );
+
+  assert.equal(
+    f.events.filter(e => e === "terminate").length,
+    1
+  );
 });

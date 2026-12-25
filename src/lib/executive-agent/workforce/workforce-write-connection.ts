@@ -1,6 +1,10 @@
 import "server-only";
 
 import {
+  createWorkforceTransactionLifecycle,
+} from "./workforce-transaction-lifecycle";
+
+import {
   createWorkforceTransactionHandoff,
   type WorkforceHandoff,
   type WorkforceTransactionOwnership,
@@ -62,9 +66,14 @@ const claimedConnections = new WeakSet<object>();
 
 // Only capabilities issued by this verification boundary
 // may transfer ownership. Structural copies are rejected.
+type VerifiedOwnershipRecord = Readonly<{
+  ownership: WorkforceHandoff;
+  connection: WorkforceWriteConnectionPort;
+}>;
+
 const verifiedOwnership = new WeakMap<
   VerifiedWorkforceWriteConnection,
-  WorkforceHandoff
+  VerifiedOwnershipRecord
 >();
 
 /**
@@ -91,7 +100,54 @@ export function transferVerifiedWorkforceOwnership(
     return null;
   }
 
-  return capability.handoff();
+  return capability.ownership.handoff();
+}
+
+/**
+ * Internal, single-use lifecycle transfer.
+ *
+ * The driver and ownership capability originate from
+ * the same private verification record.
+ *
+ * No caller-supplied driver, SQL, mutation callback,
+ * or credential issuance authority is accepted.
+ *
+ * Not connected to a live execution path.
+ */
+export function transferVerifiedWorkforceLifecycle(
+  verified: unknown
+): WorkforceTransactionPort | null {
+  if (
+    !verified ||
+    typeof verified !== "object"
+  ) {
+    return null;
+  }
+
+  const record = verifiedOwnership.get(
+    verified as VerifiedWorkforceWriteConnection
+  );
+
+  if (!record) {
+    return null;
+  }
+
+  const owner = record.ownership.handoff();
+
+  if (!owner) {
+    return null;
+  }
+
+  try {
+    return createWorkforceTransactionLifecycle(
+      record.connection,
+      owner
+    );
+  } catch {
+    owner.retire();
+
+    throw unavailable();
+  }
 }
 
 function claimConnection(
@@ -242,7 +298,13 @@ export async function verifyWorkforceWriteConnection(
       },
     });
 
-    verifiedOwnership.set(verified, ownership);
+    verifiedOwnership.set(
+      verified,
+      Object.freeze({
+        ownership,
+        connection,
+      })
+    );
 
     return verified;
 
