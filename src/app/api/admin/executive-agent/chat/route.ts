@@ -5,6 +5,10 @@ import { ExecutiveChatBodySchema } from "@/lib/executive-agent/executive-agent-c
 import { runExecutiveOrchestrator } from "@/lib/executive-agent/executive-agent-orchestrator";
 import { insertExecutiveQuestionHistory } from "@/lib/executive-agent/executive-question-history-store";
 import { z } from "zod";
+import {
+  evaluateWorkforceDryRun,
+} from "@/lib/executive-agent/workforce/workforce-dry-run";
+
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +20,19 @@ export async function POST(req: NextRequest) {
   try {
     const json = await req.json();
     const body = ExecutiveChatBodySchema.parse(json);
+
+    // Workforce design validation must not invoke the
+    // general orchestrator or persist question history.
+    const workforceDryRun = evaluateWorkforceDryRun(body);
+
+    if (workforceDryRun !== null) {
+      return NextResponse.json(workforceDryRun, {
+        headers: {
+          "Cache-Control": "private, no-store",
+        },
+      });
+    }
+
     const db = await getDb();
     const result = await runExecutiveOrchestrator(db, {
       adminUserId,
