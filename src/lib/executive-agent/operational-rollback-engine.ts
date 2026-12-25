@@ -1,13 +1,7 @@
 import "server-only";
 
-import { eq } from "drizzle-orm";
 import type { MySql2Database } from "drizzle-orm/mysql2";
-import * as schema from "@/lib/db/schema";
-import { executiveOperationalTasks } from "@/lib/db/schema";
-import {
-  parseTaskCoordinationMetadata,
-  serializeTaskCoordinationMetadata,
-} from "@/lib/executive-agent/operator-task-metadata";
+import type * as schema from "@/lib/db/schema";
 import type { RollbackStrategy } from "@/lib/executive-agent/executive-automation-types";
 import { buildRollbackStrategy } from "@/lib/executive-agent/reversible-operational-actions";
 
@@ -28,106 +22,27 @@ export type RollbackExecutionResult = {
   rollbackStrategy: RollbackStrategy;
 };
 
+/**
+ * Temporary fail-closed containment.
+ *
+ * Operational rollback requires independently persisted
+ * authorization, replay protection, original execution
+ * provenance and conditional task-state mutation.
+ *
+ * Until those boundaries are implemented and validated,
+ * this engine must not read or modify operational records.
+ */
 export async function executeOperationalRollback(
   db: Db,
   input: RollbackExecutionInput
 ): Promise<RollbackExecutionResult> {
+  void db;
+
   const strategy = buildRollbackStrategy(input.proposedAction);
 
-  if (!strategy.reversible) {
-    return {
-      ok: false,
-      message: strategy.limitations[0] ?? "Action is not reversible.",
-      partial: false,
-      rollbackStrategy: strategy,
-    };
-  }
-
-  if (input.proposedAction === "delegateOperationalTask") {
-    return revertTaskCoordination(db, input, strategy, "delegation");
-  }
-
-  if (input.proposedAction === "escalateOperationalTask") {
-    return revertTaskCoordination(db, input, strategy, "escalation");
-  }
-
   return {
-    ok: true,
-    message: "Execution marked reversed in audit — physical records retained per policy.",
-    partial: true,
-    rollbackStrategy: strategy,
-  };
-}
-
-async function revertTaskCoordination(
-  db: Db,
-  input: RollbackExecutionInput,
-  strategy: RollbackStrategy,
-  block: "delegation" | "escalation"
-): Promise<RollbackExecutionResult> {
-  let taskId: string | null = null;
-  try {
-    const payload = JSON.parse(input.payloadJson) as { taskId?: string };
-    taskId = payload.taskId ?? null;
-  } catch {
-    taskId = null;
-  }
-
-  if (!taskId) {
-    return {
-      ok: false,
-      message: "Rollback failed — taskId missing from execution payload.",
-      partial: false,
-      rollbackStrategy: strategy,
-    };
-  }
-
-  const [row] = await db
-    .select()
-    .from(executiveOperationalTasks)
-    .where(eq(executiveOperationalTasks.id, taskId))
-    .limit(1);
-
-  if (!row || row.adminUserId !== input.adminUserId) {
-    return {
-      ok: false,
-      message: "Rollback failed — task not found for this desk.",
-      partial: false,
-      rollbackStrategy: strategy,
-    };
-  }
-
-  const meta = parseTaskCoordinationMetadata(row.metadataJson);
-  const coordination = block === "delegation" ? meta.delegation : meta.escalation;
-
-  if (coordination?.acceptedAt) {
-    return {
-      ok: false,
-      message: "Partial rollback only — delegation/escalation was already accepted by operator.",
-      partial: true,
-      rollbackStrategy: strategy,
-    };
-  }
-
-  if (block === "delegation") {
-    delete meta.delegation;
-    if (meta.lastCoordinationAction === "delegate") delete meta.lastCoordinationAction;
-  } else {
-    delete meta.escalation;
-    if (meta.lastCoordinationAction === "escalate") delete meta.lastCoordinationAction;
-  }
-
-  await db
-    .update(executiveOperationalTasks)
-    .set({
-      metadataJson: serializeTaskCoordinationMetadata(meta),
-      updatedAt: new Date(),
-    })
-    .where(eq(executiveOperationalTasks.id, taskId));
-
-  return {
-    ok: true,
-    message: `${block} coordination metadata reverted for task ${taskId.slice(0, 8)}.`,
+    ok: false,
+    message: "Operational rollback is temporarily disabled pending governed rollback authorization. No operational records were changed.",
     partial: false,
     rollbackStrategy: strategy,
   };
