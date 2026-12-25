@@ -105,16 +105,29 @@ export async function setExecutiveApprovalStatus(
   }
 }
 
-/** A pending action may be claimed by exactly one HTTP request or worker. */
+/** Retired compatibility function. Never grants execution authority. */
 export async function claimExecutiveApproval(
   db: MySql2Database<typeof schema>, id: string, adminUserId: number
 ): Promise<boolean> {
-  return transitionPendingExecutiveApproval(db,id,adminUserId,"approved");
+  void db;
+  void id;
+  void adminUserId;
+  return false;
 }
 export async function transitionPendingExecutiveApproval(
   db: MySql2Database<typeof schema>, id: string, adminUserId: number, status: "approved" | "rejected"
 ): Promise<boolean> {
-  const [result] = await db.update(executiveAgentApprovals).set({status})
+  if (
+    status !== "rejected" ||
+    !Number.isSafeInteger(adminUserId) ||
+    adminUserId <= 0 ||
+    typeof id !== "string" ||
+    !id.trim()
+  ) {
+    return false;
+  }
+
+  const [result] = await db.update(executiveAgentApprovals).set({status: "rejected"})
     .where(and(eq(executiveAgentApprovals.id,id),eq(executiveAgentApprovals.adminUserId,adminUserId),eq(executiveAgentApprovals.status,"pending"),isNull(executiveAgentApprovals.executedAt)));
   return result.affectedRows === 1;
 }

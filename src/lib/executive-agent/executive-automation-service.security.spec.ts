@@ -31,7 +31,7 @@ describe("governed automation approval execution security", () => {
     }
   });
 
-  it("allows only one concurrent claimant against the atomic pending-state update", async () => {
+  it("blocks all concurrent callers of the retired claim helper", async () => {
     let status: "pending" | "approved" = "pending";
     const db = {
       update: () => ({
@@ -51,9 +51,9 @@ describe("governed automation approval execution security", () => {
       claimExecutiveApproval(db, "approval-1", 11),
     ]);
 
-    assert.equal(results.filter(Boolean).length, 1);
-    assert.equal(results.filter((result) => !result).length, 1);
-    assert.equal(status, "approved");
+    assert.equal(results.filter(Boolean).length, 0);
+    assert.equal(results.filter((result) => !result).length, 2);
+    assert.equal(status, "pending");
   });
 
   it("rejects a repeated execution after the approval has been claimed", () => {
@@ -73,7 +73,10 @@ describe("governed automation approval execution security", () => {
   });
 
   it("claims only pending approvals with one conditional database update", () => {
-    assert.match(storeSource, /claimExecutiveApproval[\s\S]*?transitionPendingExecutiveApproval/);
+    assert.match(
+      storeSource,
+      /claimExecutiveApproval[\s\S]*?return false;/
+    );
     assert.match(
       storeSource,
       /eq\(executiveAgentApprovals\.status,\s*"pending"\)[\s\S]*?affectedRows\s*===\s*1/,

@@ -168,7 +168,7 @@ describe("Executive terminal approval states", () => {
 
     assert.equal(
       await transitionPendingExecutiveApproval(
-        f.db, "approval-1", 11, "approved"
+        f.db, "approval-1", 11, "rejected"
       ),
       false
     );
@@ -185,7 +185,7 @@ describe("Executive terminal approval states", () => {
 
     const body = src.slice(
       src.indexOf("export async function setExecutiveApprovalStatus"),
-      src.indexOf("/** A pending action may be claimed")
+      src.indexOf("/** Retired compatibility function")
     );
 
     assert.match(
