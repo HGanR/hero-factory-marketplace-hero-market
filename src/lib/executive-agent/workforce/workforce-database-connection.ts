@@ -103,7 +103,13 @@ export async function withVerifiedWorkforceConnection<
       identity
     );
 
-    await connection.end();
+    // Graceful cleanup must not leave a workforce request
+    // suspended indefinitely. A failed or timed-out close
+    // enters the existing fail-closed destruction path.
+    await withWorkforceVerificationDeadline(
+      () => verifiedConnection.end()
+    );
+
     connection = undefined;
 
     return result;
