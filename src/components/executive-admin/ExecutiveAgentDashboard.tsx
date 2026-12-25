@@ -78,6 +78,9 @@ import {
 } from "@/lib/executive-agent/executive-audio-presence";
 import { resolveVoiceOperationalQuery } from "@/lib/executive-agent/executive-voice-operational-phrases";
 import ExecutiveAgentCommandCenter from "./ExecutiveAgentCommandCenter";
+import {
+  prepareWorkforceStudioSubmission,
+} from "@/lib/executive-agent/workforce/workforce-studio-submission";
 
 
 type ExecutiveOrbMode = ExecutiveOrbCanvasProps["mode"];
@@ -1694,6 +1697,63 @@ export function ExecutiveAgentDashboard() {
     trustConversationRef.current=next.state;
     return next.answer;
   },[dryRun]);
+  const submitWorkforceDesign = useCallback(
+    async (command: string): Promise<string> => {
+      const body = prepareWorkforceStudioSubmission(command);
+
+      if (!body) {
+        throw new Error("Invalid workforce design.");
+      }
+
+      const controller = new AbortController();
+      const timeout = window.setTimeout(
+        () => controller.abort(),
+        30000
+      );
+
+      try {
+        const response = await fetch(
+          "/api/admin/executive-agent/chat",
+          {
+            method: "POST",
+            credentials: "include",
+            cache: "no-store",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(body),
+            signal: controller.signal,
+          }
+        );
+
+        const result = await response.json().catch(
+          () => null
+        );
+
+        if (
+          !response.ok ||
+          !result ||
+          typeof result.answer !== "string"
+        ) {
+          throw new Error(
+            "SKIPPER design validation unavailable."
+          );
+        }
+
+        setChatResult(result as ChatResult);
+        setLastChatTurn({
+          prompt: command,
+          answer: result.answer.trim(),
+        });
+
+        return result.answer;
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    },
+    []
+  );
+
   const sendChat = useCallback(async () => {
     const p = prompt.trim();
     if (!p) return;
@@ -2745,7 +2805,9 @@ export function ExecutiveAgentDashboard() {
       <div className="relative z-10 mx-auto max-w-[1920px] px-3 pb-[calc(9rem+env(safe-area-inset-bottom,0px))] pt-4 sm:px-6">
         <header className="mb-4 space-y-4 rounded-2xl border border-cyan-400/20 bg-slate-950/50 p-4 shadow-lg backdrop-blur-md">
           {activeSubjectId === "site_builder" && (
-            <ExecutiveAgentCommandCenter />
+            <ExecutiveAgentCommandCenter
+              onSubmitWorkforceDesign={submitWorkforceDesign}
+            />
           )}
           <div className="flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between">
             <div>

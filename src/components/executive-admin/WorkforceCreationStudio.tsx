@@ -1,6 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import type {
+  WorkforceStudioSubmit,
+} from "@/lib/executive-agent/workforce/workforce-studio-submission";
 
 import {
   prepareVisualWorkforceDesign,
@@ -9,7 +12,11 @@ import {
 const fieldClass =
   "mt-1 w-full rounded-lg border border-cyan-400/25 bg-slate-950/60 px-3 py-2 text-sm text-white outline-none transition focus:border-cyan-300";
 
-export function WorkforceCreationStudio() {
+export function WorkforceCreationStudio({
+  onSubmitDesign,
+}: {
+  onSubmitDesign?: WorkforceStudioSubmit;
+}) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [role, setRole] = useState("");
@@ -23,13 +30,54 @@ export function WorkforceCreationStudio() {
   >(null);
 
   const [notice, setNotice] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [validationAnswer, setValidationAnswer] = useState("");
+  const submissionLock = useRef(false);
+  const designRevision = useRef(0);
+
+  async function submitDesign() {
+    if (
+      !review?.ok ||
+      !onSubmitDesign ||
+      submissionLock.current
+    ) return;
+
+    const revision = designRevision.current;
+
+    submissionLock.current = true;
+    setSubmitting(true);
+    setValidationAnswer("");
+    setNotice("");
+
+    try {
+      const answer = await onSubmitDesign(review.command);
+
+      if (designRevision.current === revision) {
+        setValidationAnswer(answer);
+        setNotice("SKIPPER dry-run response received.");
+      }
+    } catch {
+      if (designRevision.current === revision) {
+        setNotice(
+          "Design validation unavailable. No agent creation was requested."
+        );
+      }
+    } finally {
+      submissionLock.current = false;
+      setSubmitting(false);
+    }
+  }
 
   function invalidateReview() {
+    designRevision.current += 1;
+    setValidationAnswer("");
     setReview(null);
     setNotice("");
   }
 
   function prepare() {
+    designRevision.current += 1;
+    setValidationAnswer("");
     setNotice("");
     setReview(prepareVisualWorkforceDesign({
       name,
@@ -224,6 +272,33 @@ export function WorkforceCreationStudio() {
                 COPY STRUCTURED COMMAND
               </button>
 
+              {onSubmitDesign && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void submitDesign()}
+                  className="w-full rounded-lg bg-yellow-400 px-4 py-3 text-sm font-bold text-slate-950 transition hover:bg-yellow-300 disabled:opacity-50"
+                >
+                  {submitting
+                    ? "SKIPPER VALIDATING DESIGN..."
+                    : "SEND TO SKIPPER — DRY RUN"}
+                </button>
+              )}
+
+              {validationAnswer && (
+                <section
+                  aria-label="SKIPPER design validation"
+                  className="rounded-lg border border-cyan-400/30 bg-slate-950/60 p-3"
+                >
+                  <h4 className="text-xs font-semibold text-cyan-300">
+                    SKIPPER — Design validation
+                  </h4>
+                  <p className="mt-2 whitespace-pre-wrap break-words text-xs text-slate-100">
+                    {validationAnswer}
+                  </p>
+                </section>
+              )}
+
               {notice && (
                 <p role="status" className="text-xs text-cyan-200">
                   {notice}
@@ -233,8 +308,9 @@ export function WorkforceCreationStudio() {
           )}
 
           <p className="text-xs text-amber-200">
-            Design preparation only. Approval submission,
-            persistence and activation are not enabled here.
+            Design preparation and SKIPPER dry-run validation.
+            Approval persistence, agent creation and activation
+            remain disabled here.
           </p>
         </div>
       )}

@@ -1,6 +1,9 @@
 "use client";
 
 import { WorkforceCreationStudio } from "./WorkforceCreationStudio";
+import type {
+  WorkforceStudioSubmit,
+} from "@/lib/executive-agent/workforce/workforce-studio-submission";
 
 import {
   useEffect,
@@ -54,7 +57,11 @@ function AgentPortrait({
   );
 }
 
-export default function ExecutiveAgentCommandCenter() {
+export default function ExecutiveAgentCommandCenter({
+  onSubmitWorkforceDesign,
+}: {
+  onSubmitWorkforceDesign?: WorkforceStudioSubmit;
+}) {
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<Intelligence | null>(null);
   const [loading, setLoading] = useState(false);
@@ -190,7 +197,9 @@ export default function ExecutiveAgentCommandCenter() {
             </button>
           </div>
 
-          <WorkforceCreationStudio />
+          <WorkforceCreationStudio
+            onSubmitDesign={onSubmitWorkforceDesign}
+          />
 
           {loading && (
             <p role="status" className="text-sm text-cyan-300">

@@ -22,7 +22,7 @@ describe("SKIPPER visual command center", () => {
   it("mounts only in the Website workspace", () => {
     assert.match(
       dashboard,
-      /activeSubjectId === "site_builder" && \(\s*<ExecutiveAgentCommandCenter \/>/
+      /activeSubjectId === "site_builder" && \(\s*<ExecutiveAgentCommandCenter\s+onSubmitWorkforceDesign=\{submitWorkforceDesign\}\s*\/>\s*\)/
     );
   });
 

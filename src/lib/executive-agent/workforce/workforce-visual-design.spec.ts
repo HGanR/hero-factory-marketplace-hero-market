@@ -100,7 +100,7 @@ test("studio mounted inside existing command center", () => {
     "utf8"
   );
 
-  assert.ok(source.includes("<WorkforceCreationStudio />"));
+  assert.ok(source.includes("<WorkforceCreationStudio"));
   assert.ok(source.includes("AGENT &amp; BUILDING COMMAND CENTER"));
 });
 
