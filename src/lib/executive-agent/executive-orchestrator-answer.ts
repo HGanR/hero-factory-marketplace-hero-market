@@ -38,11 +38,14 @@ export function composeExecutiveOrchestratorAnswer(input: {
   requiresApprovalCount: number;
   dryRunWriteDetected: boolean;
   maxInsightLines?: number;
+  groundedWorkforceReport?: string;
 }): string {
   const maxLines = input.maxInsightLines ?? 3;
   const parts: string[] = [];
 
-  if (!isGenericOrchestratorReasoningSummary(input.reasoningSummary)) {
+  if (input.groundedWorkforceReport?.trim()) {
+    parts.push(input.groundedWorkforceReport.trim());
+  } else if (!isGenericOrchestratorReasoningSummary(input.reasoningSummary)) {
     const rs = input.reasoningSummary.trim();
     if (!isInternalOrchestratorBoilerplate(rs)) parts.push(rs);
   }

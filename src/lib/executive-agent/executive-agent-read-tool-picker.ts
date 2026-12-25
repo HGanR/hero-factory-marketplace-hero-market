@@ -1,3 +1,5 @@
+import { isWorkforceIntelligenceRequest } from "./workforce/workforce-intent";
+
 /**
  * Pure selection of read tools for the executive orchestrator (no server-only).
  */
@@ -10,6 +12,7 @@ export type ExecutiveReadToolKey =
   | "getClientSummary"
   | "getClientTodos"
   | "getAgentConversationSummary"
+  | "getExecutiveWorkforceIntelligence"
   | "getBentleyCampaignOutputs"
   | "getBentleyExecutiveBridgeSummary"
   | "getAiRevenueOsStatus"
@@ -57,6 +60,7 @@ const READ_ALIASES: Record<string, ExecutiveReadToolKey> = {
   getClientSummary: "getClientSummary",
   getClientTodos: "getClientTodos",
   getAgentConversationSummary: "getAgentConversationSummary",
+  getExecutiveWorkforceIntelligence: "getExecutiveWorkforceIntelligence",
   getBentleyCampaignOutputs: "getBentleyCampaignOutputs",
   getBentleyExecutiveBridgeSummary: "getBentleyExecutiveBridgeSummary",
   getAiRevenueOsStatus: "getAiRevenueOsStatus",
@@ -115,6 +119,10 @@ export function pickExecutiveReadTools(
 ): ExecutiveReadToolKey[] {
   const p = prompt.toLowerCase();
   const out = new Set<ExecutiveReadToolKey>();
+  if (isWorkforceIntelligenceRequest(prompt)) {
+    out.add("getExecutiveWorkforceIntelligence");
+  }
+
   const req = requested?.trim();
   if (req && req in READ_ALIASES) {
     out.add(READ_ALIASES[req]!);

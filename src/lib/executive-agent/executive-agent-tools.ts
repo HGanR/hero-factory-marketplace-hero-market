@@ -952,3 +952,31 @@ export async function getNeuroSourceAnswer(ctx: ExecutiveToolContext, prompt?: s
     subjectArea,
   });
 }
+
+
+/**
+ * Shared owner-scoped workforce intelligence.
+ * Advisory retrieval only; no operational execution authority.
+ */
+export async function getExecutiveWorkforceIntelligence(
+  ctx: ExecutiveToolContext
+) {
+  if (
+    !Number.isSafeInteger(ctx.adminUserId) ||
+    ctx.adminUserId <= 0
+  ) {
+    throw new Error("Invalid workforce intelligence scope");
+  }
+
+  try {
+    const { readExecutiveWorkforceIntelligence } = await import(
+      "./workforce/workforce-intelligence-reader"
+    );
+
+    return await readExecutiveWorkforceIntelligence(
+      ctx.adminUserId
+    );
+  } catch {
+    throw new Error("Workforce intelligence unavailable");
+  }
+}

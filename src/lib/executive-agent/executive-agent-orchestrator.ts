@@ -1,3 +1,6 @@
+import { formatWorkforceReport } from "./workforce/workforce-report";
+import type { ExecutiveWorkforceIntelligence } from "./workforce/workforce-intelligence-reader";
+import { isWorkforceIntelligenceRequest } from "./workforce/workforce-intent";
 import "server-only";
 
 import {
@@ -158,6 +161,9 @@ async function runReadTool(
       case "getClientTodos":
         data = await Tools.getClientTodos(ctx);
         break;
+      case "getExecutiveWorkforceIntelligence":
+        data = await Tools.getExecutiveWorkforceIntelligence(ctx);
+        break;
       case "getAgentConversationSummary":
         data = await Tools.getAgentConversationSummary(ctx);
         break;
@@ -286,7 +292,13 @@ async function runReadTool(
         ? pendingClientsQueueToolAuditOutput(
             (data as { claudeHandoff: PendingClientsClaudeHandoffPublic }).claudeHandoff,
           )
-        : JSON.stringify(data).slice(0, 50_000);
+        : name === "getExecutiveWorkforceIntelligence"
+          ? JSON.stringify({
+              readOnly: true,
+              accessScope: "authenticated-owner",
+              workforceDetailsOmitted: true,
+            })
+          : JSON.stringify(data).slice(0, 50_000);
     await insertExecutiveAgentAuditLog(db, {
       id: auditId,
       adminUserId,
@@ -409,10 +421,45 @@ export async function runExecutiveOrchestrator(
   });
 
   const readNames = intentPlan.readTools;
+  const workforceRequested =
+    isWorkforceIntelligenceRequest(input.prompt) ||
+    readNames.includes("getExecutiveWorkforceIntelligence");
+
+  let groundedWorkforceReport: string | undefined =
+    workforceRequested
+      ? "Workforce intelligence could not be verified for this request. No workforce counts or assignments can be confirmed."
+      : undefined;
   for (const toolName of readNames) {
     const r = await runReadTool(toolName as keyof typeof Tools, ctx, granted, db, input.adminUserId, input.prompt);
     if (!r) continue;
-    if (r.name === "getPendingClientsQueue") {
+    if (r.name === "getExecutiveWorkforceIntelligence") {
+      try {
+        const workforceData =
+          r.data as ExecutiveWorkforceIntelligence;
+
+        if (
+          workforceData?.readOnly !== true ||
+          workforceData.accessScope !== "authenticated-owner" ||
+          !Array.isArray(workforceData.workforce?.agents) ||
+          !Array.isArray(workforceData.workforce?.visualAssets)
+        ) {
+          throw new Error("Invalid workforce report source");
+        }
+
+        groundedWorkforceReport = formatWorkforceReport(
+          workforceData,
+          input.prompt
+        );
+      } catch {
+        groundedWorkforceReport =
+          "Workforce intelligence could not be verified for this request. No workforce counts or assignments can be confirmed.";
+      }
+
+      insights.push({
+        title: r.name,
+        detail: groundedWorkforceReport,
+      });
+    } else if (r.name === "getPendingClientsQueue") {
       const handoff = (r.data as { claudeHandoff: PendingClientsClaudeHandoffPublic }).claudeHandoff;
       insights.push({
         title: r.name,
@@ -520,6 +567,7 @@ export async function runExecutiveOrchestrator(
   }
 
   const answer = composeExecutiveOrchestratorAnswer({
+    groundedWorkforceReport,
     reasoningSummary: correspondenceIssues.length
       ? correspondenceIssues.join(" ")
       : intentPlan.reasoningSummary,

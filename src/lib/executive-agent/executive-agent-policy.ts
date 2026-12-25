@@ -97,6 +97,7 @@ export function canInvokeReadTool(toolName: string, granted: Set<ExecutiveAgentS
     getClientSummary: "read:crm",
     getClientTodos: "read:crm",
     getAgentConversationSummary: "read:agents",
+    getExecutiveWorkforceIntelligence: "read:agents",
     getBentleyCampaignOutputs: "read:bentley",
     getBentleyExecutiveBridgeSummary: "read:bentley",
     getAiRevenueOsStatus: "read:bentley",
