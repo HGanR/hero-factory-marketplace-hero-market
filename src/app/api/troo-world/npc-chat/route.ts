@@ -12,6 +12,10 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import {
+  assertWorkforceExecutionNotContained,
+} from "@/lib/executive-agent/workforce/workforce-execution-containment";
+
 import { oasisNpcs, oasisNpcKnowledge, oasisNpcSessions, oasisNpcMessages } from "@/lib/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { resolveUnifiedSkipperRuntimeContext } from "@/lib/agents/skipper-unified-runtime";
@@ -29,10 +33,26 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { npcId, message, sessionId } = body;
 
-    if (!npcId || !message) {
+    if (
+      typeof npcId !== "string" ||
+      !npcId.trim() ||
+      typeof message !== "string" ||
+      !message.trim() ||
+      (sessionId != null &&
+        (typeof sessionId !== "string" || sessionId.length > 128))
+    ) {
       return NextResponse.json(
         { error: "npcId and message are required" },
         { status: 400 }
+      );
+    }
+
+    try {
+      assertWorkforceExecutionNotContained(npcId);
+    } catch {
+      return NextResponse.json(
+        { error: "NPC not found" },
+        { status: 404 }
       );
     }
 
@@ -43,8 +63,17 @@ export async function POST(request: NextRequest) {
       .where(eq(oasisNpcs.npcId, npcId))
       .limit(1);
 
-    if (!npc) {
+    if (!npc || !npc.isActive) {
       return NextResponse.json({ error: "NPC not found" }, { status: 404 });
+    }
+
+    try {
+      assertWorkforceExecutionNotContained(npc.npcId);
+    } catch {
+      return NextResponse.json(
+        { error: "NPC not found" },
+        { status: 404 }
+      );
     }
 
     // Parse personality JSON
@@ -95,6 +124,23 @@ export async function POST(request: NextRequest) {
         .from(oasisNpcSessions)
         .where(eq(oasisNpcSessions.sessionId, sessionId))
         .limit(1);
+
+      if (!session) {
+        return NextResponse.json(
+          { error: "Session not found" },
+          { status: 404 }
+        );
+      }
+
+      if (
+        session.npcId !== npc.id ||
+        session.npcNpcId !== npc.npcId
+      ) {
+        return NextResponse.json(
+          { error: "Invalid NPC session" },
+          { status: 403 }
+        );
+      }
 
       if (session) {
         // Fetch previous messages
@@ -211,6 +257,17 @@ Guidelines:
       .where(eq(oasisNpcSessions.sessionId, currentSessionId))
       .limit(1);
 
+    if (
+      !session ||
+      session.npcId !== npc.id ||
+      session.npcNpcId !== npc.npcId
+    ) {
+      return NextResponse.json(
+        { error: "Invalid NPC session" },
+        { status: 403 }
+      );
+    }
+
     if (session) {
       await db.insert(oasisNpcMessages).values([
         {
@@ -271,17 +328,46 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Session not found" }, { status: 404 });
     }
 
-    const messages = await db
-      .select()
-      .from(oasisNpcMessages)
-      .where(eq(oasisNpcMessages.sessionId, session.id))
-      .orderBy(oasisNpcMessages.createdAt);
+    try {
+      assertWorkforceExecutionNotContained(session.npcNpcId);
+    } catch {
+      return NextResponse.json(
+        { error: "Session not found" },
+        { status: 404 }
+      );
+    }
+
 
     const [npc] = await db
       .select()
       .from(oasisNpcs)
       .where(eq(oasisNpcs.id, session.npcId))
       .limit(1);
+
+    if (
+      !npc ||
+      npc.npcId !== session.npcNpcId
+    ) {
+      return NextResponse.json(
+        { error: "Session not found" },
+        { status: 404 }
+      );
+    }
+
+    try {
+      assertWorkforceExecutionNotContained(npc.npcId);
+    } catch {
+      return NextResponse.json(
+        { error: "Session not found" },
+        { status: 404 }
+      );
+    }
+
+    const messages = await db
+      .select()
+      .from(oasisNpcMessages)
+      .where(eq(oasisNpcMessages.sessionId, session.id))
+      .orderBy(oasisNpcMessages.createdAt);
 
     return NextResponse.json({
       session: {
