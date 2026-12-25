@@ -44,7 +44,21 @@ function dedupeReadTools(keys: ExecutiveReadToolKey[]): ExecutiveReadToolKey[] {
 function stableWriteKey(a: { action: string; payload: Record<string, unknown> }): string {
   let keys: string;
   try {
-    keys = JSON.stringify(a.payload, Object.keys(a.payload).sort());
+    keys = JSON.stringify(a.payload, (_key, value) => {
+      if (
+        value !== null &&
+        typeof value === "object" &&
+        !Array.isArray(value)
+      ) {
+        return Object.fromEntries(
+          Object.keys(value).sort().map(
+            key => [key, value[key]]
+          )
+        );
+      }
+
+      return value;
+    });
   } catch {
     keys = String(a.payload);
   }

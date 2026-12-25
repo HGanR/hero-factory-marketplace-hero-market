@@ -1,3 +1,5 @@
+import { isWorkforceCreationCommand } from "./workforce/workforce-creation-command";
+
 /**
  * Regex-based write intent for executive chat (deterministic path). No DB / approvals here.
  */
@@ -6,6 +8,10 @@ export function detectWriteIntent(
   prompt: string,
   selectedClientId?: string | null,
 ): { action: string; payload: Record<string, unknown> } | null {
+  if (isWorkforceCreationCommand(prompt)) {
+    return null;
+  }
+
   const p = prompt.toLowerCase();
   if (/create\s+(a\s+)?todo|internal note|add note|remind me to/.test(p)) {
     return {

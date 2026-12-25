@@ -1,3 +1,6 @@
+import { parseWorkforceCreationCommand } from "./workforce/workforce-creation-command";
+import { WORKFORCE_CREATION_ACTION, WORKFORCE_CREATION_TARGET } from "./workforce/workforce-creation-proposal";
+
 import { formatWorkforceReport } from "./workforce/workforce-report";
 import type { ExecutiveWorkforceIntelligence } from "./workforce/workforce-intelligence-reader";
 import { isWorkforceIntelligenceRequest } from "./workforce/workforce-intent";
@@ -502,7 +505,45 @@ export async function runExecutiveOrchestrator(
 
   const correspondenceIssues: string[] = [];
 
-  if (emailRequested && proposedWrites.length !== 1) {
+  const workforceCommand =
+    parseWorkforceCreationCommand(
+      input.prompt,
+      input.mode
+    );
+
+  // Never accept a model-generated workforce creation
+  // proposal outside the explicit command boundary.
+  for (let i = proposedWrites.length - 1; i >= 0; i--) {
+    if (
+      proposedWrites[i].action ===
+      WORKFORCE_CREATION_ACTION
+    ) {
+      proposedWrites.splice(i, 1);
+    }
+  }
+
+  if (workforceCommand.recognized) {
+    // Workforce creation is always an isolated proposal.
+    proposedWrites.length = 0;
+
+    if (workforceCommand.ok) {
+      proposedWrites.push({
+        action: workforceCommand.proposedAction,
+        payload: workforceCommand.payload,
+        title: workforceCommand.title,
+      });
+    } else {
+      correspondenceIssues.push(
+        workforceCommand.message
+      );
+    }
+  }
+
+  if (
+    !workforceCommand.recognized &&
+    emailRequested &&
+    proposedWrites.length !== 1
+  ) {
     proposedWrites.length = 0;
     correspondenceIssues.push(
       "Unable to prepare a single correspondence proposal. Specify one registered recipient and the intended message."
@@ -538,9 +579,18 @@ export async function runExecutiveOrchestrator(
         id: approvalId,
         adminUserId: input.adminUserId,
         proposedAction: w.action,
-        targetType: "platform",
-        targetId: input.selectedClientId?.trim() || null,
-        payloadJson: JSON.stringify(payload).slice(0, 100_000),
+        targetType:
+          w.action === WORKFORCE_CREATION_ACTION
+            ? WORKFORCE_CREATION_TARGET
+            : "platform",
+        targetId:
+          w.action === WORKFORCE_CREATION_ACTION
+            ? null
+            : input.selectedClientId?.trim() || null,
+        payloadJson:
+          w.action === WORKFORCE_CREATION_ACTION
+            ? JSON.stringify(payload)
+            : JSON.stringify(payload).slice(0, 100_000),
       });
       await insertExecutiveAgentAuditLog(db, {
         id: randomUUID(),
