@@ -133,7 +133,7 @@ describe("executor registry", () => {
   it("defines an executor for every write action name (source)", () => {
     const p = join(__dirname, "executive-action-executors.ts");
     const src = readFileSync(p, "utf8");
-    const mapStart = src.indexOf("export const EXECUTIVE_ACTION_EXECUTORS");
+    const mapStart = src.indexOf("const EXECUTIVE_ACTION_EXECUTORS");
     assert.ok(mapStart > 0);
     const mapEnd = src.indexOf("\n};", mapStart);
     assert.ok(mapEnd > mapStart, "Executor registry closing boundary missing");

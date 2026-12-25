@@ -12,6 +12,8 @@ let tokenCalls = 0;
 let networkCalls = 0;
 let reservationCalls = 0;
 let queries = 0;
+let authorityClaims = 0;
+let authorityReads = 0;
 let simulation = false;
 let outcome = "accepted";
 let updates: any[] = [];
@@ -42,9 +44,15 @@ const fakeDb = {
   select() {
     const index = queries++;
     const rows =
-      index === 0 ? (approval ? [approval] : []) :
-      index === 1 ? (member ? [member] : []) :
-      history;
+      index === 0
+        ? (approval ? [{ ...approval }] : [])
+        : index === 1
+          ? (approval ? [{ ...approval }] : [])
+          : index === 2
+            ? (member ? [member] : [])
+            : history;
+
+    if (index === 0) authorityReads++;
 
     return {
       from() {
@@ -69,6 +77,24 @@ const fakeDb = {
       set(values: any) {
         return {
           async where() {
+            if (values.status === "approved") {
+              if (
+                !approval ||
+                approval.status !== "pending" ||
+                approval.executedAt !== null
+              ) {
+                return [{ affectedRows: 0 }];
+              }
+
+              authorityClaims++;
+              approval = {
+                ...approval,
+                status: "approved",
+              };
+
+              return [{ affectedRows: 1 }];
+            }
+
             if (outcome === "storage-failure") {
               throw new Error("Simulated storage failure");
             }
@@ -218,19 +244,42 @@ globalThis.fetch = async (input, init) => {
 async function execute(input: any = payload) {
   const mod = await import("./executive-action-executors");
 
-  return mod.executeExecutiveApprovedAction(
+  const {
+    claimPersistedExecutionAuthority,
+  } = await import("./executive-persisted-authority");
+
+  const reviewedApproval = {
+    id: "test-approval",
+    adminUserId: 1,
+    proposedAction: "sendMemberOutreachEmail",
+    targetType: "member",
+    targetId: "7",
+    status: "pending",
+    executedAt: null,
+    payloadJson: JSON.stringify(input),
+  };
+
+  const authority = await claimPersistedExecutionAuthority(
     fakeDb as any,
     {
       adminUserId: 1,
-      approval: {
-        id: "test-approval",
-        adminUserId: 1,
-        proposedAction: "sendMemberOutreachEmail",
-        targetType: "member",
-        targetId: "7",
-        status: "approved",
-        payloadJson: JSON.stringify(input),
-      } as any,
+      reviewedApproval,
+    }
+  );
+
+  if (!authority) {
+    return {
+      ok: false,
+      status: "failed",
+      message: "Current executive approval or approved message could not be verified.",
+    };
+  }
+
+  return mod.executeExecutiveAuthorizedAction(
+    fakeDb as any,
+    {
+      adminUserId: 1,
+      authority,
     }
   );
 }
@@ -245,6 +294,8 @@ describe("SKIPPER outreach execution security", () => {
   beforeEach(() => {
     simulation = false;
     queries = 0;
+    authorityClaims = 0;
+    authorityReads = 0;
     tokenCalls = 0;
     networkCalls = 0;
     reservationCalls = 0;
@@ -252,8 +303,10 @@ describe("SKIPPER outreach execution security", () => {
     approval = {
       id: "test-approval",
       adminUserId: 1,
-      status: "approved",
+      status: "pending",
       proposedAction: "sendMemberOutreachEmail",
+      targetType: "member",
+      targetId: "7",
       executedAt: null,
       payloadJson: JSON.stringify(payload),
     };
@@ -265,6 +318,45 @@ describe("SKIPPER outreach execution security", () => {
     history = [];
 
     process.env.SKIPPER_OUTREACH_SEND_ENABLED = "false";
+  });
+
+  it("rejects fabricated execution authority", async () => {
+    const mod = await import("./executive-action-executors");
+
+    await assert.rejects(
+      mod.executeExecutiveAuthorizedAction(
+        fakeDb as any,
+        {
+          adminUserId: 1,
+          authority: { approvalId: "test-approval" },
+        }
+      ),
+      /valid execution authority/i
+    );
+
+    assert.equal(queries, 0);
+    assert.equal(authorityClaims, 0);
+    assertNoTransmission();
+  });
+
+  it("rejects another administrator's approval", async () => {
+    approval.adminUserId = 2;
+
+    const result = await execute();
+
+    assert.equal(result.ok, false);
+    assert.equal(authorityClaims, 0);
+    assertNoTransmission();
+  });
+
+  it("rejects already claimed approvals", async () => {
+    approval.status = "approved";
+
+    const result = await execute();
+
+    assert.equal(result.ok, false);
+    assert.equal(authorityClaims, 0);
+    assertNoTransmission();
   });
 
   it("rejects missing approval", async () => {
@@ -370,6 +462,8 @@ describe("SKIPPER simulated transmission", () => {
     simulation = true;
     outcome = "accepted";
     queries = 0;
+    authorityClaims = 0;
+    authorityReads = 0;
     tokenCalls = 0;
     networkCalls = 0;
     reservationCalls = 0;
@@ -379,8 +473,10 @@ describe("SKIPPER simulated transmission", () => {
     approval = {
       id: "test-approval",
       adminUserId: 1,
-      status: "approved",
+      status: "pending",
       proposedAction: "sendMemberOutreachEmail",
+      targetType: "member",
+      targetId: "7",
       executedAt: null,
       payloadJson: JSON.stringify(payload),
     };
@@ -407,6 +503,8 @@ describe("SKIPPER simulated transmission", () => {
 
     assert.equal(result.ok, true, result.message);
     assert.equal(result.status, "executed");
+    assert.equal(authorityReads, 1);
+    assert.equal(authorityClaims, 1);
     assert.equal(tokenCalls, 1);
     assert.equal(reservationCalls, 1);
     assert.equal(networkCalls, 1);

@@ -1111,7 +1111,7 @@ export async function executeAutomaticSkipperRegistration(
   }, payload);
 }
 
-export const EXECUTIVE_ACTION_EXECUTORS: Record<ExecutiveWriteActionName, ExecutiveActionExecutor> = {
+const EXECUTIVE_ACTION_EXECUTORS: Record<ExecutiveWriteActionName, ExecutiveActionExecutor> = {
   createTodo: runCreateTodo,
   assignFollowUp: runAssignFollowUp,
   createSpecializedAgent: runCreateSpecializedAgent,
@@ -1136,7 +1136,7 @@ export const EXECUTIVE_ACTION_EXECUTORS: Record<ExecutiveWriteActionName, Execut
 /**
  * Runs a single approved executive write after the approval row has been marked approved by the route.
  */
-export async function executeExecutiveApprovedAction(
+async function executeExecutiveApprovedAction(
   db: Db,
   input: {
     adminUserId: number;
@@ -1148,7 +1148,7 @@ export async function executeExecutiveApprovedAction(
   }
 ): Promise<ExecutiveActionExecutorResult>;
 
-export async function executeExecutiveApprovedAction(
+async function executeExecutiveApprovedAction(
   db: Db,
   input: {
     adminUserId: number;
@@ -1156,7 +1156,7 @@ export async function executeExecutiveApprovedAction(
   }
 ): Promise<ExecutiveActionExecutorResult>;
 
-export async function executeExecutiveApprovedAction(
+async function executeExecutiveApprovedAction(
   db: Db,
   input: {
     adminUserId: number;
