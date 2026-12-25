@@ -5,6 +5,10 @@ import {
   buildKnowledgeContextFromRowsWithDebug,
 } from "@/lib/agents/retrieval";
 import { getDb } from "@/lib/db";
+import {
+  assertWorkforceExecutionNotContained,
+} from "@/lib/executive-agent/workforce/workforce-execution-containment";
+
 import { runAgentLlmReply, type AgentLlmTelemetry } from "@/lib/agents/agent-tool-runtime";
 import { aiAgents, aiAgentKnowledgeItems } from "@/lib/db/schema";
 import { canAccessAgent } from "@/lib/agents/agent-access";
@@ -32,6 +36,8 @@ export async function runAgentTest(
   priorMessages: AgentChatTurn[] = [],
   chatSessionId?: string | null
 ): Promise<RunAgentTestResult> {
+  assertWorkforceExecutionNotContained(agentId);
+
   const db = await getDb();
 
   const canAccess = await canAccessAgent(agentId, userId);
