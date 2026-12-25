@@ -253,3 +253,106 @@ test("rejects injected authority before database access", async () => {
 
   assert.deepEqual(f.events, []);
 });
+
+test("denies reserved workforce identity without governance", async () => {
+  const agentId =
+    "5a1f2026-0000-4000-8000-000000000001";
+
+  const f = fixture([
+    {
+      ...legacy,
+      agentId,
+      governance: null,
+    },
+  ]);
+
+  assert.deepEqual(
+    await f.execute({
+      ...identity,
+      agentId,
+    }),
+    {
+      decision: "deny",
+      reason: "reserved-identity-governance-missing",
+    }
+  );
+});
+
+test("denies uppercase reserved identity without governance", async () => {
+  const agentId =
+    "5A1F2026-0000-4000-8000-000000000001";
+
+  const f = fixture([
+    {
+      ...legacy,
+      agentId,
+      governance: null,
+    },
+  ]);
+
+  assert.equal(
+    (await f.execute({
+      ...identity,
+      agentId,
+    })).decision,
+    "deny"
+  );
+});
+
+test("rejects malformed reserved identity before database access", async () => {
+  const f = fixture([]);
+
+  assert.deepEqual(
+    await f.execute({
+      ...identity,
+      agentId: "5a1f2026-invalid",
+    }),
+    {
+      decision: "deny",
+      reason: "invalid-reserved-identity",
+    }
+  );
+
+  assert.deepEqual(f.events, []);
+});
+
+test("rejects padded reserved identity before database access", async () => {
+  const f = fixture([]);
+
+  assert.equal(
+    (await f.execute({
+      ...identity,
+      agentId: " 5A1F2026-invalid ",
+    })).decision,
+    "deny"
+  );
+
+  assert.deepEqual(f.events, []);
+});
+
+test("reserved active agent still requires persisted approval verification", async () => {
+  const agentId =
+    "5a1f2026-0000-4000-8000-000000000001";
+
+  const f = fixture([
+    {
+      ...legacy,
+      agentId,
+      governance: {
+        ...governance,
+        agentId,
+      },
+    },
+  ]);
+
+  assert.deepEqual(
+    await f.execute({
+      ...identity,
+      agentId,
+    }),
+    {
+      decision: "deny",
+      reason: "activation-verification-pending",
+    }
+  );
+});

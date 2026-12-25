@@ -17,6 +17,11 @@ import {
   type WorkforceRuntimeDecision,
 } from "./workforce-runtime-authority";
 
+import {
+  hasReservedWorkforceNamespace,
+  isWorkforceAgentId,
+} from "./workforce-identity";
+
 type Db = MySql2Database<typeof schema>;
 
 const IdentitySchema = z.object({
@@ -53,6 +58,13 @@ export async function readWorkforceRuntimeAuthority(
   }
 
   const identity = parsed.data;
+
+  if (
+    hasReservedWorkforceNamespace(identity.agentId) &&
+    !isWorkforceAgentId(identity.agentId)
+  ) {
+    return deny("invalid-reserved-identity");
+  }
 
   try {
     const rows = await db
@@ -97,6 +109,14 @@ export async function readWorkforceRuntimeAuthority(
     }
 
     if (row.governance === null) {
+      if (
+        hasReservedWorkforceNamespace(row.agentId)
+      ) {
+        return deny(
+          "reserved-identity-governance-missing"
+        );
+      }
+
       return evaluateWorkforceRuntimeAuthority(
         identity,
         { kind: "legacy-confirmed" }
