@@ -5,6 +5,10 @@ import { getIndustryLabels, parseIndustriesJson } from "@/lib/agents/industry-ma
 import { getDb } from "@/lib/db";
 import { ensureCrmTables } from "@/lib/db/crm-ensure";
 import { runAgentLlmReply } from "@/lib/agents/agent-tool-runtime";
+import {
+  assertWorkforceExecutionNotContained,
+} from "@/lib/executive-agent/workforce/workforce-execution-containment";
+
 import { normalizeConversationHistory } from "@/lib/agent-plugins/conversation-normalize";
 import { aiAgents, aiAgentKnowledgeItems, aiAgentSiteBindings, retSessions, web3Sites } from "@/lib/db/schema";
 import { retSnapshotFromDraftJson } from "@/lib/ret/session-snapshot";
@@ -112,6 +116,16 @@ export async function POST(req: NextRequest, { params }: Params) {
     if (!row || row.status !== "active") {
       return jsonWidget({ error: "Widget not found or inactive" }, 404);
     }
+
+    try {
+      assertWorkforceExecutionNotContained(row.agentId);
+    } catch {
+      return jsonWidget(
+        { error: "Widget not found or inactive" },
+        404
+      );
+    }
+
 
     const serviceForClient = await getServiceStatusForClientId(
       row.bindingClientId as string | null | undefined,

@@ -1,6 +1,10 @@
 import type { AgentLlmConfig, LlmMessage } from "@/lib/npc/llm";
 import { invokeLlmForAgent } from "@/lib/npc/llm";
 import {
+  assertWorkforceExecutionNotContained,
+} from "@/lib/executive-agent/workforce/workforce-execution-containment";
+
+import {
   invokeOpenAiChatCompletion,
   type ChatMessage,
   LlmChatCompletionError,
@@ -107,6 +111,8 @@ export async function tryRunAgentChatWithGoogleTools(params: {
   /** Merges with server session inside executeAgentAction when set. */
   chatSessionId?: string | null;
 }): Promise<GoogleToolLoopOutcome> {
+  assertWorkforceExecutionNotContained(params.agentId);
+
   const { userId, agentId, systemPrompt, userMessage, agentLlmConfig, priorMessages = [], chatSessionId } =
     params;
 
@@ -280,6 +286,8 @@ export async function runAgentLlmReply(params: {
    */
   overridePlainLlmInvoke?: (messages: LlmMessage[]) => Promise<string | null>;
 }): Promise<{ reply: string | null; telemetry: AgentLlmTelemetry }> {
+  assertWorkforceExecutionNotContained(params.agentId);
+
   let telemetry: AgentLlmTelemetry = { mode: "plain" };
 
   const normalizedClient = normalizeConversationHistory(params.priorMessages ?? []);
