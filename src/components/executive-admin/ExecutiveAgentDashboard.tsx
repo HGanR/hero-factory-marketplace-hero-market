@@ -77,6 +77,8 @@ import {
   setExecutiveAudioPresenceEnabled,
 } from "@/lib/executive-agent/executive-audio-presence";
 import { resolveVoiceOperationalQuery } from "@/lib/executive-agent/executive-voice-operational-phrases";
+import ExecutiveAgentCommandCenter from "./ExecutiveAgentCommandCenter";
+
 
 type ExecutiveOrbMode = ExecutiveOrbCanvasProps["mode"];
 
@@ -2735,6 +2737,9 @@ export function ExecutiveAgentDashboard() {
 
       <div className="relative z-10 mx-auto max-w-[1920px] px-3 pb-[calc(9rem+env(safe-area-inset-bottom,0px))] pt-4 sm:px-6">
         <header className="mb-4 space-y-4 rounded-2xl border border-cyan-400/20 bg-slate-950/50 p-4 shadow-lg backdrop-blur-md">
+          {activeSubjectId === "site_builder" && (
+            <ExecutiveAgentCommandCenter />
+          )}
           <div className="flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between">
             <div>
               <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
