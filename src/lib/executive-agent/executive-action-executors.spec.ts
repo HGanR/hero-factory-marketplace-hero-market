@@ -193,10 +193,10 @@ describe("triggerBentleyAnalysis does not import launch sync", () => {
 });
 
 describe("approval approve route", () => {
-  it("delegates execution to executeExecutiveApprovedAction", () => {
+  it("delegates execution to executeExecutiveAuthorizedAction", () => {
     const p = join(__dirname, "../../app/api/admin/executive-agent/approvals/[id]/approve/route.ts");
     const src = readFileSync(p, "utf8");
-    assert.ok(src.includes("executeExecutiveApprovedAction"));
+    assert.ok(src.includes("executeExecutiveAuthorizedAction"));
     assert.ok(!src.includes("executeApprovedTodoFromPayload"));
   });
 });

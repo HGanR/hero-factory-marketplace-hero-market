@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id";
 import { getSchemaDb as getDb } from "@/lib/db";
-import { executeExecutiveApprovedAction } from "@/lib/executive-agent/executive-action-executors";
+import { executeExecutiveAuthorizedAction } from "@/lib/executive-agent/executive-action-executors";
+import { claimPersistedExecutionAuthority } from "@/lib/executive-agent/executive-persisted-authority";
 import {
   getExecutiveApprovalById,
   setExecutiveApprovalStatus,
-  claimExecutiveApproval,
 } from "@/lib/executive-agent/executive-agent-approvals-store";
 
 export const dynamic = "force-dynamic";
@@ -25,11 +25,17 @@ export async function POST(_req: NextRequest, ctx: RouteCtx) {
     return NextResponse.json({ error: "INVALID_STATE", message: "Only pending approvals can be approved." }, { status: 409 });
   }
 
-  if (!await claimExecutiveApproval(db, id, adminUserId)) {
+  const authority = await claimPersistedExecutionAuthority(
+    db, { adminUserId, reviewedApproval: row }
+  );
+
+  if (!authority) {
     return NextResponse.json({ error: "INVALID_STATE", message: "This approval was already claimed." }, { status: 409 });
   }
 
-  const exec = await executeExecutiveApprovedAction(db, { adminUserId, approval: row });
+  const exec = await executeExecutiveAuthorizedAction(
+    db, { adminUserId, authority }
+  );
 
   await setExecutiveApprovalStatus(db, id, adminUserId, exec.ok ? "executed" : "failed", {
     executedAt: new Date(),

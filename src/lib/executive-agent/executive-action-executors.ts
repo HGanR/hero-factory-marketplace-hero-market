@@ -1,4 +1,7 @@
 import "server-only";
+import { executeWithAuthority } from "./executive-guarded-execution";
+import { consumePersistedExecutionAuthority } from "./executive-persisted-authority";
+import type { ExecutionAuthority } from "./executive-execution-authority";
 import { readSkipperBoundedJson } from "./skipper-bounded-json";
 import { withSkipperCommercialDb } from "./skipper-commercial-db";
 import {
@@ -1135,7 +1138,34 @@ export const EXECUTIVE_ACTION_EXECUTORS: Record<ExecutiveWriteActionName, Execut
  */
 export async function executeExecutiveApprovedAction(
   db: Db,
-  input: { adminUserId: number; approval: ExecutiveApprovalRow }
+  input: {
+    adminUserId: number;
+    approval: Pick<
+      ExecutiveApprovalRow,
+      "id" | "adminUserId" | "proposedAction" |
+      "targetType" | "targetId" | "payloadJson"
+    >;
+  }
+): Promise<ExecutiveActionExecutorResult>;
+
+export async function executeExecutiveApprovedAction(
+  db: Db,
+  input: {
+    adminUserId: number;
+    approval: ExecutiveApprovalRow;
+  }
+): Promise<ExecutiveActionExecutorResult>;
+
+export async function executeExecutiveApprovedAction(
+  db: Db,
+  input: {
+    adminUserId: number;
+    approval: Pick<
+      ExecutiveApprovalRow,
+      "id" | "adminUserId" | "proposedAction" |
+      "targetType" | "targetId" | "payloadJson"
+    >;
+  }
 ): Promise<ExecutiveActionExecutorResult> {
   const { adminUserId, approval } = input;
   const action = approval.proposedAction;
@@ -1254,4 +1284,43 @@ export async function executeExecutiveApprovedAction(
   }
 
   return result;
+}
+
+
+/**
+ * Guarded entry point for individually approved executive actions.
+ * Callers must authenticate and validate policy before claiming.
+ */
+export async function executeExecutiveAuthorizedAction(
+  db: Db,
+  input: {
+    adminUserId: number;
+    authority: ExecutionAuthority;
+  }
+): Promise<ExecutiveActionExecutorResult> {
+  const result = await executeWithAuthority(
+    {
+      database: db,
+      adminUserId: input.adminUserId,
+      authority: input.authority,
+    },
+    {
+      consume: (_database, adminUserId, authority) =>
+        consumePersistedExecutionAuthority(
+          db, adminUserId, authority
+        ),
+
+      execute: approval =>
+        executeExecutiveApprovedAction(db, {
+          adminUserId: input.adminUserId,
+          approval,
+        }),
+    }
+  );
+
+  if (!result.authorized) {
+    throw new Error("Valid execution authority is required.");
+  }
+
+  return result.result;
 }

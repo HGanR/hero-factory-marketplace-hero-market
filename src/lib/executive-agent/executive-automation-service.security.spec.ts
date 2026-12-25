@@ -110,8 +110,8 @@ describe("governed automation approval execution security", () => {
     assert.match(serviceSource, /claimExecutiveApproval/);
   });
 
-  it("keeps the existing approval API on the same atomic claim helper", () => {
-    assert.match(approveRouteSource, /claimExecutiveApproval\(db,\s*id,\s*adminUserId\)/);
+  it("requires the approval API to claim the exact persisted approval", () => {
+    assert.match(approveRouteSource, /claimPersistedExecutionAuthority\(\s*db,\s*\{\s*adminUserId,\s*reviewedApproval:\s*row\s*\}/);
     assert.match(approveRouteSource, /already claimed[\s\S]{0,100}409/);
   });
 
