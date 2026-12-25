@@ -1,5 +1,9 @@
 import { canAccessAgent } from "@/lib/agents/agent-access";
 import {
+  assertWorkforceExecutionNotContained,
+} from "@/lib/executive-agent/workforce/workforce-execution-containment";
+
+import {
   getActionDefinition,
   ACTION_HANDLERS,
   type AgentRuntimeActionKey,
@@ -56,6 +60,17 @@ export async function executeAgentAction(params: {
   sessionId?: string | null;
 }): Promise<ExecuteAgentActionResult> {
   const { userId, agentId, actionKey, input } = params;
+
+  try {
+    assertWorkforceExecutionNotContained(agentId);
+  } catch {
+    return {
+      ok: false,
+      error: "Forbidden",
+      code: "FORBIDDEN",
+    };
+  }
+
 
   const okAccess = await canAccessAgent(agentId, userId);
   if (!okAccess) return { ok: false, error: "Forbidden", code: "FORBIDDEN" };

@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import {
+  assertWorkforceExecutionNotContained,
+} from "@/lib/executive-agent/workforce/workforce-execution-containment";
+
 import { oasisNpcs, oasisNpcSessions, trooWorldPlacements } from "@/lib/db/schema";
 import { and, eq, sql } from "drizzle-orm";
 import { POST as npcChatPost } from "@/app/api/troo-world/npc-chat/route";
@@ -33,6 +37,16 @@ export async function POST(request: NextRequest) {
     const rows = result[0] as unknown as Array<{ agentId: string }>;
     const agentId = rows[0]?.agentId;
     if (!agentId) return NextResponse.json({ error: "Property not listed" }, { status: 404 });
+
+    try {
+      assertWorkforceExecutionNotContained(agentId);
+    } catch {
+      return NextResponse.json(
+        { error: "Property agent unavailable" },
+        { status: 404 }
+      );
+    }
+
 
     const [npc] = await db.select({ npcId: oasisNpcs.npcId })
       .from(oasisNpcs)
