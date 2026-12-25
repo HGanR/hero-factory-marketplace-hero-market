@@ -1,5 +1,22 @@
 import { createOrdinaryAgentId } from "@/lib/executive-agent/workforce/workforce-creation-identity";
 import "server-only";
+
+import {
+  createWorkforceAgentId,
+} from "./workforce/workforce-identity";
+
+import {
+  WorkforceAgentCreationPayloadSchema,
+} from "./workforce/workforce-agent-persistence";
+
+import {
+  persistWorkforceDraftAtomically,
+} from "./workforce/workforce-atomic-creation";
+
+import {
+  createWorkforceDrizzleCreationStore,
+} from "./workforce/workforce-drizzle-creation-store";
+
 import { executeWithAuthority } from "./executive-guarded-execution";
 import { consumePersistedExecutionAuthority } from "./executive-persisted-authority";
 import type { ExecutionAuthority } from "./executive-execution-authority";
@@ -1112,10 +1129,96 @@ export async function executeAutomaticSkipperRegistration(
   }, payload);
 }
 
+
+/**
+ * Creates an individually approved workforce draft.
+ *
+ * This executor is private and remains disabled pending
+ * isolated database and runtime boundary validation.
+ */
+async function runCreateWorkforceAgent(
+  ctx: ExecCtx,
+  payload: unknown
+): Promise<ExecutiveActionExecutorResult> {
+  const parsed =
+    WorkforceAgentCreationPayloadSchema.safeParse(payload);
+
+  if (!parsed.success) {
+    return {
+      ok: false,
+      status: "failed",
+      message: "Invalid governed workforce creation payload.",
+    };
+  }
+
+  if (
+    process.env.VERCEL_ENV === "production" ||
+    process.env.SKIPPER_WORKFORCE_CREATION_ENABLED !== "true"
+  ) {
+    return {
+      ok: false,
+      status: "not_configured",
+      message: "Governed workforce creation is disabled.",
+    };
+  }
+
+  // This additional containment is intentionally unconditional
+  // until the isolated database boundary is verified.
+  const isolatedDatabaseVerified = (): boolean => false;
+
+  if (!isolatedDatabaseVerified()) {
+    return {
+      ok: false,
+      status: "not_configured",
+      message: "Workforce validation database is not authorized.",
+    };
+  }
+
+  if (ctx.signal?.aborted) {
+    return {
+      ok: false,
+      status: "failed",
+      message: "Workforce creation was cancelled.",
+    };
+  }
+
+  try {
+    const agentId = createWorkforceAgentId();
+
+    const result = await persistWorkforceDraftAtomically(
+      createWorkforceDrizzleCreationStore(ctx.db),
+      {
+        agentId,
+        adminUserId: ctx.adminUserId,
+        approvalId: ctx.approvalId,
+      },
+      parsed.data
+    );
+
+    return {
+      ok: true,
+      status: "executed",
+      message: "Governed workforce draft created.",
+      data: {
+        ...result,
+        buildingAssignmentRequiresSeparateApproval: true,
+      },
+    };
+  } catch {
+    return {
+      ok: false,
+      status: "failed",
+      message:
+        "Workforce creation could not be confirmed. Review before retrying.",
+    };
+  }
+}
+
 const EXECUTIVE_ACTION_EXECUTORS: Record<ExecutiveWriteActionName, ExecutiveActionExecutor> = {
   createTodo: runCreateTodo,
   assignFollowUp: runAssignFollowUp,
   createSpecializedAgent: runCreateSpecializedAgent,
+  createWorkforceAgent: runCreateWorkforceAgent,
   triggerBentleyAnalysis: runTriggerBentleyAnalysis,
   triggerCampaignSync: runTriggerCampaignSync,
   createSiteBuilderTask: runCreateSiteBuilderTask,

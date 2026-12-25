@@ -37,6 +37,7 @@ export const WRITE_ACTION_NAMES = [
   "createTodo",
   "assignFollowUp",
   "createSpecializedAgent",
+  "createWorkforceAgent",
   "updateClientStatus",
   "triggerBentleyAnalysis",
   "triggerCampaignSync",
@@ -67,6 +68,7 @@ export function scopeForWriteAction(action: string): ExecutiveAgentScope | null 
     case "escalateOperationalTask":
       return "write:todos";
     case "createSpecializedAgent":
+    case "createWorkforceAgent":
       return "write:agents";
     case "triggerBentleyAnalysis":
     case "triggerCampaignSync":

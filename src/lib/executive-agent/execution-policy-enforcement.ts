@@ -94,6 +94,13 @@ export function validateExecutionPolicy(input: PolicyEnforcementInput): Executio
     violations.push("Autonomous agent creation is blocked.");
   }
 
+  if (action === "createWorkforceAgent") {
+    violations.push(
+      "Workforce creation requires direct administrator approval."
+    );
+  }
+
+
   const departmentIsolationOk = validateDepartmentIsolation(action, payload, violations);
 
   return {
