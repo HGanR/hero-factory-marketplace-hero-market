@@ -70,7 +70,7 @@ export default function ExecutiveAgentCommandCenter({
   const [revision, setRevision] = useState(0);
 
   const [tab, setTab] = useState<
-    "agents" | "buildings" | "assignments"
+    "agents" | "network" | "buildings" | "assignments"
   >("agents");
 
   useEffect(() => {
@@ -165,7 +165,7 @@ export default function ExecutiveAgentCommandCenter({
         onClick={() => setOpen(value => !value)}
         className="w-full rounded-xl border border-yellow-200 bg-yellow-400 px-5 py-4 text-sm font-bold tracking-wide text-slate-950 shadow-[0_0_24px_rgba(250,204,21,0.24)] transition hover:bg-yellow-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-yellow-200"
       >
-        AGENT &amp; BUILDING COMMAND CENTER
+        AGENT FOUNDRY · BUILDING COMMAND CENTER
         <span className="ml-3">{open ? "−" : "+"}</span>
       </button>
 
@@ -180,7 +180,7 @@ export default function ExecutiveAgentCommandCenter({
                 SKIPPER Executive Operations
               </p>
               <h2 className="mt-1 text-xl font-semibold text-white">
-                Neural Agent Command Center
+                Neural Agent Foundry
               </h2>
               <p className="mt-2 text-xs text-slate-400">
                 Authenticated operational intelligence · Read-only
@@ -237,7 +237,7 @@ export default function ExecutiveAgentCommandCenter({
               </div>
 
               <div className="flex flex-wrap gap-2">
-                {(["agents", "buildings", "assignments"] as const).map(item => (
+                {(["agents", "network", "buildings", "assignments"] as const).map(item => (
                   <button
                     key={item}
                     type="button"
@@ -353,6 +353,42 @@ export default function ExecutiveAgentCommandCenter({
                       );
                     })}
                   </div>
+                </div>
+              )}
+
+              {tab === "network" && (
+                <div className="space-y-4">
+                  <div className="mx-auto max-w-sm rounded-2xl border border-yellow-300/60 bg-yellow-400/10 p-5 text-center shadow-[0_0_24px_rgba(250,204,21,0.12)]">
+                    <p className="text-xs uppercase tracking-widest text-yellow-300">Executive intelligence</p>
+                    <h3 className="mt-2 text-xl font-semibold text-white">SKIPPER</h3>
+                    <p className="mt-1 text-xs text-slate-300">Advisory oversight · Existing approval workflow</p>
+                  </div>
+                  <p className="text-center text-xs text-slate-400">
+                    Authorized workforce directory — connections represent visibility, not delegated authority.
+                  </p>
+                  <div aria-hidden="true" className="mx-auto h-6 w-px bg-cyan-400/60" />
+                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                    {data.workforce.agents.map(agent => (
+                      <article key={agent.id} className="relative min-w-0 rounded-xl border border-cyan-400/30 bg-slate-900/60 p-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-14 shrink-0">
+                            <AgentPortrait agent={agent} available={assets.get(agent.id)?.profile.status === "available"} />
+                          </div>
+                          <div className="min-w-0">
+                            <h4 className="break-words text-sm font-semibold text-white">{agent.name}</h4>
+                            <p className="text-xs text-cyan-300">{agent.runtimeType ?? "Runtime unspecified"}</p>
+                            <p className="text-xs text-slate-400">{agent.status}</p>
+                          </div>
+                        </div>
+                        <p className="mt-3 text-xs text-slate-300">{agent.description ?? "No recorded duties."}</p>
+                        <p className="mt-3 text-xs text-cyan-200">Building bindings: {agent.assignmentStatus}</p>
+                        {agent.assignments.map(binding => (
+                          <p key={binding.id} className="mt-1 break-all text-xs text-slate-400">{binding.worldId} / {binding.buildingId}</p>
+                        ))}
+                      </article>
+                    ))}
+                  </div>
+                  {data.workforce.agents.length === 0 && <p className="text-sm text-slate-400">No authorized workforce records returned.</p>}
                 </div>
               )}
 
