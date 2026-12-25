@@ -1,3 +1,7 @@
+import {
+  assertWorkforceExecutionNotContained,
+} from "@/lib/executive-agent/workforce/workforce-execution-containment";
+
 import { buildNpcResponse } from "@/lib/npc/engine";
 import { generateLlmResponse } from "@/lib/npc/llm-bridge";
 import { getNpcByNpcId, getNpcRowByNpcId, getKnowledgeForNpc } from "@/lib/npc/db";
@@ -21,10 +25,19 @@ export async function runNpcChat(
   message: string,
   context?: { trustId?: string; workspaceId?: string; clientId?: string; currentStep?: string; completionPct?: number; blockers?: string[]; advisories?: string[] }
 ): Promise<RunNpcChatResult> {
+  assertWorkforceExecutionNotContained(npcId);
+
   const profile = await getNpcByNpcId(npcId);
   const npcRow = await getNpcRowByNpcId(npcId);
-  if (!profile || !npcRow) {
-    throw new Error(`NPC not found: ${npcId}`);
+  if (!profile || !npcRow || !npcRow.isActive) {
+    throw new Error("NPC not found or inactive.");
+  }
+
+  assertWorkforceExecutionNotContained(npcRow.npcId);
+  assertWorkforceExecutionNotContained(profile.id);
+
+  if (profile.id !== npcRow.npcId) {
+    throw new Error("NPC identity mismatch.");
   }
 
   const knowledge = await getKnowledgeForNpc(npcRow.id);
