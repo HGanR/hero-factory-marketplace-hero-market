@@ -39,6 +39,7 @@ export function composeExecutiveOrchestratorAnswer(input: {
   dryRunWriteDetected: boolean;
   maxInsightLines?: number;
   groundedWorkforceReport?: string;
+  governanceNotices?: readonly string[];
 }): string {
   const maxLines = input.maxInsightLines ?? 3;
   const parts: string[] = [];
@@ -51,15 +52,37 @@ export function composeExecutiveOrchestratorAnswer(input: {
   }
 
   const insightTexts = input.insights
+    .filter((i) =>
+      !input.groundedWorkforceReport?.trim() ||
+      i.title !== "getExecutiveWorkforceIntelligence"
+    )
     .map((i) => readableInsightDetail(i.detail))
     .filter((d): d is string => d != null);
 
-  if (parts.length === 0 && insightTexts.length > 0) {
-    parts.push(insightTexts.slice(0, maxLines).join(" "));
+  if (
+    (parts.length === 0 || input.groundedWorkforceReport?.trim()) &&
+    insightTexts.length > 0
+  ) {
+    const uniqueDetails = [...new Set(insightTexts)];
+    parts.push(uniqueDetails.slice(0, maxLines).join(" "));
   }
 
   if (parts.length === 0) {
     parts.push("Desk signals are in the Dynamic HUD. Ask a focused follow-up for one area in detail.");
+  }
+
+  const governanceNotices = [
+    ...new Set(
+      (input.governanceNotices ?? [])
+        .map((notice) => notice.trim())
+        .filter(Boolean)
+    ),
+  ];
+
+  for (const notice of governanceNotices) {
+    if (!parts.includes(notice)) {
+      parts.push(notice);
+    }
   }
 
   if (input.requiresApprovalCount > 0) {

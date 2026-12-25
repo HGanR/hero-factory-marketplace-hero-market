@@ -569,8 +569,9 @@ export async function runExecutiveOrchestrator(
   const answer = composeExecutiveOrchestratorAnswer({
     groundedWorkforceReport,
     reasoningSummary: correspondenceIssues.length
-      ? correspondenceIssues.join(" ")
+      ? ""
       : intentPlan.reasoningSummary,
+    governanceNotices: correspondenceIssues,
     insights: insights.map((i) => ({ title: i.title, detail: i.detail })),
     requiresApprovalCount: requiresApproval.length,
     dryRunWriteDetected,
