@@ -7,12 +7,12 @@ import {
 } from "./workforce-database-config";
 
 const valid =
-  "mysql://validation_user:test_password@" +
-  "example.tidbcloud.com:4000/skipper_validation";
+  "mysql://3NgLFcqZxAxMK2Q.skipper_wf2:test_password@" +
+  "gateway01.us-east-1.prod.aws.tidbcloud.com:4000/skipper_validation";
 
 const platform =
   "mysql://platform_user:test_password@" +
-  "example.tidbcloud.com:4000/hero-market";
+  "gateway01.us-east-1.prod.aws.tidbcloud.com:4000/hero-market";
 
 const env = {
   VERCEL_ENV: "preview",
@@ -24,7 +24,7 @@ test("dedicated validation configuration accepted", () => {
   const result = resolveWorkforceDatabaseConfig(env);
 
   assert.equal(result.database, "skipper_validation");
-  assert.equal(result.user, "validation_user");
+  assert.equal(result.user, "3NgLFcqZxAxMK2Q.skipper_wf2");
   assert.equal(result.port, 4000);
 });
 
@@ -33,6 +33,7 @@ test("TLS certificate verification mandatory", () => {
 
   assert.deepEqual(result.ssl, {
     rejectUnauthorized: true,
+    verifyIdentity: true,
   });
 });
 
@@ -101,11 +102,11 @@ for (const invalid of [
   valid.replace("skipper_validation", "SKIPPER_VALIDATION"),
   valid.replace("skipper_validation", "skipper_validation/"),
   valid.replace("mysql:", "https:"),
-  valid.replace("example.tidbcloud.com", "localhost"),
-  valid.replace("example.tidbcloud.com", "tidbcloud.com.example.org"),
-  valid.replace("validation_user", ""),
+  valid.replace("gateway01.us-east-1.prod.aws.tidbcloud.com", "localhost"),
+  valid.replace("gateway01.us-east-1.prod.aws.tidbcloud.com", "tidbcloud.com.example.org"),
+  valid.replace("3NgLFcqZxAxMK2Q.skipper_wf2", ""),
   valid.replace("test_password", ""),
-  valid.replace("validation_user", "%00"),
+  valid.replace("3NgLFcqZxAxMK2Q.skipper_wf2", "%00"),
   valid.replace("test_password", "%00"),
   valid.replace("4000", "99999"),
   valid + "?ssl=false",
@@ -177,8 +178,69 @@ test("configuration errors do not disclose credentials", () => {
     );
 
     assert.equal(
-      message.includes("validation_user"),
+      message.includes("3NgLFcqZxAxMK2Q.skipper_wf2"),
       false
     );
   }
+});
+
+
+test("verified workforce V2 account required", () => {
+  for (const user of [
+    "3NgLFcqZxAxMK2Q.skipper_wf",
+    "3NgLFcqZxAxMK2Q.root",
+    "unverified_user",
+  ]) {
+    assert.throws(() =>
+      resolveWorkforceDatabaseConfig({
+        ...env,
+        [WORKFORCE_DATABASE_ENV]:
+          valid.replace(
+            "3NgLFcqZxAxMK2Q.skipper_wf2",
+            user
+          ),
+      })
+    );
+  }
+});
+
+test("unverified TiDB gateway rejected", () => {
+  assert.throws(() =>
+    resolveWorkforceDatabaseConfig({
+      ...env,
+      [WORKFORCE_DATABASE_ENV]:
+        valid.replace(
+          "gateway01.us-east-1.prod.aws.tidbcloud.com",
+          "another.tidbcloud.com"
+        ),
+    })
+  );
+});
+
+test("unverified database port rejected", () => {
+  assert.throws(() =>
+    resolveWorkforceDatabaseConfig({
+      ...env,
+      [WORKFORCE_DATABASE_ENV]:
+        valid.replace(":4000/", ":3306/"),
+    })
+  );
+});
+
+test("verified database endpoint retained", () => {
+  const result = resolveWorkforceDatabaseConfig(env);
+
+  assert.equal(
+    result.host,
+    "gateway01.us-east-1.prod.aws.tidbcloud.com"
+  );
+
+  assert.equal(result.port, 4000);
+
+  assert.equal(
+    result.user,
+    "3NgLFcqZxAxMK2Q.skipper_wf2"
+  );
+
+  assert.equal(result.ssl.verifyIdentity, true);
 });

@@ -29,11 +29,11 @@ test("explicit creation proposal accepted", () => {
   const result =
     validateWorkforceCreationProposal(valid);
 
-  assert.equal(result.ok, true);
-
   if (!result.ok) {
     throw new Error(result.message);
   }
+
+  assert.equal(result.ok, true);
 
   assert.equal(
     result.proposedAction,

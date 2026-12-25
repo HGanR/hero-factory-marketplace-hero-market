@@ -4,6 +4,14 @@ export const WORKFORCE_VALIDATION_SCHEMA =
 export const WORKFORCE_DATABASE_ENV =
   "SKIPPER_WORKFORCE_DATABASE_URL";
 
+export const WORKFORCE_DATABASE_HOST =
+  "gateway01.us-east-1.prod.aws.tidbcloud.com";
+
+export const WORKFORCE_DATABASE_PORT = 4000;
+
+export const WORKFORCE_DATABASE_USER =
+  "3NgLFcqZxAxMK2Q.skipper_wf2";
+
 type Environment = Readonly<
   Record<string, string | undefined>
 >;
@@ -16,6 +24,7 @@ export type WorkforceDatabaseConfig = {
   database: typeof WORKFORCE_VALIDATION_SCHEMA;
   ssl: {
     rejectUnauthorized: true;
+    verifyIdentity: true;
   };
   connectTimeout: number;
   multipleStatements: false;
@@ -71,22 +80,15 @@ export function resolveWorkforceDatabaseConfig(
 
     const host = url.hostname.toLowerCase();
 
-    if (
-      !host.endsWith(".tidbcloud.com") &&
-      !host.endsWith(".tidb.io")
-    ) {
+    if (host !== WORKFORCE_DATABASE_HOST) {
       throw unavailable();
     }
 
     const port = url.port
       ? Number(url.port)
-      : 4000;
+      : WORKFORCE_DATABASE_PORT;
 
-    if (
-      !Number.isInteger(port) ||
-      port < 1 ||
-      port > 65535
-    ) {
+    if (port !== WORKFORCE_DATABASE_PORT) {
       throw unavailable();
     }
 
@@ -94,7 +96,7 @@ export function resolveWorkforceDatabaseConfig(
     const password = decodeURIComponent(url.password);
 
     if (
-      !user.trim() ||
+      user !== WORKFORCE_DATABASE_USER ||
       !password ||
       /[\x00-\x1f\x7f]/.test(user) ||
       /[\x00-\x1f\x7f]/.test(password)
@@ -121,6 +123,7 @@ export function resolveWorkforceDatabaseConfig(
       database: WORKFORCE_VALIDATION_SCHEMA,
       ssl: {
         rejectUnauthorized: true,
+        verifyIdentity: true,
       },
       connectTimeout: 10000,
       multipleStatements: false,
