@@ -1,5 +1,7 @@
 "use client";
 
+import { WorkforceCreationStudio } from "./WorkforceCreationStudio";
+
 import {
   useEffect,
   useMemo,
@@ -187,6 +189,8 @@ export default function ExecutiveAgentCommandCenter() {
               Refresh intelligence
             </button>
           </div>
+
+          <WorkforceCreationStudio />
 
           {loading && (
             <p role="status" className="text-sm text-cyan-300">
