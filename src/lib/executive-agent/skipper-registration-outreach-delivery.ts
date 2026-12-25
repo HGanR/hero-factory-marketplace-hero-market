@@ -4,41 +4,19 @@ import {
   finalizeOwnedSkipperRegistrationClaim,
   reviewOwnedSkipperRegistrationClaim,
 } from "./skipper-registration-outreach-ownership";
-import { getSchemaDb as getDb } from "@/lib/db";
-import { executeAutomaticSkipperRegistration, executeExecutiveApprovedAction, type ExecutiveApprovalRow } from "./executive-action-executors";
+import { executeAutomaticSkipperRegistration, type ExecutiveApprovalRow } from "./executive-action-executors";
 import { listDueSkipperRegistrationOutreach } from "./skipper-registration-outreach-candidates";
-import { getActiveSkipperPilotAuthorization, hasActiveSkipperPilotAuthorization } from "./skipper-automatic-correspondence-authorization";
-import { claimSkipperRegistrationOutreach, finalizeSkipperRegistrationOutreach, markSkipperRegistrationOutreachForReview } from "./skipper-registration-outreach-claim";
+import { getActiveSkipperPilotAuthorization } from "./skipper-automatic-correspondence-authorization";
 
-/** Bridge for a real, individually approved introductory message.
- * No approval creation or standing-grant substitution occurs here.
- * Not exposed as an HTTP endpoint or scheduled job.
+/** Retired compatibility bridge.
+ * Individually approved correspondence must use the persisted
+ * single-use executive execution authority gateway.
+ * This function intentionally performs no operational action.
  */
 export async function deliverApprovedSkipperRegistrationOutreach(adminUserId: number, approval: ExecutiveApprovalRow) {
-  if (approval.adminUserId !== adminUserId || approval.proposedAction !== "sendMemberOutreachEmail" || approval.status !== "approved" || approval.executedAt) return { status: "blocked" as const };
-  let payload;
-  try {
-    payload = JSON.parse(approval.payloadJson);
-  } catch {
-    return { status: "blocked" as const };
-  }
-  const candidate = (await listDueSkipperRegistrationOutreach()).find(c =>
-    c.memberId === payload?.memberId && c.recipientEmail === payload?.recipientEmail &&
-    c.subject === payload?.subject && c.bodyText === payload?.bodyText && c.purpose === payload?.purpose);
-  if (!candidate || !(await hasActiveSkipperPilotAuthorization("registration_outreach", candidate.memberId, candidate.recipientEmail))) return { status: "blocked" as const };
-  const db = await getDb();
-  if (!(await claimSkipperRegistrationOutreach(candidate.memberId))) return { status: "blocked" as const };
-  try {
-    if (await hasActiveSkipperPilotAuthorization("registration_outreach", candidate.memberId, candidate.recipientEmail)) {
-      const result = await executeExecutiveApprovedAction(db, { adminUserId, approval });
-      const reservationId = result.data?.reservationId;
-      if (result.ok && typeof reservationId === "string" && await finalizeSkipperRegistrationOutreach(candidate.memberId, reservationId)) return { status: "sent" as const };
-    }
-  } catch {
-    // An interrupted provider call must never trigger an automatic retry.
-  }
-  await markSkipperRegistrationOutreachForReview(candidate.memberId);
-  return { status: "review" as const };
+  void adminUserId;
+  void approval;
+  return { status: "blocked" as const };
 }
 
 
