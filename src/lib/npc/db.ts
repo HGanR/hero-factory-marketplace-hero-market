@@ -1,3 +1,4 @@
+import { assertOrdinaryCreationIdentity } from "@/lib/executive-agent/workforce/workforce-creation-identity";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { validateKnowledgeEntry } from "./trust";
@@ -1183,6 +1184,8 @@ export async function createNpc(input: {
   personality?: NPCProfile["personality"];
   ownerId?: number | null;
 }) {
+  assertOrdinaryCreationIdentity(input.npcId);
+
   const db = await getDb();
   await ensureNpcTables(db);
 

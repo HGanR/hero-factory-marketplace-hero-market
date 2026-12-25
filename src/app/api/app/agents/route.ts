@@ -1,3 +1,4 @@
+import { createOrdinaryAgentId } from "@/lib/executive-agent/workforce/workforce-creation-identity";
 import { NextRequest, NextResponse } from "next/server";
 import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import crypto from "crypto";
@@ -132,7 +133,7 @@ export async function POST(req: NextRequest) {
     const rawRt = typeof body?.agentRuntimeType === "string" ? body.agentRuntimeType.trim().toLowerCase() : "";
     const agentRuntimeType = rawRt && allowedRt.has(rawRt) ? rawRt : null;
 
-    const id = crypto.randomUUID();
+    const id = createOrdinaryAgentId();
 
     const db = await getDb();
     await ensureAgentTables();

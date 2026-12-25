@@ -1,3 +1,4 @@
+import { createOrdinaryAgentId } from "@/lib/executive-agent/workforce/workforce-creation-identity";
 import "server-only";
 import { executeWithAuthority } from "./executive-guarded-execution";
 import { consumePersistedExecutionAuthority } from "./executive-persisted-authority";
@@ -254,7 +255,7 @@ async function runCreateSpecializedAgent(ctx: ExecCtx, raw: unknown): Promise<Ex
     const own = await assertClientOwnedByAdmin(ctx.db, parsed.data.clientId.trim(), ctx.adminUserId);
     if (!own.ok) return { ok: false, status: "failed", message: own.message };
   }
-  const id = randomUUID();
+  const id = createOrdinaryAgentId();
   const name = `Executive specialized — ${parsed.data.templateKey}`.slice(0, 120);
   const desc = spec.purpose.slice(0, 255);
   try {

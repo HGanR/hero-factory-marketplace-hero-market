@@ -1,3 +1,4 @@
+import { assertGovernedCreationIdentity } from "./workforce-creation-identity";
 import { z } from "zod";
 import {
   buildWorkforceAgentDraft,
@@ -10,7 +11,14 @@ export const WorkforceAgentCreationPayloadSchema =
   }).strict();
 
 const IdentitySchema = z.object({
-  agentId: z.string().uuid(),
+  agentId: z.string().uuid().refine(value => {
+    try {
+      assertGovernedCreationIdentity(value);
+      return true;
+    } catch {
+      return false;
+    }
+  }, "Invalid governed workforce identity."),
   adminUserId: z.number().int().positive()
     .max(Number.MAX_SAFE_INTEGER),
 }).strict();

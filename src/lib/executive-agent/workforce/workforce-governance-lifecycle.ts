@@ -1,3 +1,4 @@
+import { assertGovernedCreationIdentity } from "./workforce-creation-identity";
 import { z } from "zod";
 
 export const WorkforceLifecycleStatusSchema = z.enum([
@@ -15,7 +16,14 @@ export type WorkforceLifecycleStatus = z.infer<
 >;
 
 const InitialGovernanceSchema = z.object({
-  agentId: z.string().uuid(),
+  agentId: z.string().uuid().refine(value => {
+    try {
+      assertGovernedCreationIdentity(value);
+      return true;
+    } catch {
+      return false;
+    }
+  }, "Invalid governed workforce identity."),
   adminUserId: z.number().int().positive()
     .max(2147483647),
   creationApprovalId: z.string().uuid(),

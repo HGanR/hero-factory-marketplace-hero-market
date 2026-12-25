@@ -8,7 +8,7 @@ import {
 } from "./workforce-governance-lifecycle";
 
 const input = {
-  agentId: "00000000-0000-4000-8000-000000000001",
+  agentId: "5a1f2026-0000-4000-8000-000000000001",
   adminUserId: 42,
   creationApprovalId:
     "00000000-0000-4000-8000-000000000002",

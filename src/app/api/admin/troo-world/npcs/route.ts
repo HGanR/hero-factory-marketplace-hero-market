@@ -5,6 +5,7 @@
  * PUT:    Update an existing NPC
  * DELETE: Remove an NPC
  */
+import { assertOrdinaryCreationIdentity } from "@/lib/executive-agent/workforce/workforce-creation-identity";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { oasisNpcs, oasisNpcKnowledge } from "@/lib/db/schema";
@@ -97,6 +98,16 @@ export async function POST(request: NextRequest) {
     if (!npcId || !name) {
       return NextResponse.json({ error: "npcId and name are required" }, { status: 400 });
     }
+
+    try {
+      assertOrdinaryCreationIdentity(npcId);
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid NPC identity" },
+        { status: 400 }
+      );
+    }
+
 
     const personalityJson = personality ? JSON.stringify(personality) : null;
 

@@ -8,7 +8,7 @@ import {
 } from "./workforce-atomic-creation";
 
 const context = {
-  agentId: "00000000-0000-4000-8000-000000000001",
+  agentId: "5a1f2026-0000-4000-8000-000000000001",
   adminUserId: 42,
   approvalId: "00000000-0000-4000-8000-000000000002",
 };
@@ -264,7 +264,7 @@ test("rejects reuse of a creation approval", async () => {
       {
         ...context,
         agentId:
-          "00000000-0000-4000-8000-000000000003",
+          "5a1f2026-0000-4000-8000-000000000003",
       },
       payload
     ),
