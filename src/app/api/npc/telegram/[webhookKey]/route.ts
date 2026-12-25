@@ -1,3 +1,7 @@
+import {
+  assertWorkforceExecutionNotContained,
+} from "@/lib/executive-agent/workforce/workforce-execution-containment";
+
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { eq } from "drizzle-orm";
@@ -95,7 +99,13 @@ export async function POST(
     .where(eq(oasisNpcs.telegramWebhookKey, webhookKey))
     .limit(1);
 
-  if (!npcRow || !npcRow.telegramBotToken) {
+  if (!npcRow || !npcRow.telegramBotToken || !npcRow.isActive) {
+    return NextResponse.json({ ok: true });
+  }
+
+  try {
+    assertWorkforceExecutionNotContained(npcRow.npcId);
+  } catch {
     return NextResponse.json({ ok: true });
   }
 
@@ -130,6 +140,13 @@ export async function POST(
     return NextResponse.json({ ok: true });
   }
 
+  try {
+    assertWorkforceExecutionNotContained(profile.id);
+  } catch {
+    return NextResponse.json({ ok: true });
+  }
+
+
   const sessionId = generateTelegramSessionId(chatId, npcRow.npcId);
   let session = await getSessionBySessionId(sessionId);
   
@@ -145,6 +162,14 @@ export async function POST(
 
   if (!session) {
     console.error("Failed to create Telegram session");
+    return NextResponse.json({ ok: true });
+  }
+
+  if (
+    session.userId !== null ||
+    session.npcId !== npcRow.id ||
+    session.npcNpcId !== npcRow.npcId
+  ) {
     return NextResponse.json({ ok: true });
   }
 

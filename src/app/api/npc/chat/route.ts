@@ -1,3 +1,7 @@
+import {
+  assertWorkforceExecutionNotContained,
+} from "@/lib/executive-agent/workforce/workforce-execution-containment";
+
 import { activeAccount, productGrants } from "@/lib/product-entitlements/server";
 import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
@@ -132,6 +136,16 @@ export async function POST(req: Request) {
   if (!message) {
     return NextResponse.json({ error: "Missing message" }, { status: 400 });
   }
+
+  try {
+    assertWorkforceExecutionNotContained(npcId);
+  } catch {
+    return NextResponse.json(
+      { error: "NPC not found" },
+      { status: 404 }
+    );
+  }
+
 
   // Educational routing is global: do not impose US trust terminology on other countries.
   // Only the current turn is classified; a selected jurisdiction must not imply a trust type.
@@ -363,17 +377,49 @@ export async function POST(req: Request) {
 
   const profile = await getNpcByNpcId(npcId);
   const npcRow = await getNpcRowByNpcId(npcId);
-  if (!profile || !npcRow) {
+  if (!profile || !npcRow || !npcRow.isActive) {
     return NextResponse.json({ error: "NPC not found" }, { status: 404 });
   }
 
+  try {
+    assertWorkforceExecutionNotContained(npcRow.npcId);
+    assertWorkforceExecutionNotContained(profile.id);
+  } catch {
+    return NextResponse.json(
+      { error: "NPC not found" },
+      { status: 404 }
+    );
+  }
+
   let session = sessionId ? await getSessionBySessionId(sessionId) : null;
+
+  if (sessionId && !session) {
+    return NextResponse.json(
+      { error: "Session not found" },
+      { status: 404 }
+    );
+  }
+
+  if (
+    session &&
+    (
+      session.userId !== userId ||
+      session.npcId !== npcRow.id ||
+      session.npcNpcId !== npcRow.npcId
+    )
+  ) {
+    return NextResponse.json(
+      { error: "Invalid NPC session" },
+      { status: 403 }
+    );
+  }
+
   if (!session) {
     sessionId = randomUUID();
     await createSession({
       sessionId,
       npcRowId: npcRow.id,
-      npcNpcId: npcId,
+      npcNpcId: npcRow.npcId,
       userId,
     });
     session = await getSessionBySessionId(sessionId);
@@ -382,6 +428,17 @@ export async function POST(req: Request) {
   if (!session) {
     return NextResponse.json({ error: "Failed to create session" }, { status: 500 });
   }
+  if (
+    session.userId !== userId ||
+    session.npcId !== npcRow.id ||
+    session.npcNpcId !== npcRow.npcId
+  ) {
+    return NextResponse.json(
+      { error: "Invalid NPC session" },
+      { status: 403 }
+    );
+  }
+
   sessionId = session.sessionId;
 
   const sessionMessagesForEntry = await getMessagesForSession(session.id);

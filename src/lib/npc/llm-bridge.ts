@@ -1,3 +1,7 @@
+import {
+  assertWorkforceExecutionNotContained,
+} from "@/lib/executive-agent/workforce/workforce-execution-containment";
+
 import { JARVA_SOUL_POLICY } from "@/lib/jarva/jarva-soul";
 import type { KnowledgeEntry, NPCProfile, NPCResponse } from "./types";
 import { invokeNpcLlm } from "./llm";
@@ -319,6 +323,8 @@ export async function generateLlmResponse(params: {
   /** When provided for Executive NPC profiles, replaces the default persona block (unified cognitive runtime). */
   unifiedPersonaBase?: string | null;
 }): Promise<NPCResponse | null> {
+  assertWorkforceExecutionNotContained(params.profile.id);
+
   if (process.env.NPC_LLM_ENABLED !== "true") {
     return null; // Platform operates in knowledge-only mode; no external APIs.
   }
