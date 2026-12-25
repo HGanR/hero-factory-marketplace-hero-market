@@ -1,6 +1,12 @@
 import "server-only";
 
 import {
+  createWorkforceTransactionHandoff,
+  type WorkforceHandoff,
+  type WorkforceTransactionOwnership,
+} from "./workforce-transaction-handoff";
+
+import {
   resolveWorkforceDatabaseConfig,
   type WorkforceDatabaseConfig,
 } from "./workforce-database-config";
@@ -53,6 +59,40 @@ export type VerifiedWorkforceWriteConnection =
   }>;
 
 const claimedConnections = new WeakSet<object>();
+
+// Only capabilities issued by this verification boundary
+// may transfer ownership. Structural copies are rejected.
+const verifiedOwnership = new WeakMap<
+  VerifiedWorkforceWriteConnection,
+  WorkforceHandoff
+>();
+
+/**
+ * Internal ownership transfer only.
+ *
+ * Does not expose the connection, authorize SQL,
+ * authenticate an administrator or permit issuance.
+ */
+export function transferVerifiedWorkforceOwnership(
+  verified: unknown
+): WorkforceTransactionOwnership | null {
+  if (
+    !verified ||
+    typeof verified !== "object"
+  ) {
+    return null;
+  }
+
+  const capability = verifiedOwnership.get(
+    verified as VerifiedWorkforceWriteConnection
+  );
+
+  if (!capability) {
+    return null;
+  }
+
+  return capability.handoff();
+}
 
 function claimConnection(
   lease: WorkforceWriteConnectionLease
@@ -179,12 +219,32 @@ export async function verifyWorkforceWriteConnection(
         tlsRows
       );
 
-    return Object.freeze({
+    const ownership =
+      createWorkforceTransactionHandoff(() => {
+        if (!ownsConnection || retired) {
+          throw unavailable();
+        }
+
+        retired = true;
+
+        // Preserve cleanup failure evidence for the
+        // ownership state machine.
+        lease!.terminate();
+      });
+
+    const verified = Object.freeze({
       identity,
       operationalAuthority: false as const,
       mutationAuthorized: false as const,
-      retire,
+
+      retire(): void {
+        ownership.retire();
+      },
     });
+
+    verifiedOwnership.set(verified, ownership);
+
+    return verified;
 
   } catch {
     retire();

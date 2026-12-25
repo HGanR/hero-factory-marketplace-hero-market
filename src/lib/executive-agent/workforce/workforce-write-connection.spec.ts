@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   verifyWorkforceWriteConnection,
+  transferVerifiedWorkforceOwnership,
   type WorkforceWriteConnectionPort,
 } from "./workforce-write-connection";
 
@@ -608,4 +609,431 @@ test("timely connection retains explicit retirement responsibility", async () =>
   owner.retire();
 
   assert.equal(f.events.at(-1), "terminate");
+});
+
+test("fabricated verified capability cannot transfer ownership", () => {
+  const fabricated = Object.freeze({
+    identity: {
+      database: "skipper_validation",
+      account: WORKFORCE_DATABASE_ACCOUNT,
+      tlsVerified: true,
+    },
+    operationalAuthority: false,
+    mutationAuthorized: false,
+    retire() {},
+  });
+
+  assert.equal(
+    transferVerifiedWorkforceOwnership(fabricated),
+    null
+  );
+});
+
+test("invalid ownership inputs fail closed", () => {
+  for (const input of [
+    null,
+    undefined,
+    true,
+    false,
+    1,
+    "",
+    "verified",
+    [],
+    {},
+    Symbol("verified"),
+    () => {},
+  ]) {
+    assert.equal(
+      transferVerifiedWorkforceOwnership(input),
+      null
+    );
+  }
+});
+
+test("structural copy cannot acquire verified ownership", async () => {
+  const f = fixture();
+
+  const verified =
+    await verifyWorkforceWriteConnection(
+      environment,
+      f.connect
+    );
+
+  assert.equal(
+    transferVerifiedWorkforceOwnership({
+      ...verified,
+    }),
+    null
+  );
+
+  const owner =
+    transferVerifiedWorkforceOwnership(verified);
+
+  assert.ok(owner);
+  assert.equal(owner.retire(), true);
+});
+
+test("proxy cannot acquire original capability ownership", async () => {
+  const f = fixture();
+
+  const verified =
+    await verifyWorkforceWriteConnection(
+      environment,
+      f.connect
+    );
+
+  const proxy = new Proxy(verified, {
+    get() {
+      throw new Error(
+        "Ownership must not inspect caller properties."
+      );
+    },
+  });
+
+  assert.equal(
+    transferVerifiedWorkforceOwnership(proxy),
+    null
+  );
+
+  const owner =
+    transferVerifiedWorkforceOwnership(verified);
+
+  assert.ok(owner);
+  assert.equal(owner.retire(), true);
+});
+
+test("verified ownership transfers exactly once", async () => {
+  const f = fixture();
+
+  const verified =
+    await verifyWorkforceWriteConnection(
+      environment,
+      f.connect
+    );
+
+  const owner =
+    transferVerifiedWorkforceOwnership(verified);
+
+  assert.ok(owner);
+
+  assert.equal(
+    transferVerifiedWorkforceOwnership(verified),
+    null
+  );
+
+  assert.equal(owner.retire(), true);
+});
+
+test("previous verification owner cannot terminate transferred connection", async () => {
+  const f = fixture();
+
+  const verified =
+    await verifyWorkforceWriteConnection(
+      environment,
+      f.connect
+    );
+
+  const owner =
+    transferVerifiedWorkforceOwnership(verified);
+
+  assert.ok(owner);
+
+  verified.retire();
+  verified.retire();
+
+  assert.equal(
+    f.events.includes("terminate"),
+    false
+  );
+
+  assert.equal(owner.retire(), true);
+
+  assert.equal(
+    f.events.filter(e => e === "terminate").length,
+    1
+  );
+});
+
+test("retired verified capability cannot transfer ownership", async () => {
+  const f = fixture();
+
+  const verified =
+    await verifyWorkforceWriteConnection(
+      environment,
+      f.connect
+    );
+
+  verified.retire();
+
+  assert.equal(
+    transferVerifiedWorkforceOwnership(verified),
+    null
+  );
+
+  assert.equal(
+    f.events.filter(e => e === "terminate").length,
+    1
+  );
+});
+
+test("retired transaction owner cannot restore verification ownership", async () => {
+  const f = fixture();
+
+  const verified =
+    await verifyWorkforceWriteConnection(
+      environment,
+      f.connect
+    );
+
+  const owner =
+    transferVerifiedWorkforceOwnership(verified);
+
+  assert.ok(owner);
+  assert.equal(owner.retire(), true);
+  assert.equal(owner.retire(), false);
+
+  verified.retire();
+
+  assert.equal(
+    transferVerifiedWorkforceOwnership(verified),
+    null
+  );
+
+  assert.equal(
+    f.events.filter(e => e === "terminate").length,
+    1
+  );
+});
+
+test("concurrent verified transfers produce one exclusive owner", async () => {
+  const f = fixture();
+
+  const verified =
+    await verifyWorkforceWriteConnection(
+      environment,
+      f.connect
+    );
+
+  const results = await Promise.all(
+    Array.from(
+      { length: 50 },
+      async () =>
+        transferVerifiedWorkforceOwnership(
+          verified
+        )
+    )
+  );
+
+  const owners = results.filter(
+    value => value !== null
+  );
+
+  assert.equal(owners.length, 1);
+
+  assert.equal(
+    results.filter(value => value === null).length,
+    49
+  );
+
+  assert.equal(owners[0]!.retire(), true);
+
+  assert.equal(
+    f.events.filter(e => e === "terminate").length,
+    1
+  );
+});
+
+test("transferred termination failure remains permanently retired", async () => {
+  const f = fixture({
+    failTermination: true,
+  });
+
+  const verified =
+    await verifyWorkforceWriteConnection(
+      environment,
+      f.connect
+    );
+
+  const owner =
+    transferVerifiedWorkforceOwnership(verified);
+
+  assert.ok(owner);
+
+  assert.equal(owner.retire(), false);
+  assert.equal(owner.retire(), false);
+
+  verified.retire();
+
+  assert.equal(
+    transferVerifiedWorkforceOwnership(verified),
+    null
+  );
+
+  assert.equal(
+    f.events.filter(e => e === "terminate").length,
+    1
+  );
+});
+
+test("failed verification-owner termination prevents transfer", async () => {
+  const f = fixture({
+    failTermination: true,
+  });
+
+  const verified =
+    await verifyWorkforceWriteConnection(
+      environment,
+      f.connect
+    );
+
+  assert.doesNotThrow(() => verified.retire());
+
+  assert.equal(
+    transferVerifiedWorkforceOwnership(verified),
+    null
+  );
+
+  verified.retire();
+
+  assert.equal(
+    f.events.filter(e => e === "terminate").length,
+    1
+  );
+});
+
+test("transferred connection cannot be verified a second time", async () => {
+  const f = fixture();
+
+  const verified =
+    await verifyWorkforceWriteConnection(
+      environment,
+      f.connect
+    );
+
+  const owner =
+    transferVerifiedWorkforceOwnership(verified);
+
+  assert.ok(owner);
+
+  await assert.rejects(
+    verifyWorkforceWriteConnection(
+      environment,
+      f.connect
+    ),
+    /Workforce write connection unavailable/
+  );
+
+  assert.equal(
+    f.events.includes("terminate"),
+    false
+  );
+
+  assert.equal(owner.retire(), true);
+});
+
+test("independent verified connections retain independent owners", async () => {
+  const first = fixture();
+  const second = fixture();
+
+  const a =
+    await verifyWorkforceWriteConnection(
+      environment,
+      first.connect
+    );
+
+  const b =
+    await verifyWorkforceWriteConnection(
+      environment,
+      second.connect
+    );
+
+  const ownerA =
+    transferVerifiedWorkforceOwnership(a);
+
+  const ownerB =
+    transferVerifiedWorkforceOwnership(b);
+
+  assert.ok(ownerA);
+  assert.ok(ownerB);
+
+  assert.equal(ownerA.retire(), true);
+
+  assert.equal(
+    second.events.includes("terminate"),
+    false
+  );
+
+  assert.equal(ownerB.retire(), true);
+});
+
+test("transferred ownership exposes no database execution capability", async () => {
+  const f = fixture();
+
+  const verified =
+    await verifyWorkforceWriteConnection(
+      environment,
+      f.connect
+    );
+
+  const owner =
+    transferVerifiedWorkforceOwnership(verified);
+
+  assert.ok(owner);
+  assert.ok(Object.isFrozen(owner));
+
+  assert.equal(owner.mutationAuthorized, false);
+  assert.equal(owner.operationalAuthority, false);
+
+  assert.deepEqual(
+    Object.keys(owner).sort(),
+    [
+      "retire",
+      "mutationAuthorized",
+      "operationalAuthority",
+    ].sort()
+  );
+
+  for (const operation of [
+    "connection",
+    "query",
+    "execute",
+    "beginTransaction",
+    "commit",
+    "rollback",
+    "destroy",
+    "end",
+  ]) {
+    assert.equal(operation in owner, false);
+  }
+
+  assert.equal(owner.retire(), true);
+
+  assert.deepEqual(f.events, [
+    "connect",
+    "SELECT DATABASE() AS db, CURRENT_USER() AS account",
+    "SHOW SESSION STATUS LIKE 'Ssl_cipher'",
+    "terminate",
+  ]);
+});
+
+test("transaction ownership itself cannot be transferred again", async () => {
+  const f = fixture();
+
+  const verified =
+    await verifyWorkforceWriteConnection(
+      environment,
+      f.connect
+    );
+
+  const owner =
+    transferVerifiedWorkforceOwnership(verified);
+
+  assert.ok(owner);
+
+  assert.equal(
+    transferVerifiedWorkforceOwnership(owner),
+    null
+  );
+
+  assert.equal(owner.retire(), true);
 });
