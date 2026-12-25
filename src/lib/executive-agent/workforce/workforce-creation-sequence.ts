@@ -1,6 +1,10 @@
 import "server-only";
 
 import {
+  prepareWorkforceApprovalStatements,
+} from "./workforce-approval-statements";
+
+import {
   prepareWorkforceCreationStatements,
 } from "./workforce-creation-statements";
 
@@ -74,6 +78,54 @@ export async function collectWorkforceCreationEvidence(
     rawPayload
   );
 
+  return collectPreparedCreationEvidence(
+    port,
+    plan,
+    statementTimeoutMs
+  );
+}
+
+/**
+ * Simulated unified approval and creation execution.
+ *
+ * Derives the agent exclusively from the reviewed
+ * approval. Does not authenticate the administrator,
+ * establish principal eligibility, or authorize
+ * live database mutations.
+ */
+export async function collectWorkforceApprovedCreationEvidence(
+  port: WorkforceCreationExecutionPort,
+  rawContext: unknown,
+  rawApproval: unknown,
+  statementTimeoutMs = 5000
+) {
+  const plan = prepareWorkforceApprovalStatements(
+    rawContext,
+    rawApproval
+  );
+
+  return collectPreparedCreationEvidence(
+    port,
+    plan,
+    statementTimeoutMs
+  );
+}
+
+type PreparedCreationPlan =
+  | ReturnType<typeof prepareWorkforceCreationStatements>
+  | ReturnType<typeof prepareWorkforceApprovalStatements>;
+
+/**
+ * Private execution mechanism shared by the two
+ * fixed statement preparation contracts.
+ *
+ * Never accepts caller-supplied SQL or arbitrary plans.
+ */
+async function collectPreparedCreationEvidence(
+  port: WorkforceCreationExecutionPort,
+  plan: PreparedCreationPlan,
+  statementTimeoutMs: number
+) {
   if (
     !port ||
     typeof port !== "object" ||
@@ -184,8 +236,8 @@ export async function collectWorkforceCreationEvidence(
         }
 
         // One completed logical creation operation.
-        // Each of its two SQL results was independently
-        // required to report exactly one affected row.
+        // Every SQL result was independently required
+        // to report exactly one affected row.
         assertExecutionAvailable();
 
         return 1;
