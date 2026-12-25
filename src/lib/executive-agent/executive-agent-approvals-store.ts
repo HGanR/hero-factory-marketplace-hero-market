@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import type { MySql2Database } from "drizzle-orm/mysql2";
 import * as schema from "@/lib/db/schema";
 import { executiveAgentApprovals } from "@/lib/db/schema";
@@ -66,19 +66,43 @@ export async function setExecutiveApprovalStatus(
   status: ExecutiveApprovalStatus,
   opts?: { executedAt?: Date | null }
 ): Promise<void> {
-  const executedAt =
-    opts?.executedAt !== undefined
-      ? opts.executedAt
-      : status === "executed" || status === "failed"
-        ? new Date()
-        : undefined;
-  await db
+  if (
+    !Number.isSafeInteger(adminUserId) ||
+    adminUserId <= 0 ||
+    typeof id !== "string" ||
+    !id.trim()
+  ) {
+    throw new Error("Invalid approval completion identity.");
+  }
+
+  if (status !== "executed" && status !== "failed") {
+    throw new Error("Invalid terminal approval transition.");
+  }
+
+  const executedAt = opts?.executedAt === undefined
+    ? new Date()
+    : opts.executedAt;
+
+  if (
+    !(executedAt instanceof Date) ||
+    !Number.isFinite(executedAt.getTime())
+  ) {
+    throw new Error("Invalid approval completion timestamp.");
+  }
+
+  const [result] = await db
     .update(executiveAgentApprovals)
-    .set({
-      status,
-      ...(executedAt ? { executedAt } : {}),
-    })
-    .where(and(eq(executiveAgentApprovals.id, id), eq(executiveAgentApprovals.adminUserId, adminUserId)));
+    .set({ status, executedAt })
+    .where(and(
+      eq(executiveAgentApprovals.id, id),
+      eq(executiveAgentApprovals.adminUserId, adminUserId),
+      eq(executiveAgentApprovals.status, "approved"),
+      isNull(executiveAgentApprovals.executedAt)
+    ));
+
+  if (result.affectedRows !== 1) {
+    throw new Error("Approval completion conflict. Do not retry execution.");
+  }
 }
 
 /** A pending action may be claimed by exactly one HTTP request or worker. */
@@ -91,7 +115,7 @@ export async function transitionPendingExecutiveApproval(
   db: MySql2Database<typeof schema>, id: string, adminUserId: number, status: "approved" | "rejected"
 ): Promise<boolean> {
   const [result] = await db.update(executiveAgentApprovals).set({status})
-    .where(and(eq(executiveAgentApprovals.id,id),eq(executiveAgentApprovals.adminUserId,adminUserId),eq(executiveAgentApprovals.status,"pending")));
+    .where(and(eq(executiveAgentApprovals.id,id),eq(executiveAgentApprovals.adminUserId,adminUserId),eq(executiveAgentApprovals.status,"pending"),isNull(executiveAgentApprovals.executedAt)));
   return result.affectedRows === 1;
 }
 
