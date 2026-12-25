@@ -2485,6 +2485,13 @@ export function ExecutiveAgentDashboard() {
 
   const approve = useCallback(
     async (row: ApprovalRow) => {
+      if (row.proposedAction === "createWorkforceAgent") {
+        window.alert(
+          "Workforce creation requires the dedicated design confirmation workflow."
+        );
+        return;
+      }
+
       const r = await fetch(`/api/admin/executive-agent/approvals/${encodeURIComponent(row.id)}/approve`, {
         method: "POST",
         credentials: "include",

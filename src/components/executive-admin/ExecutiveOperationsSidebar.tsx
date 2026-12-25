@@ -43,6 +43,7 @@ import { ExecutiveWorkflowFabricPanel } from "./ExecutiveWorkflowFabricPanel";
 import { WorkflowLifecyclePanel } from "./WorkflowLifecyclePanel";
 import { WorkflowDependencyPanel } from "./WorkflowDependencyPanel";
 import { WorkflowRecoveryPanel } from "./WorkflowRecoveryPanel";
+import { WorkforceDesignReview } from "./WorkforceDesignReview";
 import { WorkflowContinuityPanel } from "./WorkflowContinuityPanel";
 import { OperationalMemoryInsightsPanel } from "./OperationalMemoryInsightsPanel";
 import { FulfillmentOrdersPanel } from "./FulfillmentOrdersPanel";
@@ -254,13 +255,21 @@ export function ExecutiveOperationsSidebar(
                   </span>
                   <span className="text-[10px] text-slate-600">{a.id.slice(0, 8)}…</span>
                 </div>
-                <pre className="mt-2 max-h-28 overflow-auto whitespace-pre-wrap break-words rounded border border-slate-800/80 bg-slate-950/80 p-2 font-mono text-[9px] text-slate-400">
+                {a.proposedAction === "createWorkforceAgent" ? (
+  <WorkforceDesignReview payloadJson={a.payloadJson} />
+) : (
+<pre className="mt-2 max-h-28 overflow-auto whitespace-pre-wrap break-words rounded border border-slate-800/80 bg-slate-950/80 p-2 font-mono text-[9px] text-slate-400">
                   {formatApprovalPayloadPreview(a.payloadJson)}
                 </pre>
+)}
                 <div className="mt-2 flex gap-1">
                   <button
                     type="button"
                     className="rounded bg-emerald-600/90 px-2 py-1 text-[10px] text-white"
+                    disabled={a.proposedAction === "createWorkforceAgent"}
+                    title={a.proposedAction === "createWorkforceAgent"
+                      ? "Workforce confirmation is not enabled."
+                      : undefined}
                     onClick={() => void onApprove(a)}
                   >
                     Approve
@@ -610,11 +619,19 @@ export function ExecutiveOperationsHudModule({
                       {a.proposedAction}
                     </span>
                   </div>
-                  <pre className="mt-2 max-h-28 overflow-auto whitespace-pre-wrap break-words rounded border border-slate-800/80 bg-slate-950/80 p-2 font-mono text-[9px] text-slate-400">
+                  {a.proposedAction === "createWorkforceAgent" ? (
+  <WorkforceDesignReview payloadJson={a.payloadJson} />
+) : (
+<pre className="mt-2 max-h-28 overflow-auto whitespace-pre-wrap break-words rounded border border-slate-800/80 bg-slate-950/80 p-2 font-mono text-[9px] text-slate-400">
                     {formatApprovalPayloadPreview(a.payloadJson)}
                   </pre>
+)}
                   <div className="mt-2 flex gap-1">
-                    <button type="button" className="rounded bg-emerald-600/90 px-2 py-1 text-[10px] text-white" onClick={() => void onApprove(a)}>
+                    <button type="button" className="rounded bg-emerald-600/90 px-2 py-1 text-[10px] text-white" disabled={a.proposedAction === "createWorkforceAgent"}
+                    title={a.proposedAction === "createWorkforceAgent"
+                      ? "Workforce confirmation is not enabled."
+                      : undefined}
+                    onClick={() => void onApprove(a)}>
                       Approve
                     </button>
                     <button type="button" className="rounded bg-slate-700 px-2 py-1 text-[10px] text-slate-200" onClick={() => void onReject(a.id)}>
