@@ -3,22 +3,23 @@ export class EngineRuntimeError extends Error {
   constructor(message:string,readonly status=400){super(message);}
 }
 export type Approval={id:string;status:string;targetType:string|null;proposedAction:string;payloadJson:string};
-export interface EnginePorts {
-  get:(id:string)=>Promise<Approval|null>;
+export interface EnginePorts<Row extends Approval, Authority> {
+  get:(id:string)=>Promise<Row|null>;
   owned:(input:Record<string,unknown>)=>Promise<void>;
   create:(id:string,engineId:string,action:string,payload:unknown,input:Record<string,unknown>)=>Promise<void>;
-  claim:(id:string)=>Promise<boolean>;
+  claim:(reviewed:Readonly<Row>)=>Promise<Authority|null>;
   reject:(id:string)=>Promise<boolean>;
-  execute:(row:Approval)=>Promise<{ok:boolean}>;
+  execute:(authority:Authority)=>Promise<{ok:boolean}>;
   finish:(id:string,ok:boolean)=>Promise<void>;
   receipt:(id:string)=>Promise<unknown>;
   read:(id:string,input:Record<string,unknown>)=>Promise<unknown>;
 }
-export async function operateEngineWithPorts(raw:unknown,ports:EnginePorts){
+export async function operateEngineWithPorts<Row extends Approval, Authority>(raw:unknown,ports:EnginePorts<Row, Authority>){
  const request=EngineRequest.parse(raw);
  if(request.operation==='receipt')return ports.receipt(request.requestId);
  if(request.operation==='approve'||request.operation==='reject'){
-  const row=await ports.get(request.requestId);
+  const stored=await ports.get(request.requestId);
+  const row=stored ? Object.freeze({...stored}) : null;
   const engine=ENGINE_CATALOG.find(e=>'engine:'+e.id===row?.targetType&&e.mode==='approval');
   if(!row||!engine)throw new EngineRuntimeError('Engine job not found.',404);
   if(row.status!=='pending')return ports.receipt(request.requestId);
@@ -31,8 +32,9 @@ export async function operateEngineWithPorts(raw:unknown,ports:EnginePorts){
   const input={...payload};delete input.mode;delete input.dryRun;
   if(!sameEngineProposal(row,engine.id,input))throw new EngineRuntimeError('Stored engine proposal is inconsistent.',409);
   await ports.owned(payload);
-  if(!await ports.claim(row.id))return ports.receipt(row.id);
-  const result=await ports.execute(row);
+  const authority=await ports.claim(row);
+  if(authority===null)return ports.receipt(row.id);
+  const result=await ports.execute(authority);
   await ports.finish(row.id,result.ok);
   return ports.receipt(row.id);
  }

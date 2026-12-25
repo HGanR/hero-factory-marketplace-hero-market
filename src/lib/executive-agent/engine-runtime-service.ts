@@ -1,7 +1,9 @@
 import "server-only";
 import { and, desc, eq } from "drizzle-orm";
 import { clients, campaigns, executiveAgentAuditLogs } from "@/lib/db/schema";
-import { executeExecutiveApprovedAction } from "@/lib/executive-agent/executive-action-executors";
+import { executeExecutiveAuthorizedAction } from "@/lib/executive-agent/executive-action-executors";
+import { claimPersistedExecutionAuthority } from "./executive-persisted-authority";
+import type { ExecutionAuthority } from "./executive-execution-authority";
 import { getExecutiveApprovalById, insertExecutiveApproval, setExecutiveApprovalStatus } from "@/lib/executive-agent/executive-agent-approvals-store";
 import { buildExecutiveAgentCoordinationOverviewForAdmin } from "@/lib/executive-agent/executive-agent-coordination-service";
 import * as tools from "@/lib/executive-agent/executive-agent-tools";
@@ -31,13 +33,21 @@ export async function engineReceipt(db: Db, adminUserId: number, requestId: stri
     notice:row.status === "approved" ? "Execution was claimed; a final receipt is not yet confirmed. Do not automatically retry." : "Executor completion is not publication or product quality certification."};
 }
 export async function operateEngine(db: Db, adminUserId: number, raw: unknown) {
-  return operateEngineWithPorts(raw,{
+  return operateEngineWithPorts<
+    NonNullable<Awaited<ReturnType<typeof getExecutiveApprovalById>>>,
+    ExecutionAuthority
+  >(raw,{
     get: id => getExecutiveApprovalById(db,id,adminUserId),
     owned: input => ownedInput(db,adminUserId,input),
     create: (id,engineId,action,payload,input) => insertExecutiveApproval(db,{id,adminUserId,proposedAction:action,targetType:"engine:"+engineId,targetId:typeof input.clientId === "string" ? input.clientId : typeof input.campaignId === "string" ? input.campaignId:null,payloadJson:JSON.stringify(payload)}),
-    claim: async id => (await import("./executive-agent-approvals-store")).claimExecutiveApproval(db,id,adminUserId),
+    claim: reviewedApproval =>
+      claimPersistedExecutionAuthority(db,{
+        adminUserId,
+        reviewedApproval
+      }),
     reject: async id => (await import("./executive-agent-approvals-store")).transitionPendingExecutiveApproval(db,id,adminUserId,"rejected"),
-    execute: row => executeExecutiveApprovedAction(db,{adminUserId,approval:row as Parameters<typeof executeExecutiveApprovedAction>[1]["approval"]}),
+    execute: authority =>
+      executeExecutiveAuthorizedAction(db,{adminUserId,authority}),
     finish: (id,ok) => setExecutiveApprovalStatus(db,id,adminUserId,ok?"executed":"failed",{executedAt:new Date()}),
     receipt: id => engineReceipt(db,adminUserId,id),
     read: async (id,input) => {
