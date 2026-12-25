@@ -1,6 +1,14 @@
 import "server-only";
 
 import {
+  verifyWorkforceToken,
+} from "./workforce-auth-token";
+
+import {
+  revalidateWorkforceTransactionalIdentity,
+} from "./workforce-transactional-identity";
+
+import {
   prepareWorkforceApprovalStatements,
 } from "./workforce-approval-statements";
 
@@ -111,6 +119,63 @@ export async function collectWorkforceApprovedCreationEvidence(
   );
 }
 
+type TransactionalAuthentication = Readonly<{
+  token: string;
+  env: Readonly<Record<string, string | undefined>>;
+}>;
+
+/**
+ * Authenticated simulation foundation.
+ *
+ * The supplied port must represent one exclusive
+ * pessimistic transaction. This function does not
+ * independently establish database identity or
+ * verified driver ownership.
+ *
+ * No live endpoint or mutation authority is enabled.
+ */
+export async function collectAuthenticatedWorkforceCreationEvidence(
+  port: WorkforceCreationExecutionPort,
+  rawContext: unknown,
+  rawApproval: unknown,
+  token: unknown,
+  env: Readonly<Record<string, string | undefined>>,
+  statementTimeoutMs = 5000
+) {
+  const plan = prepareWorkforceApprovalStatements(
+    rawContext,
+    rawApproval
+  );
+
+  const environment = Object.freeze({ ...env });
+
+  if (typeof token !== "string") {
+    throw unavailable();
+  }
+
+  const identity = await verifyWorkforceToken(
+    token,
+    environment
+  );
+
+  if (
+    !identity.verified ||
+    identity.adminUserId !== plan.adminUserId
+  ) {
+    throw unavailable();
+  }
+
+  return collectPreparedCreationEvidence(
+    port,
+    plan,
+    statementTimeoutMs,
+    Object.freeze({
+      token,
+      env: environment,
+    })
+  );
+}
+
 type PreparedCreationPlan =
   | ReturnType<typeof prepareWorkforceCreationStatements>
   | ReturnType<typeof prepareWorkforceApprovalStatements>;
@@ -124,7 +189,8 @@ type PreparedCreationPlan =
 async function collectPreparedCreationEvidence(
   port: WorkforceCreationExecutionPort,
   plan: PreparedCreationPlan,
-  statementTimeoutMs: number
+  statementTimeoutMs: number,
+  authentication?: TransactionalAuthentication
 ) {
   if (
     !port ||
@@ -201,7 +267,61 @@ async function collectPreparedCreationEvidence(
       lifecycle,
       async () => {
 
+        const lockedIdentity = authentication
+          ? await revalidateWorkforceTransactionalIdentity(
+              {
+                execute(sql, parameters) {
+                  assertExecutionAvailable();
+
+                  return port.execute(
+                    sql,
+                    parameters
+                  );
+                },
+              },
+              authentication.token,
+              plan.adminUserId,
+              authentication.env
+            )
+          : null;
+
+        assertExecutionAvailable();
+
+        async function assertCurrentIdentity() {
+          if (!authentication) {
+            return;
+          }
+
+          const current = await verifyWorkforceToken(
+            authentication.token,
+            authentication.env
+          );
+
+          assertExecutionAvailable();
+
+          if (
+            !lockedIdentity ||
+            !current.verified ||
+            current.principalId !==
+              lockedIdentity.principalId ||
+            current.adminUserId !==
+              lockedIdentity.adminUserId ||
+            current.principalRevision !==
+              lockedIdentity.principalRevision ||
+            current.tokenId !==
+              lockedIdentity.tokenId ||
+            current.issuedAt !==
+              lockedIdentity.issuedAt ||
+            current.expiresAt !==
+              lockedIdentity.expiresAt
+          ) {
+            throw unavailable();
+          }
+        }
+
         for (const statement of plan.statements) {
+
+          await assertCurrentIdentity();
 
           assertExecutionAvailable();
 
@@ -238,6 +358,8 @@ async function collectPreparedCreationEvidence(
         // One completed logical creation operation.
         // Every SQL result was independently required
         // to report exactly one affected row.
+        await assertCurrentIdentity();
+
         assertExecutionAvailable();
 
         return 1;
