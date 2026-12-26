@@ -363,6 +363,119 @@ export async function reconcileGovernanceRequest(
           signal?.throwIfAborted();
         }
 
+        // Independently classify registration lifecycle
+        // transitions using persistent generation bindings.
+        // Never trust the historical classification alone.
+        if (
+          reviewed.workflow === "registration_outreach" &&
+          reviewed.action !== "grant"
+        ) {
+          const previousGeneration =
+            reviewed.expectedAuthorityGeneration;
+
+          const resultingGeneration =
+            journal.resultingAuthorityGeneration;
+
+          const rows = extractRows(
+            await tx.execute(sql`
+              SELECT
+                authorityGeneration,
+                requestId
+              FROM skipper_campaign_authority_bindings
+              WHERE authorityGeneration IN (
+                ${previousGeneration},
+                ${resultingGeneration}
+              )
+              LIMIT 3
+              FOR UPDATE
+            `)
+          );
+
+          signal?.throwIfAborted();
+
+          // Historical audit structure has already been
+          // independently validated above.
+          const auditRow =
+            auditRows[0] as Record<string, unknown>;
+
+          const decision = JSON.parse(
+            auditRow.inputJson as string
+          ) as Record<string, unknown>;
+
+          const campaign =
+            decision.authorityKind === "campaign";
+
+          if (!campaign) {
+            if (rows.length !== 0) {
+              throw new Error(
+                "CAMPAIGN_CLASSIFICATION_MISMATCH"
+              );
+            }
+          } else {
+            if (rows.length !== 2) {
+              throw new Error(
+                "CAMPAIGN_LIFECYCLE_BINDINGS_UNAVAILABLE"
+              );
+            }
+
+            const generations = new Set<string>();
+
+            for (const row of rows) {
+              if (
+                !row ||
+                typeof row !== "object" ||
+                Array.isArray(row)
+              ) {
+                throw new Error(
+                  "CAMPAIGN_LIFECYCLE_BINDINGS_MISMATCH"
+                );
+              }
+
+              const binding =
+                row as Record<string, unknown>;
+
+              const generation =
+                binding.authorityGeneration;
+
+              if (
+                typeof generation !== "string" ||
+                (
+                  generation !== previousGeneration &&
+                  generation !== resultingGeneration
+                ) ||
+                generations.has(generation) ||
+                binding.requestId !==
+                  decision.campaignRequestId
+              ) {
+                throw new Error(
+                  "CAMPAIGN_LIFECYCLE_BINDINGS_MISMATCH"
+                );
+              }
+
+              generations.add(generation);
+            }
+
+            if (
+              previousGeneration === null ||
+              !generations.has(previousGeneration) ||
+              !generations.has(resultingGeneration)
+            ) {
+              throw new Error(
+                "CAMPAIGN_LIFECYCLE_BINDINGS_MISMATCH"
+              );
+            }
+
+            // Campaign lifecycle reconciliation remains
+            // blocked until the original grant and its
+            // permissions are independently verified.
+            throw new Error(
+              "CAMPAIGN_ORIGINAL_GRANT_VERIFICATION_REQUIRED"
+            );
+          }
+
+          signal?.throwIfAborted();
+        }
+
         return capture(verified);
       });
     },

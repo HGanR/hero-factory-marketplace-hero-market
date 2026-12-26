@@ -323,7 +323,15 @@ function fixture(options = {}) {
       state.queries.push(query);
 
       assert.match(query.text.trim(), /^SELECT\b/);
-      assert.match(query.text, /LIMIT 2/);
+      if (
+        /FROM skipper_campaign_authority_bindings\s+WHERE authorityGeneration IN\s*\(/.test(
+          query.text
+        )
+      ) {
+        assert.match(query.text, /LIMIT 3\b/);
+      } else {
+        assert.match(query.text, /LIMIT 2\b/);
+      }
       assert.match(query.text, /FOR UPDATE/);
 
       if (options.failAt === index) {
@@ -1508,4 +1516,277 @@ test("legacy reconciliation never queries campaign storage", async () => {
       query => !query.text.includes("skipper_campaign_")
     )
   );
+});
+
+
+const lifecycleCampaignId =
+  "55555555-5555-4555-8555-555555555555";
+
+function persistentLifecycleFixture(
+  action,
+  classification = "campaign"
+) {
+  const input = {
+    ...reviewed,
+    action,
+    expectedAuthorityGeneration: previousGeneration
+  };
+
+  delete input.durationHours;
+
+  const previous = authority({
+    authorityGeneration: previousGeneration,
+    authorizedAfter: 1699999900,
+    expiresAfter: 1700086300,
+    suspendedAfter:
+      action === "resume" ? 1699999990 : null
+  });
+
+  const current = {
+    ...previous,
+    authorityGeneration: resultingGeneration,
+    suspendedAfter:
+      action === "suspend" ? 1700000002 : null,
+    revokedAfter:
+      action === "revoke" ? 1700000002 : null
+  };
+
+  const historical = audit(input, previous, current);
+  const decision = JSON.parse(historical.inputJson);
+
+  if (classification !== "absent") {
+    decision.authorityKind = classification;
+  }
+
+  if (classification === "campaign") {
+    decision.campaignRequestId = lifecycleCampaignId;
+  }
+
+  historical.inputJson = JSON.stringify(decision);
+
+  return {
+    input,
+    historical,
+    journal: committed(input),
+    bindings: [
+      {
+        authorityGeneration: previousGeneration,
+        requestId: lifecycleCampaignId
+      },
+      {
+        authorityGeneration: resultingGeneration,
+        requestId: lifecycleCampaignId
+      }
+    ]
+  };
+}
+
+function persistentLifecycleAdapter(
+  lifecycle,
+  rows = lifecycle.bindings,
+  options = {}
+) {
+  return fixture({
+    ...options,
+    responses: {
+      1: [lifecycle.journal],
+      2: [lifecycle.historical],
+      3: rows
+    }
+  });
+}
+
+for (const action of ["suspend", "resume", "revoke"]) {
+  test(action + " requires original grant verification", async () => {
+    const lifecycle = persistentLifecycleFixture(action);
+    const f = persistentLifecycleAdapter(lifecycle);
+
+    await assert.rejects(
+      f.run(1, lifecycle.input),
+      /CAMPAIGN_ORIGINAL_GRANT_VERIFICATION_REQUIRED/
+    );
+
+    assertCampaignRollback(f);
+
+    const query = f.state.queries[3];
+
+    assert.match(
+      query.text,
+      /FROM skipper_campaign_authority_bindings/
+    );
+
+    assert.deepEqual(
+      Array.from(query.values),
+      [previousGeneration, resultingGeneration]
+    );
+  });
+
+  for (const classification of ["legacy", "absent"]) {
+    test(
+      action + " rejects disguised campaign: " + classification,
+      async () => {
+        const lifecycle = persistentLifecycleFixture(
+          action,
+          classification
+        );
+
+        const f = persistentLifecycleAdapter(lifecycle);
+
+        await assert.rejects(
+          f.run(1, lifecycle.input),
+          /CAMPAIGN_CLASSIFICATION_MISMATCH/
+        );
+
+        assertCampaignRollback(f);
+      }
+    );
+
+    test(
+      action + " verifies genuine legacy: " + classification,
+      async () => {
+        const lifecycle = persistentLifecycleFixture(
+          action,
+          classification
+        );
+
+        const f = persistentLifecycleAdapter(lifecycle, []);
+
+        const result = await f.run(1, lifecycle.input);
+
+        assert.equal(result.auditVerified, true);
+        assert.equal(result.status, "committed");
+        assert.equal(f.state.queries.length, 4);
+        assert.equal(f.state.committed, true);
+      }
+    );
+  }
+}
+
+for (const [label, makeRows, error] of [
+  [
+    "missing both bindings",
+    rows => [],
+    "CAMPAIGN_LIFECYCLE_BINDINGS_UNAVAILABLE"
+  ],
+  [
+    "missing previous binding",
+    rows => [rows[1]],
+    "CAMPAIGN_LIFECYCLE_BINDINGS_UNAVAILABLE"
+  ],
+  [
+    "missing resulting binding",
+    rows => [rows[0]],
+    "CAMPAIGN_LIFECYCLE_BINDINGS_UNAVAILABLE"
+  ],
+  [
+    "excess bindings",
+    rows => [...rows, rows[0]],
+    "CAMPAIGN_LIFECYCLE_BINDINGS_UNAVAILABLE"
+  ],
+  [
+    "duplicate generation",
+    rows => [rows[0], rows[0]],
+    "CAMPAIGN_LIFECYCLE_BINDINGS_MISMATCH"
+  ],
+  [
+    "substituted campaign identity",
+    rows => [rows[0], {
+      ...rows[1],
+      requestId: auditId
+    }],
+    "CAMPAIGN_LIFECYCLE_BINDINGS_MISMATCH"
+  ],
+  [
+    "substituted generation",
+    rows => [rows[0], {
+      ...rows[1],
+      authorityGeneration: auditId
+    }],
+    "CAMPAIGN_LIFECYCLE_BINDINGS_MISMATCH"
+  ],
+  [
+    "null binding",
+    rows => [rows[0], null],
+    "CAMPAIGN_LIFECYCLE_BINDINGS_MISMATCH"
+  ],
+  [
+    "array binding",
+    rows => [rows[0], []],
+    "CAMPAIGN_LIFECYCLE_BINDINGS_MISMATCH"
+  ]
+]) {
+  test("persistent lifecycle rejects " + label, async () => {
+    const lifecycle = persistentLifecycleFixture("suspend");
+
+    const f = persistentLifecycleAdapter(
+      lifecycle,
+      makeRows(lifecycle.bindings)
+    );
+
+    await assert.rejects(
+      f.run(1, lifecycle.input),
+      new RegExp(error)
+    );
+
+    assertCampaignRollback(f);
+  });
+}
+
+test("lifecycle binding order cannot alter campaign identity", async () => {
+  const lifecycle = persistentLifecycleFixture("resume");
+
+  const f = persistentLifecycleAdapter(
+    lifecycle,
+    [...lifecycle.bindings].reverse()
+  );
+
+  await assert.rejects(
+    f.run(1, lifecycle.input),
+    /CAMPAIGN_ORIGINAL_GRANT_VERIFICATION_REQUIRED/
+  );
+
+  assertCampaignRollback(f);
+});
+
+test("lifecycle storage failure never retries", async () => {
+  const lifecycle = persistentLifecycleFixture("suspend");
+
+  const f = persistentLifecycleAdapter(
+    lifecycle,
+    lifecycle.bindings,
+    { failAt: 3 }
+  );
+
+  await assert.rejects(
+    f.run(1, lifecycle.input),
+    /SIMULATED_STORAGE_FAILURE/
+  );
+
+  assertCampaignRollback(f);
+});
+
+test("lifecycle cancellation prevents reconciliation", async () => {
+  const lifecycle = persistentLifecycleFixture("revoke");
+  const controller = new AbortController();
+
+  const f = persistentLifecycleAdapter(
+    lifecycle,
+    lifecycle.bindings,
+    {
+      afterQuery(index) {
+        if (index === 3) {
+          controller.abort(
+            new Error("LIFECYCLE_TEST_CANCELLED")
+          );
+        }
+      }
+    }
+  );
+
+  await assert.rejects(
+    f.run(1, lifecycle.input, controller.signal),
+    /LIFECYCLE_TEST_CANCELLED/
+  );
+
+  assertCampaignRollback(f);
 });
