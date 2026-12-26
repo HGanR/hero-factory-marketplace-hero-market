@@ -121,7 +121,9 @@ type AutomaticRegistrationContext = {
   approvalId: string;
   automaticRegistration: true;
   registrationClaimId: string;
-  authorityMode?: "autonomous";
+  authorityMode?: "autonomous" | "campaign";
+  campaignRequestId?: string;
+  authorityGeneration?: string;
   signal?: AbortSignal;
 };
 
@@ -854,6 +856,43 @@ export type ExecutiveActionExecutor = (
   payload: unknown
 ) => Promise<ExecutiveActionExecutorResult>;
 
+/**
+ * Verify campaign authority without falling back to
+ * pilot or legacy autonomous registration authority.
+ */
+async function verifyCampaignExecutorAuthority(
+  ctx: AutomaticRegistrationContext,
+  memberId: number,
+  recipientEmail: string
+): Promise<boolean> {
+  ctx.signal?.throwIfAborted();
+
+  if (
+    ctx.authorityMode !== "campaign" ||
+    typeof ctx.campaignRequestId !== "string" ||
+    typeof ctx.authorityGeneration !== "string"
+  ) return false;
+
+  const {
+    verifySkipperCampaignTransmissionAuthority,
+  } = await import("./skipper-campaign-transmission-authority");
+
+  const verified =
+    await verifySkipperCampaignTransmissionAuthority({
+      campaignRequestId: ctx.campaignRequestId,
+      authorityGeneration: ctx.authorityGeneration,
+      registrationClaimId: ctx.registrationClaimId,
+      adminUserId: ctx.adminUserId,
+      approvalId: ctx.approvalId,
+      memberId,
+      recipientEmail,
+    }, ctx.signal);
+
+  ctx.signal?.throwIfAborted();
+
+  return verified !== null;
+}
+
 async function executeSkipperMemberOutreach(
   ctx: OutreachExecutionContext,
   payload: unknown
@@ -863,6 +902,27 @@ async function executeSkipperMemberOutreach(
     if (!parsed.success) return { ok: false, status: "failed", message: "Invalid single-member outreach payload." };
     if (ctx.automaticRegistration) {
       if (
+        (
+          ctx.authorityMode !== undefined &&
+          ctx.authorityMode !== "autonomous" &&
+          ctx.authorityMode !== "campaign"
+        ) ||
+        (
+          ctx.authorityMode !== "campaign" &&
+          (
+            ctx.campaignRequestId !== undefined ||
+            ctx.authorityGeneration !== undefined
+          )
+        )
+      ) {
+        return {
+          ok: false,
+          status: "failed",
+          message: "Invalid registration authority mode.",
+        };
+      }
+
+      if (
         parsed.data.purpose !== SKIPPER_REGISTRATION_TEMPLATE.purpose ||
         parsed.data.subject !== SKIPPER_REGISTRATION_TEMPLATE.subject ||
         parsed.data.bodyText !== SKIPPER_REGISTRATION_TEMPLATE.bodyText
@@ -870,7 +930,17 @@ async function executeSkipperMemberOutreach(
         return { ok: false, status: "failed",
           message: "Automatic registration scope rejected." };
       }
-      const grant = ctx.authorityMode === "autonomous"
+      const grant = ctx.authorityMode === "campaign"
+        ? (
+            await verifyCampaignExecutorAuthority(
+              ctx,
+              parsed.data.memberId,
+              parsed.data.recipientEmail
+            )
+              ? { authorizedBy: ctx.adminUserId }
+              : null
+          )
+        : ctx.authorityMode === "autonomous"
         ? await (await import("./skipper-autonomous-registration-claim")).revalidateAutonomousRegistrationClaim(
             parsed.data.memberId, ctx.registrationClaimId, parsed.data.recipientEmail, ctx.signal)
         : await getActiveSkipperPilotAuthorization(
@@ -948,7 +1018,13 @@ async function executeSkipperMemberOutreach(
     const config = getSkipperGoogleConfig();
     const token = await getValidSkipperGoogleAccessToken(ctx.signal);
     if (!token) return { ok: false, status: "failed", message: "Verified SKIPPER mailbox unavailable." };
-    if (ctx.automaticRegistration && ctx.authorityMode === "autonomous") {
+    if (
+      ctx.automaticRegistration &&
+      (
+        ctx.authorityMode === "autonomous" ||
+        ctx.authorityMode === "campaign"
+      )
+    ) {
       const mailbox = process.env.SKIPPER_OUTREACH_MAILBOX?.trim().toLowerCase();
       if (!mailbox) return { ok: false, status: "not_configured", message: "SKIPPER mailbox unavailable." };
       const profile = await readSkipperBoundedJson(await fetch("https://gmail.googleapis.com/gmail/v1/users/me/profile", {
@@ -960,6 +1036,24 @@ async function executeSkipperMemberOutreach(
         return { ok: false, status: "failed", message: "SKIPPER mailbox identity mismatch." };
     }
     ctx.signal?.throwIfAborted();
+
+    // Campaign reservation ownership is not yet installed.
+    // Keep campaign execution blocked before any reservation
+    // mutation or provider transmission.
+    const campaignReservationReady = (): boolean => false;
+
+    if (
+      ctx.automaticRegistration &&
+      ctx.authorityMode === "campaign" &&
+      !campaignReservationReady()
+    ) {
+      return {
+        ok: false,
+        status: "not_configured",
+        message: "CAMPAIGN_RESERVATION_NOT_READY",
+      };
+    }
+
     const reservationId = ctx.automaticRegistration
       ? await withSkipperCommercialDb(
           db => db.transaction(async tx => {
@@ -1013,7 +1107,15 @@ async function executeSkipperMemberOutreach(
         Buffer.from(bodyText, "utf8").toString("base64").match(/.{1,76}/g)?.join("\r\n") ?? "",
       ].join("\r\n"), "utf8").toString("base64url");
       if (ctx.automaticRegistration) {
-        const grant = ctx.authorityMode === "autonomous"
+        const grant = ctx.authorityMode === "campaign"
+          ? (
+              await verifyCampaignExecutorAuthority(
+                ctx, memberId, recipientEmail
+              )
+                ? { authorizedBy: ctx.adminUserId }
+                : null
+            )
+          : ctx.authorityMode === "autonomous"
           ? await (await import("./skipper-autonomous-registration-claim")).revalidateAutonomousRegistrationClaim(
               memberId, ctx.registrationClaimId, recipientEmail, ctx.signal)
           : await getActiveSkipperPilotAuthorization(
@@ -1057,12 +1159,25 @@ async function executeSkipperMemberOutreach(
       }
 
       // Recheck the persisted generation after all other asynchronous work.
-      if (ctx.automaticRegistration && ctx.authorityMode === "autonomous") {
+      if (ctx.automaticRegistration && ctx.authorityMode === "campaign") {
+        if (
+          !await verifyCampaignExecutorAuthority(
+            ctx, memberId, recipientEmail
+          )
+        ) {
+          throw new Error("Campaign registration authority changed.");
+        }
+      } else if (ctx.automaticRegistration && ctx.authorityMode === "autonomous") {
         const grant = await (await import("./skipper-autonomous-registration-claim")).revalidateAutonomousRegistrationClaim(
           memberId, ctx.registrationClaimId, recipientEmail, ctx.signal);
         if (!grant || grant.authorizedBy !== ctx.adminUserId) throw new Error("Autonomous registration authority changed.");
       }
       ctx.signal?.throwIfAborted();
+
+      if (process.env.SKIPPER_OUTREACH_SEND_ENABLED !== "true") {
+        throw new Error("Transmission disabled.");
+      }
+
       const response = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
         method: "POST",
         headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
@@ -1128,10 +1243,10 @@ export async function executeAutomaticSkipperRegistration(
   ctx: Omit<AutomaticRegistrationContext, "automaticRegistration">,
   payload: unknown
 ): Promise<ExecutiveActionExecutorResult> {
-  return executeSkipperMemberOutreach({
+  return executeSkipperMemberOutreach(Object.freeze({
     ...ctx,
-    automaticRegistration: true,
-  }, payload);
+    automaticRegistration: true as const,
+  }), payload);
 }
 
 
