@@ -1180,12 +1180,110 @@ async function executeSkipperMemberOutreach(
 
         const [linked] = await withSkipperCommercialDb(
           db => db.execute(sql`
-            SELECT memberId
-            FROM skipper_registration_outreach_queue
-            WHERE memberId = ${memberId}
-              AND claimId = ${ctx.registrationClaimId}
-              AND reservationId = ${reservationId}
-              AND status = 'processing'
+            SELECT q.memberId
+            FROM skipper_registration_outreach_queue q
+            INNER JOIN marketplace_users m
+              ON m.id = q.memberId
+            INNER JOIN email_notifications e
+              ON BINARY e.id = BINARY q.reservationId
+            WHERE q.memberId = ${memberId}
+              AND BINARY q.claimId = ${ctx.registrationClaimId}
+              AND BINARY q.reservationId = ${reservationId}
+              AND q.status = 'processing'
+              AND q.claimedAt IS NOT NULL
+              AND q.completedAt IS NULL
+              AND BINARY m.email = ${recipientEmail}
+              AND e.userId = q.memberId
+              AND BINARY e.recipientEmail = ${recipientEmail}
+              AND e.emailType = 'SKIPPER_OUTREACH'
+              AND e.status = 'PENDING'
+              AND e.sentAt IS NULL
+              ${campaignAuthority ? sql`
+                AND BINARY q.campaignRequestId =
+                  ${campaignAuthority.campaignRequestId}
+                AND BINARY q.authorityGeneration =
+                  ${campaignAuthority.authorityGeneration}
+                AND m.isApproved = 0
+                AND EXISTS (
+                  SELECT 1
+                  FROM skipper_campaign_recipients r
+                  WHERE BINARY r.requestId =
+                    ${campaignAuthority.campaignRequestId}
+                    AND r.memberId = q.memberId
+                    AND BINARY r.recipientEmail =
+                      ${recipientEmail}
+                )
+                AND CASE
+                  WHEN JSON_VALID(e.metadata) = 1 THEN
+                    BINARY JSON_UNQUOTE(JSON_EXTRACT(
+                      e.metadata, '$.authorizationMode'
+                    )) = 'campaign_registration'
+                    AND BINARY JSON_UNQUOTE(JSON_EXTRACT(
+                      e.metadata, '$.campaignRequestId'
+                    )) = ${campaignAuthority.campaignRequestId}
+                    AND BINARY JSON_UNQUOTE(JSON_EXTRACT(
+                      e.metadata, '$.authorityGeneration'
+                    )) = ${campaignAuthority.authorityGeneration}
+                    AND BINARY JSON_UNQUOTE(JSON_EXTRACT(
+                      e.metadata, '$.registrationClaimId'
+                    )) = ${campaignAuthority.registrationClaimId}
+                    AND BINARY JSON_UNQUOTE(JSON_EXTRACT(
+                      e.metadata, '$.approvalId'
+                    )) = ${campaignAuthority.approvalId}
+                    AND JSON_TYPE(JSON_EXTRACT(
+                      e.metadata, '$.authorizedBy'
+                    )) = 'INTEGER'
+                    AND JSON_UNQUOTE(JSON_EXTRACT(
+                      e.metadata, '$.authorizedBy'
+                    )) = ${String(campaignAuthority.adminUserId)}
+                    AND JSON_TYPE(JSON_EXTRACT(
+                      e.metadata, '$.campaignMetadataVersion'
+                    )) = 'INTEGER'
+                    AND JSON_UNQUOTE(JSON_EXTRACT(
+                      e.metadata, '$.campaignMetadataVersion'
+                    )) = '1'
+                    AND BINARY JSON_UNQUOTE(JSON_EXTRACT(
+                      e.metadata, '$.purpose'
+                    )) = 'initial_outreach'
+                    AND JSON_TYPE(JSON_EXTRACT(
+                      e.metadata, '$.reconciliationRequired'
+                    )) = 'BOOLEAN'
+                    AND JSON_UNQUOTE(JSON_EXTRACT(
+                      e.metadata, '$.reconciliationRequired'
+                    )) = 'true'
+                  ELSE FALSE
+                END
+              ` : sql`
+                AND q.campaignRequestId IS NULL
+                AND CASE
+                  WHEN JSON_VALID(e.metadata) = 1 THEN
+                    BINARY JSON_UNQUOTE(JSON_EXTRACT(
+                      e.metadata, '$.authorizationMode'
+                    )) = 'standing_registration'
+                    AND BINARY JSON_UNQUOTE(JSON_EXTRACT(
+                      e.metadata, '$.registrationClaimId'
+                    )) = ${ctx.registrationClaimId}
+                    AND BINARY JSON_UNQUOTE(JSON_EXTRACT(
+                      e.metadata, '$.approvalId'
+                    )) = ${ctx.approvalId}
+                    AND JSON_TYPE(JSON_EXTRACT(
+                      e.metadata, '$.authorizedBy'
+                    )) = 'INTEGER'
+                    AND JSON_UNQUOTE(JSON_EXTRACT(
+                      e.metadata, '$.authorizedBy'
+                    )) = ${String(ctx.adminUserId)}
+                    AND BINARY JSON_UNQUOTE(JSON_EXTRACT(
+                      e.metadata, '$.purpose'
+                    )) = 'initial_outreach'
+                    AND JSON_TYPE(JSON_EXTRACT(
+                      e.metadata, '$.reconciliationRequired'
+                    )) = 'BOOLEAN'
+                    AND JSON_UNQUOTE(JSON_EXTRACT(
+                      e.metadata, '$.reconciliationRequired'
+                    )) = 'true'
+                  ELSE FALSE
+                END
+              `}
             LIMIT 2
           `),
           ctx.signal
