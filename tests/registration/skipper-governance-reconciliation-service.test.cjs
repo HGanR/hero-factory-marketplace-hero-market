@@ -1195,3 +1195,317 @@ for (const boundary of ["Transaction", "Adapter"]) {
     }
   }
 }
+
+
+function persistentCampaignFixture() {
+  const input = {
+    ...reviewed,
+    durationHours: 72,
+    campaignScope: {
+      audience: "pending_accounts",
+      durationHours: 72,
+      replies: true,
+      notify: true
+    }
+  };
+
+  const historical = audit(
+    input,
+    null,
+    authority({
+      expiresAfter: 1700000001 + 72 * 3600
+    })
+  );
+
+  const decision = JSON.parse(historical.inputJson);
+
+  decision.campaignScope = {
+    ...input.campaignScope
+  };
+
+  decision.authorityKind = "campaign";
+  decision.campaignRequestId = input.requestId;
+
+  historical.inputJson = JSON.stringify(decision);
+
+  const stored = {
+    requestId: input.requestId,
+    boundRequestId: input.requestId,
+    requestFingerprint:
+      createGovernanceFingerprint(input),
+    fingerprintVersion: 2,
+    adminUserId: 1,
+    audience: "pending_accounts",
+    durationHours: 72,
+    repliesEnabled: 1,
+    notificationsEnabled: 1,
+    authorityGeneration: resultingGeneration
+  };
+
+  return {
+    input,
+    stored,
+    historical,
+    journal: committed(input)
+  };
+}
+
+function persistentCampaignAdapter(
+  campaign,
+  rows = [campaign.stored],
+  options = {}
+) {
+  return fixture({
+    ...options,
+    responses: {
+      1: [campaign.journal],
+      2: [campaign.historical],
+      3: rows
+    }
+  });
+}
+
+function assertCampaignRollback(f) {
+  assert.equal(f.state.connections, 1);
+  assert.equal(f.state.transactions, 1);
+  assert.equal(f.state.queries.length, 4);
+  assert.equal(f.state.committed, false);
+  assert.equal(f.state.rolledBack, true);
+}
+
+test("persistent campaign verifies exact stored permissions", async () => {
+  const campaign = persistentCampaignFixture();
+  const f = persistentCampaignAdapter(campaign);
+
+  const result = await f.run(1, campaign.input);
+
+  assert.equal(result.status, "committed");
+  assert.equal(result.auditVerified, true);
+  assert.equal(result.requestId, requestId);
+
+  assert.equal(
+    result.resultingAuthorityGeneration,
+    resultingGeneration
+  );
+
+  assert.equal(f.state.queries.length, 4);
+  assert.equal(f.state.committed, true);
+  assert.equal(f.state.rolledBack, false);
+
+  const query = f.state.queries[3];
+
+  assert.match(
+    query.text,
+    /FROM skipper_campaign_scopes/
+  );
+
+  assert.match(
+    query.text,
+    /JOIN skipper_campaign_authority_bindings/
+  );
+
+  assert.deepEqual(
+    Array.from(query.values),
+    [requestId, resultingGeneration]
+  );
+
+  assert.ok(Object.isFrozen(result));
+
+  for (const field of [
+    "execute",
+    "retry",
+    "executionEnabled",
+    "authorityEligible",
+    "authorized"
+  ]) {
+    assert.equal(Object.hasOwn(result, field), false);
+  }
+});
+
+for (const [field, value] of [
+  ["requestId", auditId],
+  ["boundRequestId", auditId],
+  ["requestFingerprint", "0".repeat(64)],
+  ["fingerprintVersion", 1],
+  ["adminUserId", 2],
+  ["audience", "future_enrollments"],
+  ["durationHours", 73],
+  ["repliesEnabled", 0],
+  ["notificationsEnabled", 0],
+  ["authorityGeneration", previousGeneration],
+  ["fingerprintVersion", "02"],
+  ["durationHours", "072"],
+  ["repliesEnabled", true],
+  ["notificationsEnabled", null]
+]) {
+  test(
+    "persistent campaign rejects substituted " +
+      field + "=" + String(value),
+    async () => {
+      const campaign = persistentCampaignFixture();
+
+      const f = persistentCampaignAdapter(
+        campaign,
+        [{ ...campaign.stored, [field]: value }]
+      );
+
+      await assert.rejects(
+        f.run(1, campaign.input),
+        /CAMPAIGN_RECONCILIATION_MISMATCH/
+      );
+
+      assertCampaignRollback(f);
+    }
+  );
+}
+
+for (const [label, makeRows] of [
+  ["missing", row => []],
+  ["duplicate", row => [row, row]],
+  ["null row", row => [null]],
+  ["array row", row => [[]]]
+]) {
+  test(
+    "persistent campaign rejects " + label,
+    async () => {
+      const campaign = persistentCampaignFixture();
+
+      const f = persistentCampaignAdapter(
+        campaign,
+        makeRows(campaign.stored)
+      );
+
+      await assert.rejects(
+        f.run(1, campaign.input),
+        /CAMPAIGN_RECONCILIATION_UNAVAILABLE/
+      );
+
+      assertCampaignRollback(f);
+    }
+  );
+}
+
+test("persistent campaign accepts canonical decimal evidence", async () => {
+  const campaign = persistentCampaignFixture();
+
+  const f = persistentCampaignAdapter(
+    campaign,
+    [{
+      ...campaign.stored,
+      fingerprintVersion: "2",
+      adminUserId: "1",
+      durationHours: "72",
+      repliesEnabled: "1",
+      notificationsEnabled: "1"
+    }]
+  );
+
+  const result = await f.run(1, campaign.input);
+
+  assert.equal(result.auditVerified, true);
+  assert.equal(f.state.queries.length, 4);
+  assert.equal(f.state.committed, true);
+});
+
+test("persistent campaign rejects malformed storage tuple", async () => {
+  const campaign = persistentCampaignFixture();
+
+  const f = persistentCampaignAdapter(
+    campaign,
+    [campaign.stored],
+    { rawResponses: { 3: [null, []] } }
+  );
+
+  await assert.rejects(
+    f.run(1, campaign.input),
+    /INVALID_RECONCILIATION_STORAGE_RESPONSE/
+  );
+
+  assertCampaignRollback(f);
+});
+
+test("persistent campaign storage failure never retries", async () => {
+  const campaign = persistentCampaignFixture();
+
+  const f = persistentCampaignAdapter(
+    campaign,
+    [campaign.stored],
+    { failAt: 3 }
+  );
+
+  await assert.rejects(
+    f.run(1, campaign.input),
+    /SIMULATED_STORAGE_FAILURE/
+  );
+
+  assertCampaignRollback(f);
+});
+
+test("persistent campaign cancellation denies receipt", async () => {
+  const campaign = persistentCampaignFixture();
+  const controller = new AbortController();
+
+  const f = persistentCampaignAdapter(
+    campaign,
+    [campaign.stored],
+    {
+      afterQuery(index) {
+        if (index === 3) {
+          controller.abort(
+            new Error("CAMPAIGN_TEST_CANCELLED")
+          );
+        }
+      }
+    }
+  );
+
+  await assert.rejects(
+    f.run(1, campaign.input, controller.signal),
+    /CAMPAIGN_TEST_CANCELLED/
+  );
+
+  assertCampaignRollback(f);
+});
+
+test("caller cannot mutate nested campaign permissions", async () => {
+  const campaign = persistentCampaignFixture();
+
+  const f = persistentCampaignAdapter(
+    campaign,
+    [campaign.stored],
+    {
+      afterQuery(index) {
+        if (index === 0) {
+          campaign.input.campaignScope.audience =
+            "future_enrollments";
+
+          campaign.input.campaignScope.durationHours = 73;
+          campaign.input.campaignScope.replies = false;
+          campaign.input.campaignScope.notify = false;
+        }
+      }
+    }
+  );
+
+  const result = await f.run(1, campaign.input);
+
+  assert.equal(result.auditVerified, true);
+  assert.equal(result.status, "committed");
+  assert.equal(f.state.queries.length, 4);
+  assert.equal(f.state.committed, true);
+});
+
+test("legacy reconciliation never queries campaign storage", async () => {
+  const f = fixture();
+
+  const result = await f.run();
+
+  assert.equal(result.auditVerified, true);
+  assert.equal(f.state.queries.length, 3);
+
+  assert.ok(
+    f.state.queries.every(
+      query => !query.text.includes("skipper_campaign_")
+    )
+  );
+});

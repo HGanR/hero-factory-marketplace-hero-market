@@ -287,6 +287,82 @@ export async function reconcileGovernanceRequest(
 
         signal?.throwIfAborted();
 
+        if (reviewed.campaignScope !== undefined) {
+          const scope = reviewed.campaignScope;
+
+          const rows = extractRows(
+            await tx.execute(sql`
+              SELECT
+                s.requestId,
+                s.requestFingerprint,
+                s.fingerprintVersion,
+                s.adminUserId,
+                s.audience,
+                s.durationHours,
+                s.repliesEnabled,
+                s.notificationsEnabled,
+                b.authorityGeneration,
+                b.requestId AS boundRequestId
+              FROM skipper_campaign_scopes s
+              INNER JOIN skipper_campaign_authority_bindings b
+                ON b.requestId = s.requestId
+              WHERE s.requestId = ${reviewed.requestId}
+                AND b.authorityGeneration =
+                    ${journal.resultingAuthorityGeneration}
+              LIMIT 2
+              FOR UPDATE
+            `)
+          );
+
+          signal?.throwIfAborted();
+
+          const row = rows[0];
+
+          if (
+            rows.length !== 1 ||
+            !row ||
+            typeof row !== "object" ||
+            Array.isArray(row)
+          ) {
+            throw new Error(
+              "CAMPAIGN_RECONCILIATION_UNAVAILABLE"
+            );
+          }
+
+          const stored = row as Record<string, unknown>;
+
+          if (
+            stored.requestId !== reviewed.requestId ||
+            stored.boundRequestId !== reviewed.requestId ||
+            stored.requestFingerprint !==
+              createGovernanceFingerprint(reviewed) ||
+            parseSkipperDatabaseInteger(
+              stored.fingerprintVersion
+            ) !== 2 ||
+            parseSkipperDatabaseInteger(
+              stored.adminUserId
+            ) !== authenticatedAdminUserId ||
+            stored.audience !== scope.audience ||
+            parseSkipperDatabaseInteger(
+              stored.durationHours
+            ) !== scope.durationHours ||
+            parseSkipperDatabaseInteger(
+              stored.repliesEnabled
+            ) !== (scope.replies ? 1 : 0) ||
+            parseSkipperDatabaseInteger(
+              stored.notificationsEnabled
+            ) !== (scope.notify ? 1 : 0) ||
+            stored.authorityGeneration !==
+              journal.resultingAuthorityGeneration
+          ) {
+            throw new Error(
+              "CAMPAIGN_RECONCILIATION_MISMATCH"
+            );
+          }
+
+          signal?.throwIfAborted();
+        }
+
         return capture(verified);
       });
     },
