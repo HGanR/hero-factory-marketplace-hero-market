@@ -43,7 +43,8 @@ export type ExecutiveCommandPromptId =
   | "executive_posture"
   | "revenue_overview"
   | "bentley_campaign"
-  | "pending_approvals";
+  | "pending_approvals"
+  | "troo_town_desk";
 
 export type ExecutiveCommandPrompt = {
   id: ExecutiveCommandPromptId;
@@ -298,6 +299,13 @@ export const EXECUTIVE_COMMAND_PROMPTS: ExecutiveCommandPrompt[] = [
       "open bentley",
       "revenue os campaign",
     ],
+  },
+  {
+    id: "troo_town_desk",
+    label: "TROO Town Desk",
+    category: "platform",
+    description: "Evaana visitor conversations and world intelligence.",
+    voicePhrases: ["open troo town", "evaana desk", "true town desk"],
   },
   {
     id: "pending_approvals",

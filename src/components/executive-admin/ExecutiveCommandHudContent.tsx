@@ -140,7 +140,10 @@ export function ExecutiveCommandHudContent(props: ExecutiveCommandHudContentProp
   const { activePromptId } = props;
 
   if (OPS_PROMPTS.includes(activePromptId)) {
-    return <ExecutiveOperationsHudModule moduleId={activePromptId} {...props.operationsProps} />;
+    return <div className="space-y-3">
+      {activePromptId === "website_fulfillment" && props.activeSubjectId === "site_builder" ? <StephonSiteBuilderPanel embedded /> : null}
+      <ExecutiveOperationsHudModule moduleId={activePromptId} {...props.operationsProps} />
+    </div>;
   }
 
   switch (activePromptId) {
@@ -317,6 +320,8 @@ export function ExecutiveCommandHudContent(props: ExecutiveCommandHudContentProp
           onDecisionRecorded={props.onOperationalCoordinationChange}
         />
       );
+    case "troo_town_desk":
+      return <TrooTownEvanaPanel embedded />;
     case "command_center":
       return <ExecutiveCommandCenterPanel embedded />;
     case "command_agent_chat":

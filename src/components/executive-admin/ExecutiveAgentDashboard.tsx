@@ -10,7 +10,7 @@ import { ExecutiveSubjectNavBar } from "./ExecutiveSubjectNavBar";
 import { operationalOrbBadgeLabel } from "./ExecutivePresencePanel";
 import { OperationalPresenceStatusBar } from "./OperationalPresenceStatusBar";
 import { ExecutiveInterruptionPanel } from "./ExecutiveInterruptionPanel";
-import { ExecutiveCommandPromptSelector } from "./ExecutiveCommandPromptSelector";
+import { EXECUTIVE_DOCK_PROMPTS, resolveSkipperVoicePresence } from "@/lib/executive-agent/executive-command-layout";
 import { ExecutiveSkipperCommandStage } from "./ExecutiveSkipperCommandStage";
 import { ExecutiveCommandHudContent } from "./ExecutiveCommandHudContent";
 import { ExecutiveBentleyCampaignProvider } from "./ExecutiveBentleyCampaignProvider";
@@ -441,6 +441,8 @@ export function ExecutiveAgentDashboard() {
   const [bottomTab, setBottomTab] = useState<(typeof BOTTOM_TABS)[number]>("Command Center");
   const [activeSubjectId, setActiveSubjectId] = useState<ExecutiveSubjectId>("command_center");
   const [analyticsFocusSeq, setAnalyticsFocusSeq] = useState(0);
+  const [hudRevealSignal, setHudRevealSignal] = useState(0);
+  const [voiceExpandSignal, setVoiceExpandSignal] = useState(0);
   const [activeCommandPromptId, setActiveCommandPromptId] = useState<ExecutiveCommandPromptId | null>(null);
   const [bentleyCampaignModeActive, setBentleyCampaignModeActive] = useState(false);
   const [hudSummary, setHudSummary] = useState<string | null>(null);
@@ -557,6 +559,8 @@ export function ExecutiveAgentDashboard() {
   const [sttTestTranscript, setSttTestTranscript] = useState<string | null>(null);
   const [hudClock, setHudClock] = useState(() => new Date());
   const [transcript, setTranscript] = useState("");
+  const [voiceOutputSpeaking, setVoiceOutputSpeaking] = useState(false);
+  const voicePlaybackGenerationRef = useRef(0);
   const [simSpeaking, setSimSpeaking] = useState(false);
   const [activityFeed, setActivityFeed] = useState<string[]>([
     "Executive layer online — read tools scoped to default policy.",
@@ -1871,6 +1875,9 @@ export function ExecutiveAgentDashboard() {
         ms: Math.round(performance.now() - t0),
         error: err ?? null,
       });
+      const generation = ++voicePlaybackGenerationRef.current;
+      setVoiceOutputSpeaking(false);
+      const markOutput = (speaking: boolean) => { if (generation === voicePlaybackGenerationRef.current) setVoiceOutputSpeaking(speaking); };
       const slice = text.slice(0, 8000);
       const ev = executiveOutputVoice;
       if (ev?.voiceProvider === "self_hosted_tts" && selfHostedHealth && !executiveSelfHostedVoiceReady(selfHostedHealth)) {
@@ -1879,9 +1886,9 @@ export function ExecutiveAgentDashboard() {
         if (!window.speechSynthesis) return done("browser_speech", "TTS unavailable");
         const u = new SpeechSynthesisUtterance(slice);
         u.lang = locale || "en-US";
-        u.onstart = () => setSimSpeaking(true);
-        u.onend = () => setSimSpeaking(false);
-        u.onerror = () => setSimSpeaking(false);
+        u.onstart = () => { setSimSpeaking(true); markOutput(true); };
+        u.onend = () => { setSimSpeaking(false); markOutput(false); };
+        u.onerror = () => { setSimSpeaking(false); markOutput(false); };
         window.speechSynthesis.speak(u);
         return done("browser_speech");
       }
@@ -1902,19 +1909,25 @@ export function ExecutiveAgentDashboard() {
           const ct = r.headers.get("content-type") ?? "";
           if (r.ok && ct.includes("audio")) {
             const blob = await r.blob();
+            if (generation !== voicePlaybackGenerationRef.current) return done("none");
             const url = URL.createObjectURL(blob);
             const audio = new Audio(url);
             execAudioRef.current = audio;
             setSimSpeaking(true);
+            audio.onplaying = () => markOutput(true);
+            audio.onpause = () => markOutput(false);
             audio.onended = () => {
+              markOutput(false);
               setSimSpeaking(false);
               URL.revokeObjectURL(url);
             };
             audio.onerror = () => {
+              markOutput(false);
               setSimSpeaking(false);
               URL.revokeObjectURL(url);
             };
             await audio.play().catch(() => {
+              markOutput(false);
               setSimSpeaking(false);
               URL.revokeObjectURL(url);
             });
@@ -1926,13 +1939,14 @@ export function ExecutiveAgentDashboard() {
           /* fall through */
         }
       }
+      if (generation !== voicePlaybackGenerationRef.current) return done("none");
       if (!window.speechSynthesis) return done("none", "TTS unavailable");
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(slice);
       u.lang = locale || "en-US";
-      u.onstart = () => setSimSpeaking(true);
-      u.onend = () => setSimSpeaking(false);
-      u.onerror = () => setSimSpeaking(false);
+      u.onstart = () => { setSimSpeaking(true); markOutput(true); };
+      u.onend = () => { setSimSpeaking(false); markOutput(false); };
+      u.onerror = () => { setSimSpeaking(false); markOutput(false); };
       window.speechSynthesis.speak(u);
       return done("browser_speech");
     },
@@ -1957,6 +1971,12 @@ export function ExecutiveAgentDashboard() {
           if (window.speechSynthesis) {
             window.speechSynthesis.cancel();
             const utterance = new SpeechSynthesisUtterance("Private trust intake updated. Review the secure on-screen response.");
+            const generation = ++voicePlaybackGenerationRef.current;
+            execAudioRef.current?.pause();
+            setVoiceOutputSpeaking(false);
+            const mark = (speaking: boolean) => { if (generation === voicePlaybackGenerationRef.current) setVoiceOutputSpeaking(speaking); };
+            utterance.onstart = () => mark(true);
+            utterance.onend = utterance.onerror = () => mark(false);
             window.speechSynthesis.speak(utterance);
           }
           return;
@@ -2676,6 +2696,7 @@ export function ExecutiveAgentDashboard() {
     if (activeCommandPromptId && activeCommandPromptId !== prevPromptRef.current) {
       getExecutiveAudioPresence().play("command_accepted");
       prevPromptRef.current = activeCommandPromptId;
+      setHudRevealSignal(n => n + 1);
     }
     if (!activeCommandPromptId) prevPromptRef.current = null;
   }, [activeCommandPromptId]);
@@ -2689,6 +2710,10 @@ export function ExecutiveAgentDashboard() {
 
   const applySubject = useCallback((subject: ExecutiveSubjectConfig) => {
     setActiveSubjectId(subject.id);
+    setActiveCommandPromptId(EXECUTIVE_DOCK_PROMPTS[subject.id]);
+    setHudSummary(null);
+    setHudRevealSignal(n => n + 1);
+    if (subject.id === "new_command") setVoiceExpandSignal(n => n + 1);
     const tabLabel = (BOTTOM_TABS as readonly string[]).includes(subject.navLabel)
       ? (subject.navLabel as (typeof BOTTOM_TABS)[number])
       : "Command Center";
@@ -2699,11 +2724,9 @@ export function ExecutiveAgentDashboard() {
       void loadExecutiveInboxAdmin();
     } else if (subject.id === "analytics") {
       setDataPreset("ALL");
-      setActiveCommandPromptId("analytics");
       setAnalyticsFocusSeq((n) => n + 1);
     } else if (subject.id === "revenue_os") {
       setDataPreset("ALL");
-      setActiveCommandPromptId("bentley_campaign");
       setBentleyCampaignModeActive(true);
     } else if (subject.id === "ai_agents") setDataPreset("ALL");
     else if (subject.id === "crm_intelligence" || subject.id === "trust_jarva") setDataPreset("EXECUTIVE_ADMIN");
@@ -2825,12 +2848,7 @@ export function ExecutiveAgentDashboard() {
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_top_left,rgba(34,211,238,0.13),transparent_55%),radial-gradient(ellipse_at_top_right,rgba(139,92,246,0.12),transparent_50%)]" />
 
       <div className="relative z-10 mx-auto max-w-[1920px] px-3 pb-[calc(9rem+env(safe-area-inset-bottom,0px))] pt-4 sm:px-6">
-        <header className="mb-4 space-y-4 rounded-2xl border border-cyan-400/20 bg-slate-950/50 p-4 shadow-lg backdrop-blur-md">
-          {activeSubjectId === "command_center" && activeCommandPromptId === "agent_network" && (
-            <ExecutiveAgentCommandCenter
-              onSubmitWorkforceDesign={submitWorkforceDesign}
-            />
-          )}
+        <header className="mb-2 space-y-2 rounded-2xl border border-violet-300/30 bg-gradient-to-r from-[#24163e]/90 via-[#141a34]/90 to-[#102b45]/90 p-3 shadow-lg backdrop-blur-md">
           <div className="flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between">
             <div>
               <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
@@ -3330,13 +3348,7 @@ export function ExecutiveAgentDashboard() {
             />
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <ExecutiveCommandPromptSelector
-                value={activeCommandPromptId}
-                onChange={(id) => {
-                  setActiveCommandPromptId(id);
-                  setHudSummary(null);
-                }}
-              />
+              <span className="text-xs font-medium text-violet-200">Executive command · {activeSubject.navLabel}</span>
               <label className="flex items-center gap-2 text-[10px] uppercase tracking-wide text-slate-500">
                 <input
                   type="checkbox"
@@ -3360,8 +3372,11 @@ export function ExecutiveAgentDashboard() {
 
           <ExecutiveSkipperCommandStage
             activePromptId={activeCommandPromptId}
+            activeSubjectId={activeSubjectId}
+            hudRevealSignal={hudRevealSignal}
+            voicePresence={resolveSkipperVoicePresence({ listening: Boolean(voiceMode && voice.listening), userSpeaking: Boolean(voice.speaking), dictating: voiceSttBusy, voiceProcessing: busy === "voice_turn", outputSpeaking: voiceOutputSpeaking })}
             agentIntelligence={agentIntel}
-            onSelectPrompt={(id) => { setActiveCommandPromptId(id); setHudSummary(null); }}
+            onSelectPrompt={(id) => { setActiveCommandPromptId(id); setHudSummary(null); setHudRevealSignal(n => n + 1); }}
             hudSummary={hudSummary ?? chatResult?.answer ?? null}
             orbIntensity={orbIntensity}
             orbMode={orbMode}
@@ -3388,11 +3403,10 @@ export function ExecutiveAgentDashboard() {
             voiceListening={Boolean(voiceMode && voice.listening)}
             voiceBusy={busy !== null || voiceSttBusy}
             onMicClick={() => runMicNearInput()}
+            hudControls={<div className="space-y-2"><SkipperVaultControl onLock={onVaultLock}/><SkipperCommercialMockPanel /><SkipperGovernedAuthorityControl refreshKey={voiceOpsRefreshSeq} /></div>}
             hudContent={
               <>
-              <SkipperVaultControl onLock={onVaultLock}/>
-              <SkipperCommercialMockPanel />
-              <SkipperGovernedAuthorityControl refreshKey={voiceOpsRefreshSeq} />
+              {activeCommandPromptId === "agent_network" && <ExecutiveAgentCommandCenter onSubmitWorkforceDesign={submitWorkforceDesign} />}
               {activeCommandPromptId ? (
                 <ExecutiveCommandHudContent
                   activePromptId={activeCommandPromptId}
@@ -3420,6 +3434,9 @@ export function ExecutiveAgentDashboard() {
                   voicePhoneQueueRevealed={voicePhoneQueueRevealed}
                   voicePendingInboxAudio={voicePendingInboxAudio}
                   onPlayInboxAudio={(action) => {
+                    ++voicePlaybackGenerationRef.current;
+                    setVoiceOutputSpeaking(false);
+                    window.speechSynthesis?.cancel();
                     if (execAudioRef.current) {
                       execAudioRef.current.pause();
                       execAudioRef.current = null;
@@ -3458,7 +3475,7 @@ export function ExecutiveAgentDashboard() {
             }
           />
 
-          <ExecutiveCollapsibleTile title="Voice & orchestration" subtitle="Session controls and Skipper dialogue" defaultCollapsed>
+          <ExecutiveCollapsibleTile title="Voice & orchestration" subtitle="Session controls and Skipper dialogue" defaultCollapsed={false} expandOnSignal={voiceExpandSignal}>
             <div className="space-y-3">
               <div className="flex flex-wrap gap-2 text-[10px]">
                 <button type="button" disabled={busy !== null} onClick={() => void startVoiceCommandSession()} className="rounded-full border border-[#00A3FF]/40 px-2 py-1 uppercase text-[#00A3FF]">
@@ -3474,20 +3491,22 @@ export function ExecutiveAgentDashboard() {
                   Live metrics
                 </button>
               </div>
+              <div className="flex flex-wrap items-center gap-2">
               <textarea
-                className="min-h-[88px] w-full rounded-xl border border-slate-700/80 bg-slate-900/60 px-3 py-2 text-sm text-slate-100 outline-none focus:border-[#00A3FF]/50"
+                className="min-h-[44px] flex-1 min-w-[200px] rounded-xl border border-slate-700/80 bg-slate-900/60 px-3 py-2 text-sm text-slate-100 outline-none focus:border-[#00A3FF]/50"
                 placeholder="Ask about accounts, campaigns, Site Builder, or CRM…"
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
               />
               <div className="flex flex-wrap gap-2">
-                <button type="button" disabled={busy !== null} onClick={() => void sendChat()} className="rounded-xl bg-[#00A3FF] px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-40">
+                <button type="button" disabled={busy !== null} onClick={() => void sendChat()} className="rounded-xl border border-cyan-300/40 bg-gradient-to-r from-violet-600 to-cyan-700 px-4 py-2 text-sm font-semibold text-white shadow-[0_0_16px_#8b5cf655] hover:border-cyan-100 disabled:opacity-40">
                   {busy === "chat" ? "Running…" : "Run orchestration"}
                 </button>
                 <label className="inline-flex items-center gap-2 text-xs text-slate-400">
                   <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} />
                   Dry run
                 </label>
+              </div>
               </div>
               {chatError ? <p className="text-xs text-amber-200">{chatError}</p> : null}
               {chatResult?.answer && !hudSummary ? <p className="text-sm text-slate-200">{chatResult.answer}</p> : null}
