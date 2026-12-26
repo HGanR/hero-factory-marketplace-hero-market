@@ -12,6 +12,7 @@ import { OperationalPresenceStatusBar } from "./OperationalPresenceStatusBar";
 import { ExecutiveInterruptionPanel } from "./ExecutiveInterruptionPanel";
 import { EXECUTIVE_DOCK_PROMPTS, resolveSkipperVoicePresence } from "@/lib/executive-agent/executive-command-layout";
 import { ExecutiveSkipperCommandStage } from "./ExecutiveSkipperCommandStage";
+import { resolveWorkforceDisplayCommand, workforceDisplayAcknowledgement } from "@/lib/executive-agent/workforce/workforce-display-command";
 import { ExecutiveCommandHudContent } from "./ExecutiveCommandHudContent";
 import { ExecutiveBentleyCampaignProvider } from "./ExecutiveBentleyCampaignProvider";
 import { isSkipperCorrespondenceCandidate } from "@/lib/executive-agent/skipper-conversation-language";
@@ -444,6 +445,7 @@ export function ExecutiveAgentDashboard() {
   const [hudRevealSignal, setHudRevealSignal] = useState(0);
   const [voiceExpandSignal, setVoiceExpandSignal] = useState(0);
   const [activeCommandPromptId, setActiveCommandPromptId] = useState<ExecutiveCommandPromptId | null>(null);
+  const [workforceOpen, setWorkforceOpen] = useState(false);
   const [bentleyCampaignModeActive, setBentleyCampaignModeActive] = useState(false);
   const [hudSummary, setHudSummary] = useState<string | null>(null);
   const [workspaceOrderId, setWorkspaceOrderId] = useState("");
@@ -1764,6 +1766,17 @@ export function ExecutiveAgentDashboard() {
   const sendChat = useCallback(async () => {
     const p = prompt.trim();
     if (!p) return;
+    const workforceCommand = resolveWorkforceDisplayCommand(p);
+    if (workforceCommand) {
+      const answer = workforceDisplayAcknowledgement(workforceCommand);
+      setWorkforceOpen(workforceCommand === "show");
+      setChatError(null);
+      setHudSummary(null);
+      setChatResult({ answer } as ChatResult);
+      setLastChatTurn({ prompt: p, answer });
+      setPrompt("");
+      return; // Display only; preserve any pending private or correspondence conversation.
+    }
     setBusy("chat");
     setChatError(null);
     setActivityFeed((prev) => ["You — command submitted", ...prev].slice(0, 24));
@@ -1960,6 +1973,18 @@ export function ExecutiveAgentDashboard() {
       // Private intake is intercepted before general transcript or diagnostic retention.
       const orchStarted = performance.now();
       try {
+        const workforceCommand = resolveWorkforceDisplayCommand(transcriptText);
+        if (workforceCommand) {
+          const answer = workforceDisplayAcknowledgement(workforceCommand);
+          setWorkforceOpen(workforceCommand === "show");
+          setHudSummary(null);
+          setChatResult({ answer } as ChatResult);
+          setTranscript(prev => `${prev}\n\nYou: ${transcriptText}\nExecutive: ${answer}`);
+          mergeVoiceDiag({ lastTranscript: transcriptText.trim(), lastError: null, lastResponse: answer, voiceShortCircuit: "operational_query", orchestratorMs: Math.round(performance.now() - orchStarted) });
+          const speak = await speakExecutiveAnswer(answer, voiceSession?.clientConfig?.locale);
+          mergeVoiceDiag({ voiceProvider: speak.path, ttsMs: speak.ms, ...(speak.error ? { lastError: speak.error } : {}) });
+          return; // No orchestration request, delegation, or approval mutation.
+        }
         const contextId = correspondenceContextRef.current;
         correspondenceContextRef.current = undefined;
         const correspondenceCommand = !trustConversationRef.current && !isTrustDelegationRequest(transcriptText) && isSkipperCorrespondenceCandidate(transcriptText, !!contextId);
@@ -2042,7 +2067,10 @@ export function ExecutiveAgentDashboard() {
         if (j.plannerMeta?.voiceOperationalData?.correspondenceCommand) {
           setActiveSubjectId("command_center");
           setActiveCommandPromptId("new_registrations");
-        } else if (nextPrompt) setActiveCommandPromptId(nextPrompt);
+        } else if (nextPrompt) {
+          setActiveCommandPromptId(nextPrompt);
+          if (nextPrompt === "agent_network") setWorkforceOpen(true);
+        }
         if (answer.trim()) setHudSummary(answer.trim());
         if (typeof j.sessionId === "string" && j.sessionId.trim()) {
           setVoiceSession((prev) => ({
@@ -3376,7 +3404,9 @@ export function ExecutiveAgentDashboard() {
             hudRevealSignal={hudRevealSignal}
             voicePresence={resolveSkipperVoicePresence({ listening: Boolean(voiceMode && voice.listening), userSpeaking: Boolean(voice.speaking), dictating: voiceSttBusy, voiceProcessing: busy === "voice_turn", outputSpeaking: voiceOutputSpeaking })}
             agentIntelligence={agentIntel}
-            onSelectPrompt={(id) => { setActiveCommandPromptId(id); setHudSummary(null); setHudRevealSignal(n => n + 1); }}
+            workforceOpen={workforceOpen}
+            onWorkforceOpenChange={setWorkforceOpen}
+            onSelectPrompt={(id) => { setActiveCommandPromptId(id); if (id === "agent_network") setWorkforceOpen(true); setHudSummary(null); setHudRevealSignal(n => n + 1); }}
             hudSummary={hudSummary ?? chatResult?.answer ?? null}
             orbIntensity={orbIntensity}
             orbMode={orbMode}
