@@ -135,11 +135,23 @@ function fixture(options = {}) {
   let registeredRequest = null;
   let pendingJournal = null;
   let finalizedJournal = null;
+  let campaignBinding = null;
+  let campaignOffset = 0;
+
+  const runtimeEnv = {
+    ADMIN_USERNAME: "executive-test",
+    ...options.env
+  };
 
   const tx = {
     async execute(query) {
       calls.push(query);
       const index = calls.length - 1;
+
+      if (options.disableCampaignAt === index) {
+        runtimeEnv.SKIPPER_CAMPAIGN_GOVERNANCE_ENABLED =
+          "false";
+      }
 
       if (options.cancelAt === index) {
         options.controller.abort();
@@ -179,6 +191,56 @@ function fixture(options = {}) {
       ];
 
       if (registeredRequest) {
+        const scope = registeredRequest.campaignScope;
+        const sqlText = query.text;
+
+        if (/FROM skipper_campaign_scopes/.test(sqlText) &&
+            /fingerprintVersion/.test(sqlText) &&
+            !/INSERT INTO/.test(sqlText)) {
+          campaignOffset++;
+          return [options.campaignScopeRows ?? [{
+            requestId: registeredRequest.requestId,
+            requestFingerprint:
+              pendingJournal.requestFingerprint,
+            fingerprintVersion: 2,
+            adminUserId: registeredRequest.adminUserId,
+            audience: scope?.audience,
+            durationHours: scope?.durationHours,
+            repliesEnabled: scope?.replies ? 1 : 0,
+            notificationsEnabled: scope?.notify ? 1 : 0,
+            ...options.campaignScopeOverrides
+          }]];
+        }
+
+        if (/FROM skipper_campaign_authority_bindings b/.test(sqlText)) {
+          campaignOffset++;
+          return [options.continuityRows ?? [{
+            authorityGeneration: query.values[0],
+            requestId: options.originalCampaignRequestId
+          }]];
+        }
+
+        if (/INSERT INTO skipper_campaign_authority_bindings/.test(sqlText)) {
+          campaignOffset++;
+          campaignBinding = {
+            authorityGeneration: query.values[0],
+            requestId: query.values[1]
+          };
+
+          return [{
+            affectedRows: options.bindingRows ?? 1
+          }];
+        }
+
+        if (/FROM skipper_campaign_authority_bindings/.test(sqlText)) {
+          campaignOffset++;
+          return [options.bindingReadback ?? [{
+            ...campaignBinding
+          }]];
+        }
+
+        const journalIndex = index - campaignOffset;
+
         const journalResponses = [
           responses[0],
           options.journalRows ?? [pendingJournal],
@@ -189,7 +251,7 @@ function fixture(options = {}) {
           { affectedRows: options.finalizationRows ?? 1 }
         ];
 
-        if (index === 6) {
+        if (journalIndex === 6) {
           finalizedJournal = {
             ...pendingJournal,
             status: "committed",
@@ -200,11 +262,11 @@ function fixture(options = {}) {
           };
         }
 
-        if (index === 7) {
+        if (journalIndex === 7) {
           return [[finalizedJournal]];
         }
 
-        return [journalResponses[index]];
+        return [journalResponses[journalIndex]];
       }
 
       return [responses[index]];
@@ -267,10 +329,7 @@ function fixture(options = {}) {
     module: mod,
     exports: mod.exports,
     process: {
-      env: {
-        ADMIN_USERNAME: "executive-test",
-        ...options.env
-      }
+      env: runtimeEnv
     },
     require: function resolveGovernanceModule(name) {
       if (name === "server-only") return {};
@@ -435,7 +494,9 @@ function fixture(options = {}) {
 
       const fingerprint = crypto.createHash("sha256")
         .update(JSON.stringify([
-          "skipper-governance-request-v1",
+          request.campaignScope
+            ? "skipper-governance-request-v2"
+            : "skipper-governance-request-v1",
           request.requestId,
           request.adminUserId,
           request.workflow,
@@ -443,7 +504,12 @@ function fixture(options = {}) {
           request.rationale.trim(),
           true,
           request.expectedAuthorityGeneration,
-          request.durationHours ?? null
+          request.durationHours ?? null,
+          ...(request.campaignScope ? [
+            request.campaignScope.audience,
+            request.campaignScope.replies,
+            request.campaignScope.notify
+          ] : [])
         ]))
         .digest("hex");
 
@@ -469,6 +535,16 @@ function fixture(options = {}) {
     },
 
     runRaw(request, signal) {
+      if (request.action === "grant" &&
+          request.campaignScope) {
+        expectedState = {
+          ...expectedState,
+          authorityKind: "campaign",
+          expiresAfter:
+            now + request.durationHours * 3600
+        };
+      }
+
       if (request.action !== "grant") {
         expectedState = {
           ...(options.previous?.[0] ?? active)
@@ -2086,3 +2162,284 @@ test("missing classification readback prevents legacy commit", async () => {
   assert.equal(f.state.committed, false);
   assert.equal(f.state.rolledBack, true);
 });
+
+
+const enabledCampaignRequest = {
+  ...input,
+  requestId: "33333333-3333-4333-8333-333333333333",
+  durationHours: 72,
+  campaignScope: Object.freeze({
+    audience: "pending_accounts",
+    durationHours: 72,
+    replies: true,
+    notify: true
+  })
+};
+
+const campaignEnabledEnv = {
+  SKIPPER_CAMPAIGN_GOVERNANCE_ENABLED: "true"
+};
+
+test("campaign governance remains disabled by default", async () => {
+  const f = fixture();
+
+  await assert.rejects(
+    f.runRegistered(enabledCampaignRequest),
+    /CAMPAIGN_EXECUTION_NOT_READY/
+  );
+
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.state.committed, false);
+});
+
+test("enabled campaign grant binds registered authority", async () => {
+  const f = fixture({
+    env: campaignEnabledEnv
+  });
+
+  const result = await f.runRegistered(
+    enabledCampaignRequest
+  );
+
+  assert.equal(result.ok, true);
+  assert.equal(f.state.committed, true);
+
+  assert.ok(f.calls.some(query =>
+    /INSERT INTO skipper_campaign_authority_bindings/
+      .test(query.text)
+  ));
+
+  assert.ok(f.calls.some(query =>
+    /FROM skipper_campaign_scopes/
+      .test(query.text)
+  ));
+});
+
+test("campaign scope substitution prevents commit", async () => {
+  const f = fixture({
+    env: campaignEnabledEnv,
+    campaignScopeOverrides: {
+      notificationsEnabled: 0
+    }
+  });
+
+  await assert.rejects(
+    f.runRegistered(enabledCampaignRequest),
+    /CAMPAIGN_SCOPE_MISMATCH/
+  );
+
+  assert.equal(f.state.committed, false);
+});
+
+test("unconfirmed campaign binding prevents commit", async () => {
+  const f = fixture({
+    env: campaignEnabledEnv,
+    bindingRows: 0
+  });
+
+  await assert.rejects(
+    f.runRegistered(enabledCampaignRequest),
+    /UNCONFIRMED_CAMPAIGN_BINDING/
+  );
+
+  assert.equal(f.state.committed, false);
+  assert.equal(f.state.rolledBack, true);
+});
+
+
+ // CAMPAIGN_LIFECYCLE_INTEGRATION_TESTS
+
+const existingCampaignAuthority = {
+  ...active,
+  authorityKind: "campaign"
+};
+
+const originalCampaignRequestId =
+  "33333333-3333-4333-8333-333333333333";
+
+const lifecycleCampaignRequestId =
+  "44444444-4444-4444-8444-444444444444";
+
+function campaignLifecycleRequest(action) {
+  const { durationHours, ...base } = input;
+
+  return {
+    ...base,
+    requestId: lifecycleCampaignRequestId,
+    expectedAuthorityGeneration: previousGeneration,
+    action
+  };
+}
+
+for (const action of ["suspend", "resume", "revoke"]) {
+  test(`enabled campaign lifecycle commits: ${action}`, async () => {
+    const f = fixture({
+      env: campaignEnabledEnv,
+      originalCampaignRequestId,
+      previous: [{
+        ...existingCampaignAuthority,
+        suspendedAfter:
+          action === "resume" ? now - 30 : null
+      }]
+    });
+
+    const result = await f.runRegistered(
+      campaignLifecycleRequest(action)
+    );
+
+    assert.equal(result.ok, true);
+    assert.equal(f.state.committed, true);
+
+    const binding = f.calls.find(query =>
+      /INSERT INTO skipper_campaign_authority_bindings/
+        .test(query.text)
+    );
+
+    assert.ok(binding);
+    assert.equal(
+      binding.values[0],
+      replacementGeneration
+    );
+    assert.equal(
+      binding.values[1],
+      originalCampaignRequestId
+    );
+
+    assert.notEqual(
+      binding.values[1],
+      lifecycleCampaignRequestId
+    );
+  });
+
+  test(`disabled campaign lifecycle denies: ${action}`, async () => {
+    const f = fixture({
+      previous: [{
+        ...existingCampaignAuthority,
+        suspendedAfter:
+          action === "resume" ? now - 30 : null
+      }]
+    });
+
+    await assert.rejects(
+      f.runRegistered(
+        campaignLifecycleRequest(action)
+      ),
+      /CAMPAIGN_EXECUTION_NOT_READY/
+    );
+
+    assert.equal(f.state.committed, false);
+  });
+
+  test(`legacy caller cannot modify enabled campaign: ${action}`, async () => {
+    const f = fixture({
+      env: campaignEnabledEnv,
+      previous: [{
+        ...existingCampaignAuthority,
+        suspendedAfter:
+          action === "resume" ? now - 30 : null
+      }]
+    });
+
+    await assert.rejects(
+      f.runRaw(
+        campaignLifecycleRequest(action)
+      ),
+      /CAMPAIGN_EXECUTION_NOT_READY/
+    );
+
+    assert.equal(f.state.committed, false);
+  });
+}
+
+test("missing campaign continuity prevents lifecycle commit", async () => {
+  const f = fixture({
+    env: campaignEnabledEnv,
+    previous: [existingCampaignAuthority],
+    continuityRows: []
+  });
+
+  await assert.rejects(
+    f.runRegistered(
+      campaignLifecycleRequest("suspend")
+    ),
+    /CAMPAIGN_CONTINUITY_UNAVAILABLE/
+  );
+
+  assert.equal(f.state.committed, false);
+  assert.equal(f.state.rolledBack, true);
+});
+
+test("substituted campaign binding prevents commit", async () => {
+  const f = fixture({
+    env: campaignEnabledEnv,
+    bindingReadback: [{
+      authorityGeneration: replacementGeneration,
+      requestId: lifecycleCampaignRequestId
+    }]
+  });
+
+  await assert.rejects(
+    f.runRegistered(enabledCampaignRequest),
+    /CAMPAIGN_BINDING_MISMATCH/
+  );
+
+  assert.equal(f.state.committed, false);
+  assert.equal(f.state.rolledBack, true);
+});
+
+test("campaign governance rejects pre-cancelled authorization", async () => {
+  const controller = new AbortController();
+  controller.abort();
+
+  const f = fixture({
+    env: campaignEnabledEnv
+  });
+
+  await assert.rejects(
+    f.runRegistered(
+      enabledCampaignRequest,
+      controller.signal
+    )
+  );
+
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.state.committed, false);
+});
+
+
+// CAMPAIGN_FLAG_CHANGE_TESTS
+
+for (const stage of [0, 1, 2, 3, 4, 5, 6]) {
+  test(`campaign flag disabled at stage ${stage} prevents grant commit`, async () => {
+    const f = fixture({
+      env: campaignEnabledEnv,
+      disableCampaignAt: stage
+    });
+
+    await assert.rejects(
+      f.runRegistered(enabledCampaignRequest),
+      /CAMPAIGN_EXECUTION_NOT_READY|CAMPAIGN_GOVERNANCE_NOT_AVAILABLE/
+    );
+
+    assert.equal(f.state.committed, false);
+    assert.equal(f.state.rolledBack, true);
+  });
+}
+
+for (const value of ["false", "TRUE", "1", ""]) {
+  test(`campaign governance requires exact true: ${JSON.stringify(value)}`, async () => {
+    const f = fixture({
+      env: {
+        SKIPPER_CAMPAIGN_GOVERNANCE_ENABLED: value
+      }
+    });
+
+    await assert.rejects(
+      f.runRegistered(enabledCampaignRequest),
+      /CAMPAIGN_EXECUTION_NOT_READY/
+    );
+
+    assert.equal(f.calls.length, 0);
+    assert.equal(f.state.committed, false);
+  });
+}

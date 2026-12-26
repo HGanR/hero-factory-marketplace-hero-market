@@ -73,6 +73,10 @@ function reject(
   throw new SkipperGovernanceError(code, status);
 }
 
+function campaignGovernanceEnabled(): boolean {
+  return process.env.SKIPPER_CAMPAIGN_GOVERNANCE_ENABLED === "true";
+}
+
 function requireOneMutation(result: unknown): void {
   if (
     !result ||
@@ -124,9 +128,12 @@ export async function executeRegisteredGovernanceRequest(
       : {})
   });
 
-  // Campaign execution remains unavailable until
-  // generation binding and worker enforcement are installed.
-  if (reviewed.campaignScope !== undefined) {
+  // Governance registration does not authorize operational
+  // execution, mailbox access, or transmission.
+  if (
+    reviewed.campaignScope !== undefined &&
+    !campaignGovernanceEnabled()
+  ) {
     reject("CAMPAIGN_EXECUTION_NOT_READY", 409);
   }
 
@@ -404,9 +411,17 @@ async function executeGovernanceMutation(
             reject("INVALID_AUTHORITY_KIND", 409);
           }
 
-          // Campaign lifecycle integration is not yet enabled.
+          // Campaign authority requires a registered decision.
           // Never downgrade campaign authority to legacy.
-          if (previous.authorityKind === "campaign") {
+          if (
+            previous.authorityKind === "campaign" &&
+            (
+              !campaignGovernanceEnabled() ||
+              !registered ||
+              workflow !== "registration_outreach" ||
+              (action === "grant" && campaignScope === undefined)
+            )
+          ) {
             reject("CAMPAIGN_EXECUTION_NOT_READY", 409);
           }
 
@@ -491,6 +506,18 @@ async function executeGovernanceMutation(
           authorityKind !== "campaign"
         ) {
           reject("INVALID_AUTHORITY_KIND", 409);
+        }
+
+        if (
+          authorityKind === "campaign" &&
+          (
+            !campaignGovernanceEnabled() ||
+            !registered ||
+            !journalOwnership ||
+            workflow !== "registration_outreach"
+          )
+        ) {
+          reject("CAMPAIGN_GOVERNANCE_NOT_AVAILABLE", 409);
         }
 
         const authorityGeneration =
@@ -880,6 +907,13 @@ async function executeGovernanceMutation(
         requireOneMutation(audit);
 
         signal?.throwIfAborted();
+
+        if (
+          authorityKind === "campaign" &&
+          !campaignGovernanceEnabled()
+        ) {
+          reject("CAMPAIGN_GOVERNANCE_NOT_AVAILABLE", 409);
+        }
 
         const journal = journalOwnership
           ? await finalizeGovernanceJournal(
