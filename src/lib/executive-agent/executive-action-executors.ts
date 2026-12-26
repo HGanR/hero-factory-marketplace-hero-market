@@ -1054,6 +1054,36 @@ async function executeSkipperMemberOutreach(
       };
     }
 
+    const campaignAuthority =
+      ctx.automaticRegistration &&
+      ctx.authorityMode === "campaign"
+        ? await (
+            await import("./skipper-campaign-transmission-authority")
+          ).verifySkipperCampaignTransmissionAuthority({
+            campaignRequestId: ctx.campaignRequestId!,
+            authorityGeneration: ctx.authorityGeneration!,
+            registrationClaimId: ctx.registrationClaimId,
+            adminUserId: ctx.adminUserId,
+            approvalId: ctx.approvalId,
+            memberId,
+            recipientEmail,
+          }, ctx.signal)
+        : undefined;
+
+    if (
+      ctx.automaticRegistration &&
+      ctx.authorityMode === "campaign" &&
+      !campaignAuthority
+    ) {
+      return {
+        ok: false,
+        status: "failed",
+        message: "Campaign reservation authority unavailable.",
+      };
+    }
+
+    ctx.signal?.throwIfAborted();
+
     const reservationId = ctx.automaticRegistration
       ? await withSkipperCommercialDb(
           db => db.transaction(async tx => {
@@ -1066,6 +1096,9 @@ async function executeSkipperMemberOutreach(
                 claimId,
                 authorizedBy: ctx.adminUserId,
               },
+              ...(campaignAuthority
+                ? { campaignAuthority }
+                : {}),
             });
 
             const [linked] = await tx.execute(sql`
@@ -1078,6 +1111,15 @@ async function executeSkipperMemberOutreach(
                 AND q.status = 'processing'
                 AND q.reservationId IS NULL
                 AND BINARY m.email = ${recipientEmail}
+                ${campaignAuthority
+                  ? sql`
+                    AND q.campaignRequestId =
+                      ${campaignAuthority.campaignRequestId}
+                    AND q.authorityGeneration =
+                      ${campaignAuthority.authorityGeneration}
+                    AND m.isApproved = 0
+                  `
+                  : sql`AND q.campaignRequestId IS NULL`}
             `);
 
             if (
