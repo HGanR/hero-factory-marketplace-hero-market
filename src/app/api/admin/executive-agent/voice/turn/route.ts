@@ -1,3 +1,4 @@
+import { handleSkipperConversationTurn } from "@/lib/executive-agent/skipper-conversation-service";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id";
@@ -118,7 +119,14 @@ export async function POST(req: NextRequest) {
 
     let result: ExecutiveOrchestratorResult;
 
-    if (voiceClass.classification === "greeting_only") {
+    const conversation = await handleSkipperConversationTurn({
+      prompt: transcript, adminUserId, dryRun: body.dryRun === true,
+      sameOrigin: req.headers.get("origin") === req.nextUrl.origin, signal: req.signal,
+    });
+
+    if (conversation) {
+      result = conversation;
+    } else if (voiceClass.classification === "greeting_only") {
       const latestTurn = await getLatestExecutiveVoiceTurnForSession(db, sessionId, adminUserId);
       const greeting = handleSkipperVoiceGreeting(transcript, { isFreshSession: latestTurn == null });
       result = buildVoiceShortCircuitResult(greeting.answer, {
@@ -221,6 +229,8 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // Auxiliary voice history cannot erase a confirmed governance response.
+    // The existing durable governance journal remains the mutation authority.
     const turnId = await insertExecutiveVoiceTurn(db, {
       sessionId,
       adminUserId,
@@ -229,6 +239,9 @@ export async function POST(req: NextRequest) {
       plannerMeta: { ...(result.plannerMeta as Record<string, unknown>) },
       proposedApprovalsCount: result.plannerMeta.proposedApprovalsCount,
       orchestratorSource: "voice",
+    }).catch(error => {
+      if (!conversation) throw error;
+      return null;
     });
 
     try {

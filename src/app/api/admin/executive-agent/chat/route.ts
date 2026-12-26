@@ -1,3 +1,4 @@
+import { handleSkipperConversationTurn } from "@/lib/executive-agent/skipper-conversation-service";
 import { NextRequest, NextResponse } from "next/server";
 import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id";
 import { getSchemaDb as getDb } from "@/lib/db";
@@ -34,7 +35,11 @@ export async function POST(req: NextRequest) {
     }
 
     const db = await getDb();
-    const result = await runExecutiveOrchestrator(db, {
+    const conversation = await handleSkipperConversationTurn({
+      prompt: body.prompt, adminUserId, dryRun: body.dryRun === true,
+      sameOrigin: req.headers.get("origin") === req.nextUrl.origin, signal: req.signal,
+    });
+    const result = conversation ?? await runExecutiveOrchestrator(db, {
       adminUserId,
       prompt: body.prompt,
       mode: body.mode,

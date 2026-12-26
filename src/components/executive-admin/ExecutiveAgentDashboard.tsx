@@ -14,6 +14,7 @@ import { ExecutiveCommandPromptSelector } from "./ExecutiveCommandPromptSelector
 import { ExecutiveSkipperCommandStage } from "./ExecutiveSkipperCommandStage";
 import { ExecutiveCommandHudContent } from "./ExecutiveCommandHudContent";
 import { ExecutiveBentleyCampaignProvider } from "./ExecutiveBentleyCampaignProvider";
+import { parseSkipperConversationCommand } from "@/lib/executive-agent/skipper-conversation-command";
 import { tryExecutiveBentleyVoiceBridge } from "@/lib/revenue-os/executive-bentley-voice-bridge";
 import type { ExecutiveOrbCanvasProps } from "./ExecutiveOrbCanvas";
 import type { ExecutiveVoiceDiagnostics } from "./VoiceCommandDiagnosticsPanel";
@@ -181,7 +182,7 @@ type ChatResult = {
       filename: string;
       mimeType: string;
     };
-    voiceOperationalData?: { phoneQueueRevealed?: boolean };
+    voiceOperationalData?: { phoneQueueRevealed?: boolean; correspondenceCommand?: boolean; correspondenceStatus?: string };
   };
   pendingVoiceIntent?: { intent: string; createdAt: string } | null;
 };
@@ -1761,7 +1762,7 @@ export function ExecutiveAgentDashboard() {
     setChatError(null);
     setActivityFeed((prev) => ["You — command submitted", ...prev].slice(0, 24));
     try {
-      const trustAnswer = await handleTrustConversation(p);
+      const trustAnswer = parseSkipperConversationCommand(p) ? null : await handleTrustConversation(p);
       if (trustAnswer !== null) {
         setChatResult({answer:trustAnswer} as ChatResult);
         setHudSummary(trustAnswer);
@@ -1786,6 +1787,12 @@ export function ExecutiveAgentDashboard() {
       const j = (await r.json().catch(() => ({}))) as ChatResult & { error?: string; message?: string };
       if (!r.ok) throw new Error(j.message ?? j.error ?? "Chat failed");
       setChatResult(j);
+      if (j.plannerMeta?.voiceOperationalData?.correspondenceCommand) {
+        setActiveSubjectId("command_center");
+        setActiveCommandPromptId("new_registrations");
+        setHudSummary((j.answer ?? "").trim());
+        setVoiceOpsRefreshSeq(n => n + 1);
+      }
       setLastChatTurn({ prompt: p, answer: (j.answer ?? "").trim() });
       if (j.answer) {
         setActivityFeed((prev) => [`Executive — ${j.answer!.slice(0, 160)}${j.answer!.length > 160 ? "…" : ""}`, ...prev].slice(0, 24));
@@ -1932,7 +1939,8 @@ export function ExecutiveAgentDashboard() {
       // Private intake is intercepted before general transcript or diagnostic retention.
       const orchStarted = performance.now();
       try {
-        const trustAnswer = await handleTrustConversation(transcriptText);
+        const correspondenceCommand = parseSkipperConversationCommand(transcriptText);
+        const trustAnswer = correspondenceCommand ? null : await handleTrustConversation(transcriptText);
         if (trustAnswer !== null) {
           setHudSummary(trustAnswer);
           setChatResult({answer:trustAnswer} as ChatResult);
@@ -1946,7 +1954,7 @@ export function ExecutiveAgentDashboard() {
         }
         setTranscript((prev) => `${prev}\n\nYou: ${transcriptText}`);
         mergeVoiceDiag({lastTranscript:transcriptText.trim(),lastError:null});
-        const bentleyLocal = tryExecutiveBentleyVoiceBridge(transcriptText);
+        const bentleyLocal = correspondenceCommand ? { handled: false as const, answer: "", hudSummary: undefined } : tryExecutiveBentleyVoiceBridge(transcriptText);
         if (bentleyLocal.handled) {
           setActiveCommandPromptId("bentley_campaign");
           setBentleyCampaignModeActive(true);
@@ -2000,7 +2008,10 @@ export function ExecutiveAgentDashboard() {
         const opKind = resolveVoiceOperationalQuery(transcriptText);
         const promptFromOp = opKind ? executiveCommandPromptForOperationalKind(opKind) : null;
         const nextPrompt = promptFromVoice ?? promptFromOp;
-        if (nextPrompt) setActiveCommandPromptId(nextPrompt);
+        if (j.plannerMeta?.voiceOperationalData?.correspondenceCommand) {
+          setActiveSubjectId("command_center");
+          setActiveCommandPromptId("new_registrations");
+        } else if (nextPrompt) setActiveCommandPromptId(nextPrompt);
         if (answer.trim()) setHudSummary(answer.trim());
         if (typeof j.sessionId === "string" && j.sessionId.trim()) {
           setVoiceSession((prev) => ({
@@ -2072,7 +2083,7 @@ export function ExecutiveAgentDashboard() {
         void loadApprovals();
         void loadExecutiveVoiceRuntimeDiagnostics();
         setActivityFeed((prev) =>
-          [`Voice — ${approvalN ? `${approvalN} approval(s) proposed` : "read-only turn"}`, ...prev].slice(0, 24),
+          [`Voice — ${j.plannerMeta?.voiceOperationalData?.correspondenceCommand ? "correspondence: " + (j.plannerMeta.voiceOperationalData.correspondenceStatus ?? "reported") : approvalN ? `${approvalN} approval(s) proposed` : "read-only turn"}`, ...prev].slice(0, 24),
         );
       } catch (e) {
         const msg = e instanceof Error ? e.message : "Turn failed";
@@ -3369,7 +3380,7 @@ export function ExecutiveAgentDashboard() {
               <>
               <SkipperVaultControl onLock={onVaultLock}/>
               <SkipperCommercialMockPanel />
-              <SkipperGovernedAuthorityControl />
+              <SkipperGovernedAuthorityControl refreshKey={voiceOpsRefreshSeq} />
               {activeCommandPromptId ? (
                 <ExecutiveCommandHudContent
                   activePromptId={activeCommandPromptId}

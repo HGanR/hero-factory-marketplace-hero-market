@@ -25,7 +25,7 @@ type Active = {
 
 const buttonClass = "rounded-md border border-cyan-500/60 bg-cyan-950/30 px-3 py-2 text-xs text-cyan-100 hover:border-cyan-200 disabled:cursor-not-allowed disabled:opacity-40";
 
-export function SkipperGovernedAuthorityControl() {
+export function SkipperGovernedAuthorityControl({ refreshKey = 0 }: { refreshKey?: number } = {}) {
   const [snapshot, setSnapshot] = useState<AuthoritySnapshot | null>(null);
   const [receipt, setReceipt] = useState<AuthorityReceipt | null>(null);
   const [active, setActive] = useState<Active | null>(null);
@@ -77,6 +77,10 @@ export function SkipperGovernedAuthorityControl() {
     }
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    if (refreshKey > 0) void refresh();
+  }, [refreshKey, refresh]);
 
   async function operate(operation: GovernanceOperation, next: Active, confirmed = false) {
     if (running.current || !readyRef.current) return;
