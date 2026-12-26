@@ -737,3 +737,88 @@ test("module cannot independently connect or transmit", () => {
     /withSkipperCommercialDb|fetch\s*\(|messages\/send|reserveSkipperSend/
   );
 });
+
+test("pending evidence binds exact approved message digest", async () => {
+  const f = fixture();
+
+  const result = await f.run();
+
+  const expected = crypto.createHash("sha256")
+    .update(JSON.stringify([
+      "skipper-campaign-message-v1",
+      authority.recipientEmail,
+      template.subject,
+      template.bodyText,
+      template.purpose
+    ]), "utf8")
+    .digest("hex");
+
+  assert.equal(result.messageDigest, expected);
+});
+
+for (const [field, rowField] of [
+  ["subject", "reservationSubject"],
+  ["bodyText", "reservationBody"]
+]) {
+  test("message digest changes with approved " + field, async () => {
+    const first = fixture();
+
+    const changed = template[field] + " revised";
+
+    const second = fixture({
+      template: {
+        [field]: changed
+      },
+
+      rows: [{
+        ...persisted,
+        [rowField]: changed
+      }]
+    });
+
+    const original = await first.run();
+    const revised = await second.run();
+
+    assert.ok(original);
+    assert.ok(revised);
+
+    assert.notEqual(
+      original.messageDigest,
+      revised.messageDigest
+    );
+  });
+}
+
+test("message digest binds the verified recipient", async () => {
+  const first = fixture();
+
+  const alternate = Object.freeze({
+    ...authority,
+    recipientEmail: "alternate@example.test"
+  });
+
+  const second = fixture({
+    normalized: alternate,
+
+    rows: [{
+      ...persisted,
+      recipientEmail: alternate.recipientEmail,
+      notificationRecipient: alternate.recipientEmail
+    }]
+  });
+
+  const original = await first.run();
+
+  const revised = await second.run(
+    alternate,
+    reservationId
+  );
+
+  assert.ok(original);
+  assert.ok(revised);
+
+  assert.notEqual(
+    original.messageDigest,
+    revised.messageDigest
+  );
+});

@@ -34,6 +34,7 @@ export type LockedCampaignPendingReservation =
       reservationId: string;
       reservationStatus: "PENDING";
       campaignMetadataVersion: 2;
+      messageDigest: string;
       schedulerLockedInTransaction: true;
       transmissionAuthorized: false;
       commitConfirmed: false;
@@ -547,6 +548,17 @@ inspectLockedSkipperCampaignPendingReservation(
     reservationId,
     reservationStatus: "PENDING" as const,
     campaignMetadataVersion: 2 as const,
+
+    messageDigest: createHash("sha256")
+      .update(JSON.stringify([
+        "skipper-campaign-message-v1",
+        recipientEmail,
+        subject,
+        bodyText,
+        purpose
+      ]), "utf8")
+      .digest("hex"),
+
     schedulerLockedInTransaction: true as const,
     transmissionAuthorized: false as const,
     commitConfirmed: false as const,
