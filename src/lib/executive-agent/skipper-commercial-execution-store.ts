@@ -10,7 +10,56 @@ import type {
   SkipperCommercialCycleResult,
 } from "./skipper-commercial-orchestrator";
 
+import {
+  inspectLockedSkipperCampaignAttemptReconciliation,
+} from "./skipper-campaign-attempt-reconciliation";
+
 const LOCK_ID = "skipper-commercial";
+
+type SchedulerTransaction = Parameters<
+  typeof inspectLockedSkipperCampaignAttemptReconciliation
+>[0];
+
+/**
+ * The campaign transmission attempt journal is required
+ * for scheduler reconciliation.
+ *
+ * Missing schema or unavailable evidence must fail closed.
+ * Disabling campaign execution does not bypass this guard.
+ */
+async function inspectCampaignAttemptHold(
+  transaction: SchedulerTransaction,
+  runId: string,
+  signal?: AbortSignal
+): Promise<boolean> {
+  signal?.throwIfAborted();
+
+  const evidence =
+    await inspectLockedSkipperCampaignAttemptReconciliation(
+      transaction,
+      runId,
+      signal
+    );
+
+  signal?.throwIfAborted();
+
+  if (
+    !evidence ||
+    evidence.runId !== runId ||
+    evidence.ownershipVerified !== true ||
+    evidence.schedulerLockedInTransaction !== true ||
+    typeof evidence.unresolvedAttemptsPresent !== "boolean" ||
+    evidence.ownershipReleaseAllowed !== false ||
+    evidence.automaticRetryAllowed !== false ||
+    evidence.transmissionAuthorized !== false
+  ) {
+    throw new Error(
+      "CAMPAIGN_ATTEMPT_RECONCILIATION_UNAVAILABLE"
+    );
+  }
+
+  return evidence.unresolvedAttemptsPresent;
+}
 
 function affected(result: unknown): number {
   return (
@@ -87,6 +136,20 @@ export async function acquireSkipperCommercialExecution(
       if (unresolved.length > 0) {
         // Throwing rolls back the newly acquired lock.
         throw new Error("Commercial reconciliation required.");
+      }
+
+      // Inspect every persisted attempt while this
+      // transaction owns the scheduler lock.
+      if (
+        await inspectCampaignAttemptHold(
+          tx,
+          runId,
+          signal
+        )
+      ) {
+        throw new Error(
+          "CAMPAIGN_ATTEMPT_RECONCILIATION_REQUIRED"
+        );
       }
 
       const [journal] = await tx.execute(sql`
@@ -166,6 +229,18 @@ export async function recordSkipperCommercialStage(
         throw new Error("Scheduler ownership lost.");
       }
 
+      if (
+        await inspectCampaignAttemptHold(
+          tx,
+          runId,
+          signal
+        )
+      ) {
+        throw new Error(
+          "CAMPAIGN_ATTEMPT_RECONCILIATION_REQUIRED"
+        );
+      }
+
       const [updated] = await tx.execute(sql`
         UPDATE skipper_commercial_scheduler_runs
         SET stage = ${stage}
@@ -187,15 +262,19 @@ export async function finalizeSkipperCommercialExecution(
 ): Promise<void> {
   validateRunId(runId);
 
-  if (!["completed", "deferred", "review"].includes(result.status)) {
+  const reviewedResult = Object.freeze({
+    ...result
+  });
+
+  if (!["completed", "deferred", "review"].includes(reviewedResult.status)) {
     throw new Error("Invalid execution outcome.");
   }
 
   for (const count of [
-    result.synchronizedCount,
-    result.registrationSentCount,
-    result.replySentCount,
-    result.reviewCount,
+    reviewedResult.synchronizedCount,
+    reviewedResult.registrationSentCount,
+    reviewedResult.replySentCount,
+    reviewedResult.reviewCount,
   ]) {
     if (
       !Number.isSafeInteger(count) ||
@@ -207,13 +286,13 @@ export async function finalizeSkipperCommercialExecution(
   }
 
   if (
-    !/^[A-Z_]{1,80}$/.test(result.outcomeCode) ||
-    !/^[a-z_]{1,40}$/.test(result.stage)
+    !/^[A-Z_]{1,80}$/.test(reviewedResult.outcomeCode) ||
+    !/^[a-z_]{1,40}$/.test(reviewedResult.stage)
   ) {
     throw new Error("Invalid execution metadata.");
   }
 
-  await withSkipperCommercialDb(db =>
+  const forcedReview = await withSkipperCommercialDb(db =>
     db.transaction(async tx => {
       const [owners] = await tx.execute(sql`
         SELECT ownerId
@@ -227,16 +306,36 @@ export async function finalizeSkipperCommercialExecution(
         throw new Error("Scheduler ownership lost.");
       }
 
+      // Explicit review outcomes already retain ownership.
+      // Every requested successful release must independently
+      // pass the attempt reconciliation inspection.
+      const requiresReview =
+        reviewedResult.status !== "review" &&
+        await inspectCampaignAttemptHold(
+          tx,
+          runId
+        );
+
+      const effectiveResult: SkipperCommercialCycleResult =
+        requiresReview
+          ? {
+              ...reviewedResult,
+              status: "review",
+              outcomeCode:
+                "CAMPAIGN_ATTEMPT_RECONCILIATION_REQUIRED",
+            }
+          : reviewedResult;
+
       const [updated] = await tx.execute(sql`
         UPDATE skipper_commercial_scheduler_runs
-        SET status = ${result.status},
-            stage = ${result.stage},
+        SET status = ${effectiveResult.status},
+            stage = ${effectiveResult.stage},
             completedAt = UTC_TIMESTAMP(),
-            synchronizedCount = ${result.synchronizedCount},
-            registrationSentCount = ${result.registrationSentCount},
-            replySentCount = ${result.replySentCount},
-            reviewCount = ${result.reviewCount},
-            outcomeCode = ${result.outcomeCode}
+            synchronizedCount = ${effectiveResult.synchronizedCount},
+            registrationSentCount = ${effectiveResult.registrationSentCount},
+            replySentCount = ${effectiveResult.replySentCount},
+            reviewCount = ${effectiveResult.reviewCount},
+            outcomeCode = ${effectiveResult.outcomeCode}
         WHERE runId = ${runId}
           AND status = 'running'
       `);
@@ -246,7 +345,9 @@ export async function finalizeSkipperCommercialExecution(
       }
 
       // Uncertain executions retain exclusive ownership.
-      if (result.status === "review") return;
+      if (effectiveResult.status === "review") {
+        return requiresReview;
+      }
 
       const [released] = await tx.execute(sql`
         UPDATE skipper_commercial_scheduler_lock
@@ -259,6 +360,17 @@ export async function finalizeSkipperCommercialExecution(
       if (affected(released) !== 1) {
         throw new Error("Scheduler release failed.");
       }
+
+      return false;
     })
   );
+
+  // A forced review was committed successfully and the
+  // scheduler remains owned. Reject the caller's earlier
+  // successful outcome rather than reporting completion.
+  if (forcedReview) {
+    throw new Error(
+      "CAMPAIGN_ATTEMPT_RECONCILIATION_REQUIRED"
+    );
+  }
 }
