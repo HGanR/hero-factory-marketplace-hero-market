@@ -465,9 +465,293 @@ export async function reconcileGovernanceRequest(
               );
             }
 
-            // Campaign lifecycle reconciliation remains
-            // blocked until the original grant and its
-            // permissions are independently verified.
+            const originalRows = extractRows(
+              await tx.execute(sql`
+                SELECT
+                  requestId,
+                  adminUserId,
+                  workflow,
+                  action,
+                  requestFingerprint,
+                  expectedAuthorityGeneration,
+                  status,
+                  auditId,
+                  resultingAuthorityGeneration,
+                  rejectionCode,
+                  UNIX_TIMESTAMP(createdAt)
+                    AS createdAfter,
+                  UNIX_TIMESTAMP(resolvedAt)
+                    AS resolvedAfter,
+                  UNIX_TIMESTAMP(UTC_TIMESTAMP())
+                    AS databaseNow
+                FROM skipper_governance_requests
+                WHERE requestId =
+                  ${decision.campaignRequestId}
+                LIMIT 2
+                FOR UPDATE
+              `)
+            );
+
+            signal?.throwIfAborted();
+
+            const originalRow = originalRows[0];
+
+            if (
+              originalRows.length !== 1 ||
+              !originalRow ||
+              typeof originalRow !== "object" ||
+              Array.isArray(originalRow)
+            ) {
+              throw new Error(
+                "CAMPAIGN_ORIGINAL_GRANT_UNAVAILABLE"
+              );
+            }
+
+            const original =
+              originalRow as Record<string, unknown>;
+
+            if (
+              original.requestId !==
+                decision.campaignRequestId ||
+              original.workflow !== "registration_outreach" ||
+              original.action !== "grant" ||
+              original.status !== "committed"
+            ) {
+              throw new Error(
+                "CAMPAIGN_ORIGINAL_GRANT_MISMATCH"
+              );
+            }
+
+            const originalAudits = extractRows(
+              await tx.execute(sql`
+                SELECT
+                  id,
+                  adminUserId,
+                  prompt,
+                  toolName,
+                  actionType,
+                  targetType,
+                  targetId,
+                  inputJson,
+                  outputJson,
+                  approvalStatus,
+                  UNIX_TIMESTAMP(createdAt)
+                    AS createdAfter
+                FROM executive_agent_audit_logs
+                WHERE id = ${original.auditId}
+                  AND adminUserId =
+                    ${original.adminUserId}
+                LIMIT 2
+                FOR UPDATE
+              `)
+            );
+
+            signal?.throwIfAborted();
+
+            const originalAudit = originalAudits[0];
+
+            if (
+              originalAudits.length !== 1 ||
+              !originalAudit ||
+              typeof originalAudit !== "object" ||
+              Array.isArray(originalAudit)
+            ) {
+              throw new Error(
+                "CAMPAIGN_ORIGINAL_AUDIT_UNAVAILABLE"
+              );
+            }
+
+            const historicalGrant =
+              originalAudit as Record<string, unknown>;
+
+            if (
+              typeof historicalGrant.inputJson !== "string" ||
+              Buffer.byteLength(
+                historicalGrant.inputJson,
+                "utf8"
+              ) > 16384
+            ) {
+              throw new Error(
+                "CAMPAIGN_ORIGINAL_AUDIT_INVALID"
+              );
+            }
+
+            const originalDecision = JSON.parse(
+              historicalGrant.inputJson
+            );
+
+            if (
+              !originalDecision ||
+              typeof originalDecision !== "object" ||
+              Array.isArray(originalDecision) ||
+              !originalDecision.campaignScope ||
+              typeof originalDecision.campaignScope !== "object" ||
+              Array.isArray(originalDecision.campaignScope) ||
+              Object.keys(
+                originalDecision.campaignScope
+              ).length !== 4
+            ) {
+              throw new Error(
+                "CAMPAIGN_ORIGINAL_SCOPE_INVALID"
+              );
+            }
+
+            const originalInput: GovernanceFingerprintInput =
+              Object.freeze({
+                requestId: originalDecision.requestId,
+                adminUserId: parseSkipperDatabaseInteger(
+                  original.adminUserId
+                ),
+                workflow: "registration_outreach",
+                action: "grant",
+                rationale: originalDecision.rationale,
+                humanConfirmed:
+                  originalDecision.humanConfirmed,
+                expectedAuthorityGeneration:
+                  originalDecision.expectedAuthorityGeneration,
+                durationHours:
+                  originalDecision.durationHours,
+                campaignScope: Object.freeze({
+                  ...originalDecision.campaignScope
+                })
+              });
+
+            const originalVerified =
+              verifyHistoricalGovernanceAudit(
+                originalInput,
+                originalRows,
+                originalAudits,
+                signal
+              );
+
+            const originalScope =
+              originalInput.campaignScope!;
+
+            const originalPermissions = extractRows(
+              await tx.execute(sql`
+                SELECT
+                  s.requestId,
+                  s.requestFingerprint,
+                  s.fingerprintVersion,
+                  s.adminUserId,
+                  s.audience,
+                  s.durationHours,
+                  s.repliesEnabled,
+                  s.notificationsEnabled,
+                  b.authorityGeneration,
+                  b.requestId AS boundRequestId
+                FROM skipper_campaign_scopes s
+                INNER JOIN
+                  skipper_campaign_authority_bindings b
+                  ON b.requestId = s.requestId
+                WHERE s.requestId =
+                  ${originalInput.requestId}
+                  AND b.authorityGeneration =
+                    ${originalVerified.resultingAuthorityGeneration}
+                LIMIT 2
+                FOR UPDATE
+              `)
+            );
+
+            signal?.throwIfAborted();
+
+            const originalPermissionRow =
+              originalPermissions[0];
+
+            if (
+              originalPermissions.length !== 1 ||
+              !originalPermissionRow ||
+              typeof originalPermissionRow !== "object" ||
+              Array.isArray(originalPermissionRow)
+            ) {
+              throw new Error(
+                "CAMPAIGN_ORIGINAL_PERMISSIONS_UNAVAILABLE"
+              );
+            }
+
+            const permissions =
+              originalPermissionRow as Record<string, unknown>;
+
+            if (
+              permissions.requestId !==
+                originalInput.requestId ||
+              permissions.boundRequestId !==
+                originalInput.requestId ||
+              permissions.requestFingerprint !==
+                createGovernanceFingerprint(originalInput) ||
+              parseSkipperDatabaseInteger(
+                permissions.fingerprintVersion
+              ) !== 2 ||
+              parseSkipperDatabaseInteger(
+                permissions.adminUserId
+              ) !== originalInput.adminUserId ||
+              permissions.audience !==
+                originalScope.audience ||
+              parseSkipperDatabaseInteger(
+                permissions.durationHours
+              ) !== originalScope.durationHours ||
+              parseSkipperDatabaseInteger(
+                permissions.repliesEnabled
+              ) !== (originalScope.replies ? 1 : 0) ||
+              parseSkipperDatabaseInteger(
+                permissions.notificationsEnabled
+              ) !== (originalScope.notify ? 1 : 0) ||
+              permissions.authorityGeneration !==
+                originalVerified.resultingAuthorityGeneration
+            ) {
+              throw new Error(
+                "CAMPAIGN_ORIGINAL_PERMISSIONS_MISMATCH"
+              );
+            }
+
+            // Both audit outcomes have passed the existing
+            // historical structure and timestamp verifier.
+            const originalOutcome = JSON.parse(
+              historicalGrant.outputJson as string
+            );
+
+            const lifecycleOutcome = JSON.parse(
+              auditRow.outputJson as string
+            );
+
+            for (const field of [
+              "authorizedBy",
+              "authorizedAfter",
+              "expiresAfter"
+            ]) {
+              if (
+                parseSkipperDatabaseInteger(
+                  originalOutcome.current[field]
+                ) !==
+                parseSkipperDatabaseInteger(
+                  lifecycleOutcome.previous[field]
+                ) ||
+                parseSkipperDatabaseInteger(
+                  originalOutcome.current[field]
+                ) !==
+                parseSkipperDatabaseInteger(
+                  lifecycleOutcome.current[field]
+                )
+              ) {
+                throw new Error(
+                  "CAMPAIGN_ORIGINAL_AUTHORITY_MISMATCH"
+                );
+              }
+            }
+
+            if (
+              originalVerified.resolvedAfter >
+                verified.auditCreatedAfter
+            ) {
+              throw new Error(
+                "CAMPAIGN_ORIGINAL_CHRONOLOGY_MISMATCH"
+              );
+            }
+
+            signal?.throwIfAborted();
+
+            // Retain the reconciliation interlock until
+            // dedicated original grant tests are installed.
             throw new Error(
               "CAMPAIGN_ORIGINAL_GRANT_VERIFICATION_REQUIRED"
             );

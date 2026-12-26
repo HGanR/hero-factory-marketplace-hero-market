@@ -1581,17 +1581,94 @@ function persistentLifecycleFixture(
   };
 }
 
+function originalLifecycleGrantFixture() {
+  const initialGeneration =
+    "66666666-6666-4666-8666-666666666666";
+
+  const originalAuditId =
+    "77777777-7777-4777-8777-777777777777";
+
+  const input = {
+    ...reviewed,
+    requestId: lifecycleCampaignId,
+    action: "grant",
+    expectedAuthorityGeneration: null,
+    durationHours: 24,
+    campaignScope: {
+      audience: "pending_accounts",
+      durationHours: 24,
+      replies: true,
+      notify: true
+    }
+  };
+
+  const journal = {
+    ...committed(input),
+    auditId: originalAuditId,
+    resultingAuthorityGeneration: initialGeneration,
+    createdAfter: 1699999899,
+    resolvedAfter: 1699999902
+  };
+
+  const historical = audit(
+    input,
+    null,
+    authority({
+      authorityGeneration: initialGeneration,
+      authorizedAfter: 1699999900,
+      expiresAfter: 1700086300
+    })
+  );
+
+  historical.id = originalAuditId;
+  historical.createdAfter = 1699999901;
+
+  const decision = JSON.parse(historical.inputJson);
+
+  decision.campaignScope = input.campaignScope;
+  decision.authorityKind = "campaign";
+  decision.campaignRequestId = lifecycleCampaignId;
+
+  historical.inputJson = JSON.stringify(decision);
+
+  const permissions = {
+    requestId: lifecycleCampaignId,
+    boundRequestId: lifecycleCampaignId,
+    requestFingerprint: journal.requestFingerprint,
+    fingerprintVersion: 2,
+    adminUserId: input.adminUserId,
+    audience: input.campaignScope.audience,
+    durationHours: input.durationHours,
+    repliesEnabled: 1,
+    notificationsEnabled: 1,
+    authorityGeneration: initialGeneration
+  };
+
+  return {
+    input,
+    journal,
+    historical,
+    permissions
+  };
+}
+
 function persistentLifecycleAdapter(
   lifecycle,
   rows = lifecycle.bindings,
   options = {}
 ) {
+  const original = originalLifecycleGrantFixture();
+
   return fixture({
     ...options,
     responses: {
       1: [lifecycle.journal],
       2: [lifecycle.historical],
-      3: rows
+      3: rows,
+      4: [original.journal],
+      5: [original.historical],
+      6: [original.permissions],
+      ...options.responses
     }
   });
 }
@@ -1606,7 +1683,11 @@ for (const action of ["suspend", "resume", "revoke"]) {
       /CAMPAIGN_ORIGINAL_GRANT_VERIFICATION_REQUIRED/
     );
 
-    assertCampaignRollback(f);
+    assert.equal(f.state.connections, 1);
+    assert.equal(f.state.transactions, 1);
+    assert.equal(f.state.queries.length, 7);
+    assert.equal(f.state.committed, false);
+    assert.equal(f.state.rolledBack, true);
 
     const query = f.state.queries[3];
 
@@ -1745,7 +1826,11 @@ test("lifecycle binding order cannot alter campaign identity", async () => {
     /CAMPAIGN_ORIGINAL_GRANT_VERIFICATION_REQUIRED/
   );
 
-  assertCampaignRollback(f);
+  assert.equal(f.state.connections, 1);
+  assert.equal(f.state.transactions, 1);
+  assert.equal(f.state.queries.length, 7);
+  assert.equal(f.state.committed, false);
+  assert.equal(f.state.rolledBack, true);
 });
 
 test("lifecycle storage failure never retries", async () => {
@@ -1790,3 +1875,287 @@ test("lifecycle cancellation prevents reconciliation", async () => {
 
   assertCampaignRollback(f);
 });
+
+
+function assertOriginalGrantRollback(f, queries) {
+  assert.equal(f.state.connections, 1);
+  assert.equal(f.state.transactions, 1);
+  assert.equal(f.state.queries.length, queries);
+  assert.equal(f.state.committed, false);
+  assert.equal(f.state.rolledBack, true);
+}
+
+for (const [stage, name, field, error] of [
+  [4, "journal", "journal",
+    "CAMPAIGN_ORIGINAL_GRANT_UNAVAILABLE"],
+  [5, "audit", "historical",
+    "CAMPAIGN_ORIGINAL_AUDIT_UNAVAILABLE"],
+  [6, "permissions", "permissions",
+    "CAMPAIGN_ORIGINAL_PERMISSIONS_UNAVAILABLE"]
+]) {
+  for (const [label, makeRows] of [
+    ["missing", row => []],
+    ["duplicate", row => [row, row]],
+    ["null", row => [null]],
+    ["array", row => [[]]]
+  ]) {
+    test(
+      "original " + name + " rejects " + label,
+      async () => {
+        const lifecycle =
+          persistentLifecycleFixture("suspend");
+
+        const original =
+          originalLifecycleGrantFixture();
+
+        const f = persistentLifecycleAdapter(
+          lifecycle,
+          lifecycle.bindings,
+          {
+            responses: {
+              [stage]: makeRows(original[field])
+            }
+          }
+        );
+
+        await assert.rejects(
+          f.run(1, lifecycle.input),
+          new RegExp(error)
+        );
+
+        assertOriginalGrantRollback(f, stage + 1);
+      }
+    );
+  }
+}
+
+for (const [field, value] of [
+  ["requestId", auditId],
+  ["workflow", "incoming_reply"],
+  ["action", "resume"],
+  ["status", "pending"],
+  ["status", "rejected"]
+]) {
+  test(
+    "original grant rejects substituted " +
+      field + "=" + value,
+    async () => {
+      const lifecycle =
+        persistentLifecycleFixture("suspend");
+
+      const original =
+        originalLifecycleGrantFixture();
+
+      const f = persistentLifecycleAdapter(
+        lifecycle,
+        lifecycle.bindings,
+        {
+          responses: {
+            4: [{
+              ...original.journal,
+              [field]: value
+            }]
+          }
+        }
+      );
+
+      await assert.rejects(
+        f.run(1, lifecycle.input),
+        /CAMPAIGN_ORIGINAL_GRANT_MISMATCH/
+      );
+
+      assertOriginalGrantRollback(f, 5);
+    }
+  );
+}
+
+for (const [field, value] of [
+  ["requestId", auditId],
+  ["boundRequestId", auditId],
+  ["requestFingerprint", "0".repeat(64)],
+  ["fingerprintVersion", 1],
+  ["fingerprintVersion", "02"],
+  ["adminUserId", 2],
+  ["audience", "future_enrollments"],
+  ["durationHours", 72],
+  ["durationHours", "024"],
+  ["repliesEnabled", 0],
+  ["repliesEnabled", true],
+  ["notificationsEnabled", 0],
+  ["notificationsEnabled", null],
+  ["authorityGeneration", previousGeneration]
+]) {
+  test(
+    "original permissions reject substituted " +
+      field + "=" + String(value),
+    async () => {
+      const lifecycle =
+        persistentLifecycleFixture("resume");
+
+      const original =
+        originalLifecycleGrantFixture();
+
+      const f = persistentLifecycleAdapter(
+        lifecycle,
+        lifecycle.bindings,
+        {
+          responses: {
+            6: [{
+              ...original.permissions,
+              [field]: value
+            }]
+          }
+        }
+      );
+
+      await assert.rejects(
+        f.run(1, lifecycle.input),
+        /CAMPAIGN_ORIGINAL_PERMISSIONS_MISMATCH/
+      );
+
+      assertOriginalGrantRollback(f, 7);
+    }
+  );
+}
+
+for (const [field, value] of [
+  ["audience", "future_enrollments"],
+  ["replies", false],
+  ["notify", false]
+]) {
+  test(
+    "original fingerprint rejects altered " + field,
+    async () => {
+      const lifecycle =
+        persistentLifecycleFixture("revoke");
+
+      const original =
+        originalLifecycleGrantFixture();
+
+      const decision = JSON.parse(
+        original.historical.inputJson
+      );
+
+      decision.campaignScope[field] = value;
+
+      original.historical.inputJson =
+        JSON.stringify(decision);
+
+      const f = persistentLifecycleAdapter(
+        lifecycle,
+        lifecycle.bindings,
+        {
+          responses: {
+            5: [original.historical]
+          }
+        }
+      );
+
+      await assert.rejects(
+        f.run(1, lifecycle.input),
+        error =>
+          error != null &&
+          !String(error.message).includes(
+            "CAMPAIGN_ORIGINAL_GRANT_VERIFICATION_REQUIRED"
+          )
+      );
+
+      assertOriginalGrantRollback(f, 6);
+    }
+  );
+}
+
+test("original authority rejects shifted campaign window", async () => {
+  const lifecycle =
+    persistentLifecycleFixture("suspend");
+
+  const original =
+    originalLifecycleGrantFixture();
+
+  const outcome = JSON.parse(
+    original.historical.outputJson
+  );
+
+  outcome.current.authorizedAfter -= 1;
+  outcome.current.expiresAfter -= 1;
+
+  original.historical.outputJson =
+    JSON.stringify(outcome);
+
+  const f = persistentLifecycleAdapter(
+    lifecycle,
+    lifecycle.bindings,
+    {
+      responses: {
+        5: [original.historical]
+      }
+    }
+  );
+
+  await assert.rejects(
+    f.run(1, lifecycle.input),
+    /CAMPAIGN_ORIGINAL_AUTHORITY_MISMATCH/
+  );
+
+  assertOriginalGrantRollback(f, 7);
+});
+
+for (const stage of [4, 5, 6]) {
+  test(
+    "original grant storage failure never retries: " +
+      stage,
+    async () => {
+      const lifecycle =
+        persistentLifecycleFixture("suspend");
+
+      const f = persistentLifecycleAdapter(
+        lifecycle,
+        lifecycle.bindings,
+        { failAt: stage }
+      );
+
+      await assert.rejects(
+        f.run(1, lifecycle.input),
+        /SIMULATED_STORAGE_FAILURE/
+      );
+
+      assertOriginalGrantRollback(f, stage + 1);
+    }
+  );
+
+  test(
+    "original grant cancellation denies receipt: " +
+      stage,
+    async () => {
+      const lifecycle =
+        persistentLifecycleFixture("resume");
+
+      const controller = new AbortController();
+
+      const f = persistentLifecycleAdapter(
+        lifecycle,
+        lifecycle.bindings,
+        {
+          afterQuery(index) {
+            if (index === stage) {
+              controller.abort(
+                new Error("ORIGINAL_GRANT_CANCELLED")
+              );
+            }
+          }
+        }
+      );
+
+      await assert.rejects(
+        f.run(
+          1,
+          lifecycle.input,
+          controller.signal
+        ),
+        /ORIGINAL_GRANT_CANCELLED/
+      );
+
+      assertOriginalGrantRollback(f, stage + 1);
+    }
+  );
+}
