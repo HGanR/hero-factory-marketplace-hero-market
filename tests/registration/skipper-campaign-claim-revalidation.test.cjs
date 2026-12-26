@@ -19,7 +19,14 @@ const otherId =
 
 const email = "member@example.test";
 
+const campaignRunId =
+  "55555555-5555-4555-8555-555555555555";
+
+const otherRunId =
+  "66666666-6666-4666-8666-666666666666";
+
 const persisted = Object.freeze({
+  campaignRunId,
   campaignRequestId,
   authorityGeneration: generation,
   claimId,
@@ -179,6 +186,7 @@ test("valid persisted claim revalidates exact authority", async () => {
   assert.equal(result.recipientEmail, email);
   assert.equal(result.claimId, claimId);
   assert.equal(result.campaignRequestId, campaignRequestId);
+  assert.equal(result.campaignRunId, campaignRunId);
   assert.equal(result.authorityGeneration, generation);
   assert.equal(result.authorizedBy, 1);
   assert.equal(Object.isFrozen(result), true);
@@ -255,6 +263,38 @@ test("invalid claim identifier prevents storage access", async () => {
 });
 
 const invalidRows = [
+  ["missing execution identity", [{
+    ...persisted, campaignRunId: undefined
+  }]],
+  ["historical unbound claim", [{
+    ...persisted, campaignRunId: null
+  }]],
+  ["empty execution identity", [{
+    ...persisted, campaignRunId: ""
+  }]],
+  ["malformed execution identity", [{
+    ...persisted, campaignRunId: "invalid"
+  }]],
+  ["numeric execution identity", [{
+    ...persisted, campaignRunId: 123
+  }]],
+  ["uppercase execution identity", [{
+    ...persisted,
+    campaignRunId:
+      "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"
+  }]],
+  ["execution and campaign collision", [{
+    ...persisted,
+    campaignRunId: campaignRequestId
+  }]],
+  ["execution and generation collision", [{
+    ...persisted,
+    campaignRunId: generation
+  }]],
+  ["execution and claim collision", [{
+    ...persisted,
+    campaignRunId: claimId
+  }]],
   ["missing row", []],
   ["ambiguous rows", [persisted, persisted]],
   ["null result", null],
@@ -504,7 +544,7 @@ test("cancellation after authorization prevents readback", async () => {
 
 const contracts = [
   ["persisted campaign identity",
-    /SELECT\s+q\.campaignRequestId/],
+    /SELECT\s+q\.campaignRunId,\s+q\.campaignRequestId/],
 
   ["persisted authority generation",
     /q\.authorityGeneration/],
@@ -622,3 +662,101 @@ test("claim revalidation never invokes legacy or pilot authority", async () => {
     );
   }
 });
+
+
+test("execution changed during authorization is rejected", async () => {
+  const f = fixture({
+    responses: [
+      [persisted],
+      [{
+        ...persisted,
+        campaignRunId: otherRunId
+      }]
+    ]
+  });
+
+  assert.equal(await f.run(), null);
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.authorizationCalls.length, 1);
+});
+
+test("lost scheduler ownership prevents receipt", async () => {
+  const f = fixture({
+    responses: [[persisted], []]
+  });
+
+  assert.equal(await f.run(), null);
+  assert.equal(f.calls.length, 2);
+});
+
+test("inactive execution returns no persisted claim", async () => {
+  const f = fixture({
+    responses: [[]]
+  });
+
+  assert.equal(await f.run(), null);
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.authorizationCalls.length, 0);
+});
+
+const executionContracts = [
+  ["persisted execution identity",
+    /q\.campaignRunId/],
+
+  ["scheduler ownership table",
+    /INNER JOIN skipper_commercial_scheduler_lock scheduler/],
+
+  ["exact scheduler lock",
+    /scheduler\.lockId = 'skipper-commercial'/],
+
+  ["exact persisted scheduler owner",
+    /BINARY scheduler\.ownerId\s*=\s*BINARY q\.campaignRunId/],
+
+  ["execution journal table",
+    /INNER JOIN skipper_commercial_scheduler_runs execution/],
+
+  ["journal owner matches scheduler",
+    /execution\.runId = scheduler\.ownerId/],
+
+  ["journal owner matches persisted execution",
+    /BINARY execution\.runId\s*=\s*BINARY q\.campaignRunId/],
+
+  ["execution identity required",
+    /q\.campaignRunId IS NOT NULL/],
+
+  ["scheduler acquisition timestamp required",
+    /scheduler\.acquiredAt IS NOT NULL/],
+
+  ["scheduler acquired before claim",
+    /scheduler\.acquiredAt <= q\.claimedAt/],
+
+  ["running execution required",
+    /execution\.status = 'running'/],
+
+  ["registration stage required",
+    /execution\.stage = 'registration_outreach'/],
+
+  ["execution start required",
+    /execution\.startedAt IS NOT NULL/],
+
+  ["execution started before claim",
+    /execution\.startedAt <= q\.claimedAt/],
+
+  ["unfinished execution required",
+    /execution\.completedAt IS NULL/]
+];
+
+for (const [label, predicate] of executionContracts) {
+  test("Execution SQL contract: " + label, async () => {
+    const f = fixture();
+
+    const result = await f.run();
+
+    assert.ok(result);
+    assert.equal(f.calls.length, 2);
+
+    for (const query of f.calls) {
+      assert.match(query.text, predicate);
+    }
+  });
+}

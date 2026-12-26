@@ -24,6 +24,7 @@ import {
 } from "@/lib/marketplace/skipper-email-verification-store";
 
 export type SkipperCampaignClaim = Readonly<{
+  campaignRunId: string;
   campaignRequestId: string;
   memberId: number;
   recipientEmail: string;
@@ -89,6 +90,7 @@ export async function claimSkipperCampaignRegistration(
     grant.campaignRequestId !== campaignRequestId ||
     !isSkipperAuthorityGeneration(grant.authorityGeneration) ||
     grant.authorityGeneration === campaignRequestId ||
+    grant.authorityGeneration === runId ||
     !Number.isSafeInteger(grant.authorizedBy) ||
     grant.authorizedBy <= 0 ||
     grant.authorizedBy > 2147483647 ||
@@ -96,6 +98,14 @@ export async function claimSkipperCampaignRegistration(
   ) return null;
 
   const claimId = randomUUID();
+
+  if (
+    claimId === runId ||
+    claimId === campaignRequestId ||
+    claimId === grant.authorityGeneration
+  ) {
+    throw new Error("CAMPAIGN_CLAIM_IDENTITY_COLLISION");
+  }
 
   return withSkipperCommercialDb(
     db => db.transaction(async transaction => {
@@ -169,7 +179,8 @@ export async function claimSkipperCampaignRegistration(
         SET q.status = 'processing',
             q.claimId = ${claimId},
             q.claimedAt = UTC_TIMESTAMP(),
-            q.authorityGeneration = ${grant.authorityGeneration}
+            q.authorityGeneration = ${grant.authorityGeneration},
+            q.campaignRunId = ${runId}
 
         WHERE a.workflow = 'registration_outreach'
           AND a.authorityKind = 'campaign'
@@ -214,6 +225,7 @@ export async function claimSkipperCampaignRegistration(
           AND q.completedAt IS NULL
           AND q.reservationId IS NULL
           AND q.authorityGeneration IS NULL
+          AND q.campaignRunId IS NULL
           AND a.authorityGeneration = ${grant.authorityGeneration}
           AND a.authorizedBy = ${grant.authorizedBy}
           AND q.dueAt <= UTC_TIMESTAMP()
@@ -303,6 +315,7 @@ export async function claimSkipperCampaignRegistration(
   signal?.throwIfAborted();
 
   return Object.freeze({
+    campaignRunId: runId,
     campaignRequestId,
     memberId,
     recipientEmail,

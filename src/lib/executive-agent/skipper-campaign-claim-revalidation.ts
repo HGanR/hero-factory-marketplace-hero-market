@@ -32,6 +32,7 @@ async function readPersistedCampaignClaim(
   claimId: string,
   signal?: AbortSignal
 ): Promise<Readonly<{
+  campaignRunId: string;
   campaignRequestId: string;
   authorityGeneration: string;
 }> | null> {
@@ -40,12 +41,23 @@ async function readPersistedCampaignClaim(
   const [rows] = await withSkipperCommercialDb(
     db => db.execute(sql`
       SELECT
+        q.campaignRunId,
         q.campaignRequestId,
         q.authorityGeneration,
         q.claimId,
         r.recipientEmail
 
       FROM skipper_registration_outreach_queue q
+
+      INNER JOIN skipper_commercial_scheduler_lock scheduler
+        ON scheduler.lockId = 'skipper-commercial'
+        AND BINARY scheduler.ownerId =
+            BINARY q.campaignRunId
+
+      INNER JOIN skipper_commercial_scheduler_runs execution
+        ON execution.runId = scheduler.ownerId
+        AND BINARY execution.runId =
+            BINARY q.campaignRunId
 
       INNER JOIN skipper_campaign_recipients r
         ON r.requestId = q.campaignRequestId
@@ -64,6 +76,16 @@ async function readPersistedCampaignClaim(
 
         AND q.campaignRequestId IS NOT NULL
         AND q.authorityGeneration IS NOT NULL
+        AND q.campaignRunId IS NOT NULL
+
+        AND scheduler.acquiredAt IS NOT NULL
+        AND scheduler.acquiredAt <= q.claimedAt
+
+        AND execution.status = 'running'
+        AND execution.stage = 'registration_outreach'
+        AND execution.startedAt IS NOT NULL
+        AND execution.startedAt <= q.claimedAt
+        AND execution.completedAt IS NULL
 
         AND member.isApproved = 0
         AND BINARY member.email =
@@ -91,6 +113,7 @@ async function readPersistedCampaignClaim(
   ) return null;
 
   const row = value as {
+    campaignRunId?: unknown;
     campaignRequestId?: unknown;
     authorityGeneration?: unknown;
     claimId?: unknown;
@@ -98,6 +121,11 @@ async function readPersistedCampaignClaim(
   };
 
   if (
+    typeof row.campaignRunId !== "string" ||
+    !isSkipperAuthorityGeneration(row.campaignRunId) ||
+    row.campaignRunId === row.campaignRequestId ||
+    row.campaignRunId === row.authorityGeneration ||
+    row.campaignRunId === claimId ||
     typeof row.campaignRequestId !== "string" ||
     typeof row.authorityGeneration !== "string" ||
     !isSkipperAuthorityGeneration(row.campaignRequestId) ||
@@ -110,6 +138,7 @@ async function readPersistedCampaignClaim(
   ) return null;
 
   return Object.freeze({
+    campaignRunId: row.campaignRunId,
     campaignRequestId: row.campaignRequestId,
     authorityGeneration: row.authorityGeneration
   });
@@ -190,6 +219,8 @@ export async function revalidateSkipperCampaignClaim(
 
   if (
     !confirmed ||
+    confirmed.campaignRunId !==
+      persisted.campaignRunId ||
     confirmed.campaignRequestId !==
       persisted.campaignRequestId ||
     confirmed.authorityGeneration !==
@@ -198,6 +229,7 @@ export async function revalidateSkipperCampaignClaim(
   ) return null;
 
   return Object.freeze({
+    campaignRunId: persisted.campaignRunId,
     campaignRequestId: persisted.campaignRequestId,
     authorityGeneration: persisted.authorityGeneration,
     authorizedBy: authority.authorizedBy,

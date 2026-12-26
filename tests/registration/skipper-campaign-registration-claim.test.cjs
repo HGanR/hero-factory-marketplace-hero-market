@@ -836,3 +836,83 @@ test("ambiguous affected rows reject transaction", async () => {
   assert.ok(f.transactionEvents.includes("rollback"));
   assert.ok(!f.transactionEvents.includes("commit"));
 });
+
+
+test("claim receipt includes exact scheduler execution", async () => {
+  const f = fixture();
+
+  const result = await f.run();
+
+  assert.ok(result);
+  assert.equal(result.campaignRunId, runId);
+  assert.equal(Object.isFrozen(result), true);
+  assert.equal(f.fenceCalls[0].executionId, runId);
+});
+
+test("campaign execution identity is persisted atomically", async () => {
+  const f = fixture();
+
+  const result = await f.run();
+
+  assert.ok(result);
+  assert.equal(f.calls.length, 1);
+
+  const query = f.calls[0];
+
+  assert.match(
+    query.text,
+    /q\.campaignRunId = \?/
+  );
+
+  const position = query.text.indexOf(
+    "q.campaignRunId = ?"
+  );
+
+  assert.ok(position >= 0);
+
+  const parameterIndex =
+    (query.text.slice(0, position).match(/\?/g) || []).length;
+
+  assert.equal(query.values[parameterIndex], runId);
+
+  assert.deepEqual(f.transactionEvents, [
+    "begin",
+    "fence",
+    "mutation",
+    "commit_attempt",
+    "commit"
+  ]);
+});
+
+test("existing execution binding cannot be overwritten", async () => {
+  const f = fixture();
+
+  await f.run();
+
+  assert.match(
+    f.calls[0].text,
+    /AND q\.campaignRunId IS NULL/
+  );
+});
+
+test("execution and authority generation collision prevents claim", async () => {
+  const f = fixture({
+    grant: {
+      ...grant,
+      authorityGeneration: runId
+    }
+  });
+
+  assert.equal(await f.run(), null);
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.fenceCalls.length, 0);
+});
+
+test("failed execution binding never returns claim receipt", async () => {
+  const f = fixture({
+    result: { affectedRows: 0 }
+  });
+
+  assert.equal(await f.run(), null);
+  assert.equal(f.calls.length, 1);
+});
