@@ -11,7 +11,8 @@ function loadGovernanceDependency(
   const allowed = new Set([
     "./skipper-governance-fingerprint",
     "./skipper-governance-journal-ownership",
-    "./skipper-governance-journal-finalization"
+    "./skipper-governance-journal-finalization",
+        "./skipper-campaign-authority-binding"
   ]);
 
   if (!allowed.has(name)) {
@@ -379,7 +380,8 @@ function fixture(options = {}) {
       if ([
         "./skipper-governance-fingerprint",
         "./skipper-governance-journal-ownership",
-        "./skipper-governance-journal-finalization"
+        "./skipper-governance-journal-finalization",
+        "./skipper-campaign-authority-binding"
       ].includes(name)) {
         return loadGovernanceDependency(
           name,
@@ -2032,7 +2034,15 @@ test("legacy grant explicitly persists authority classification", async () => {
   assert.equal(result.ok, true);
   assert.equal(f.state.committed, true);
   assert.match(f.calls[2].text, /authorityKind/);
-  assert.match(f.calls[2].text, /'legacy'/);
+  assert.ok(
+    f.calls[2].values.includes("legacy"),
+    "Legacy authority classification must be bound."
+  );
+
+  assert.ok(
+    !f.calls[2].values.includes("campaign"),
+    "Legacy grants cannot persist campaign classification."
+  );
   assert.match(f.calls[3].text, /authorityKind/);
 });
 

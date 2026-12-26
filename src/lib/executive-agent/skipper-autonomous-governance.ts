@@ -14,6 +14,10 @@ import {
 } from "./skipper-governance-journal-finalization";
 
 
+import {
+  bindSkipperCampaignGeneration
+} from "./skipper-campaign-authority-binding";
+
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 
@@ -108,7 +112,16 @@ export async function executeRegisteredGovernanceRequest(
     reject("INVALID_REQUEST", 400);
   }
 
-  const reviewed = Object.freeze({ ...input });
+  const reviewed = Object.freeze({
+    ...input,
+    ...(input.campaignScope !== undefined
+      ? {
+          campaignScope: Object.freeze({
+            ...input.campaignScope
+          })
+        }
+      : {})
+  });
 
   // Campaign execution remains unavailable until
   // generation binding and worker enforcement are installed.
@@ -265,6 +278,12 @@ async function executeGovernanceMutation(
   const workflow = input.workflow;
   const action = input.action;
   const auditId = randomUUID();
+
+  const campaignScope = registered?.campaignScope;
+
+  const authorityKind = campaignScope !== undefined
+    ? "campaign"
+    : "legacy";
 
   // One registered request owns exactly one adapter callback and
   // transaction callback. A substituted/replayed return value is not
@@ -489,7 +508,7 @@ async function executeGovernanceMutation(
                 ${workflow},
                 ${adminUserId},
                 ${authorityGeneration},
-                'legacy',
+                ${authorityKind},
                 UTC_TIMESTAMP(),
                 TIMESTAMPADD(
                   HOUR,
@@ -508,7 +527,7 @@ async function executeGovernanceMutation(
                 skipper_autonomous_correspondence_authorizations
               SET authorizedBy = ${adminUserId},
                   authorityGeneration = ${authorityGeneration},
-                  authorityKind = 'legacy',
+                  authorityKind = ${authorityKind},
                   authorizedAt = UTC_TIMESTAMP(),
                   expiresAt = TIMESTAMPADD(
                     HOUR,
@@ -628,7 +647,7 @@ async function executeGovernanceMutation(
           reject("INVALID_AUTHORIZATION_READBACK", 409);
         }
 
-        if (confirmed.authorityKind !== "legacy") {
+        if (confirmed.authorityKind !== authorityKind) {
           reject("INVALID_AUTHORITY_KIND_READBACK", 409);
         }
 
@@ -731,6 +750,27 @@ async function executeGovernanceMutation(
             })
           : updated[0];
 
+        if (campaignScope !== undefined) {
+          if (
+            !registered ||
+            !journalOwnership ||
+            action !== "grant" ||
+            workflow !== "registration_outreach" ||
+            authorityKind !== "campaign"
+          ) {
+            reject("INVALID_CAMPAIGN_BINDING_CONTEXT", 409);
+          }
+
+          await bindSkipperCampaignGeneration(
+            tx,
+            journalOwnership.requestId,
+            authorityGeneration,
+            signal
+          );
+
+          signal?.throwIfAborted();
+        }
+
         // Cancellation must prevent subsequent audit writes.
         signal?.throwIfAborted();
 
@@ -769,7 +809,13 @@ async function executeGovernanceMutation(
               rationale,
               humanConfirmed: true,
               expectedAuthorityGeneration,
-              durationHours: duration ?? null
+              durationHours: duration ?? null,
+              ...(campaignScope !== undefined
+                ? {
+                    campaignScope,
+                    authorityKind
+                  }
+                : {})
             })},
             ${JSON.stringify({
               previous: previous ?? null,
