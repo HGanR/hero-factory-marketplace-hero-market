@@ -2311,8 +2311,9 @@ for (const action of ["suspend", "resume", "revoke"]) {
     );
   });
 
-  test(`disabled campaign lifecycle denies: ${action}`, async () => {
+  test(`disabled campaign lifecycle safely handles: ${action}`, async () => {
     const f = fixture({
+      originalCampaignRequestId,
       previous: [{
         ...existingCampaignAuthority,
         suspendedAfter:
@@ -2320,14 +2321,34 @@ for (const action of ["suspend", "resume", "revoke"]) {
       }]
     });
 
-    await assert.rejects(
-      f.runRegistered(
-        campaignLifecycleRequest(action)
-      ),
-      /CAMPAIGN_EXECUTION_NOT_READY/
-    );
+    if (action === "resume") {
+      await assert.rejects(
+        f.runRegistered(
+          campaignLifecycleRequest(action)
+        ),
+        /CAMPAIGN_EXECUTION_NOT_READY/
+      );
 
-    assert.equal(f.state.committed, false);
+      assert.equal(f.state.committed, false);
+    } else {
+      const result = await f.runRegistered(
+        campaignLifecycleRequest(action)
+      );
+
+      assert.equal(result.ok, true);
+      assert.equal(f.state.committed, true);
+
+      const binding = f.calls.find(query =>
+        /INSERT INTO skipper_campaign_authority_bindings/
+          .test(query.text)
+      );
+
+      assert.ok(binding);
+      assert.equal(
+        binding.values[1],
+        originalCampaignRequestId
+      );
+    }
   });
 
   test(`legacy caller cannot modify enabled campaign: ${action}`, async () => {
@@ -2409,7 +2430,7 @@ test("campaign governance rejects pre-cancelled authorization", async () => {
 
 // CAMPAIGN_FLAG_CHANGE_TESTS
 
-for (const stage of [0, 1, 2, 3, 4, 5, 6]) {
+for (const stage of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
   test(`campaign flag disabled at stage ${stage} prevents grant commit`, async () => {
     const f = fixture({
       env: campaignEnabledEnv,
@@ -2441,5 +2462,27 @@ for (const value of ["false", "TRUE", "1", ""]) {
 
     assert.equal(f.calls.length, 0);
     assert.equal(f.state.committed, false);
+  });
+}
+
+
+// Emergency suspension and revocation remain available
+// when the campaign activation flag changes during execution.
+
+for (const action of ["suspend", "revoke"]) {
+  test(`campaign emergency ${action} survives flag disable`, async () => {
+    const f = fixture({
+      env: campaignEnabledEnv,
+      disableCampaignAt: 3,
+      originalCampaignRequestId,
+      previous: [existingCampaignAuthority]
+    });
+
+    const result = await f.runRegistered(
+      campaignLifecycleRequest(action)
+    );
+
+    assert.equal(result.ok, true);
+    assert.equal(f.state.committed, true);
   });
 }

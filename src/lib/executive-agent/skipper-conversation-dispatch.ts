@@ -1,6 +1,8 @@
 import type { SkipperConversationCommand } from "./skipper-conversation-command";
 import type { RegistrationAudienceCounts } from "./skipper-registration-audience-types";
 
+import type { SkipperCampaignScope } from "./skipper-campaign-scope";
+
 type Workflow = "registration_outreach" | "incoming_reply";
 type Entry = {
   workflow: Workflow;
@@ -18,6 +20,7 @@ export type ConversationDecision = {
   action: "grant" | "suspend" | "revoke";
   expectedAuthorityGeneration: string | null;
   durationHours?: number;
+  campaignScope?: SkipperCampaignScope;
 };
 export type ConversationReceipt = { requestId: string; auditId: string; expiresAfter: number };
 export type ConversationOutcome = {
@@ -31,6 +34,7 @@ export type ConversationDependencies = {
   readCounts: () => Promise<CampaignCounts>;
   commit: (decision: ConversationDecision) => Promise<ConversationReceipt>;
   liveGovernance: boolean;
+  campaignGovernanceConfigured?: boolean;
   registrationDeliveryConfigured: boolean;
 };
 
@@ -68,8 +72,8 @@ async function describeCounts(read: ConversationDependencies["readCounts"]) {
 }
 
 /** Shared voice/text dispatcher. Never treats a model answer as authorization.
- * Pending-cohort campaign and broad reply/notification execution remain fail-closed
- * until the existing workers support the requested scope.
+ * Campaign governance records reviewed scope only.
+ * Operational execution remains independently gated.
  */
 export async function dispatchSkipperConversationCommand(
   command: SkipperConversationCommand,
@@ -105,6 +109,81 @@ export async function dispatchSkipperConversationCommand(
   }
 
   if (command.kind === "grant") {
+    if (
+      command.audience === "pending_accounts" &&
+      deps.campaignGovernanceConfigured === true
+    ) {
+      const entry = snapshot.authorizations.find(
+        a => a.workflow === "registration_outreach"
+      );
+
+      if (
+        !entry ||
+        (entry.authorization &&
+          !entry.executiveOwnershipConfirmed) ||
+        !["not_authorized", "expired", "revoked"]
+          .includes(entry.status)
+      ) {
+        return {
+          status: "blocked",
+          answer: "A conflicting or unverified registration authorization exists. No new campaign grant was made. " +
+            statusLine(snapshot)
+        };
+      }
+
+      if (
+        !Number.isSafeInteger(command.durationHours) ||
+        command.durationHours < 1 ||
+        command.durationHours > 720 ||
+        typeof command.replies !== "boolean" ||
+        typeof command.notify !== "boolean"
+      ) {
+        return {
+          status: "blocked",
+          answer: "The requested campaign scope is invalid. No authority has changed."
+        };
+      }
+
+      const campaignScope: SkipperCampaignScope =
+        Object.freeze({
+          audience: "pending_accounts",
+          durationHours: command.durationHours,
+          replies: command.replies,
+          notify: command.notify
+        });
+
+      try {
+        const receipt = await deps.commit({
+          workflow: "registration_outreach",
+          action: "grant",
+          expectedAuthorityGeneration:
+            entry.authorization?.authorityGeneration ?? null,
+          durationHours: command.durationHours,
+          campaignScope
+        });
+
+        return {
+          status: "committed",
+          receipts: [receipt],
+          answer: "Your " + command.durationHours +
+            "-hour campaign authorization for existing pending registered accounts is recorded. " +
+            "Autonomous replies: " +
+            (campaignScope.replies ? "authorized" : "not authorized") +
+            ". Executive notifications: " +
+            (campaignScope.notify ? "authorized" : "not authorized") +
+            ". Journal receipt: " + receipt.auditId +
+            ". Authorization is recorded; operational execution requires separate readiness checks. No email delivery, reply or notification is being claimed. " +
+            await describeCounts(deps.readCounts)
+        };
+      } catch (error) {
+        return {
+          status: "unconfirmed",
+          answer: "The campaign governance outcome could not be confirmed. Do not repeat the authorization; reconcile the original request in the governance journal." +
+            requestReference(error)
+        };
+      }
+    }
+
     if (command.audience === "pending_accounts" || command.replies || command.notify) {
       return { status: "blocked", answer: "I understood the " + command.durationHours +
         "-hour authorization, but the existing worker cannot safely execute the requested pending-account, reply or notification scope. No partial grant was made. " +

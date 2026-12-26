@@ -59,6 +59,8 @@ export async function handleSkipperConversationTurn(input: {
     process.env.SKIPPER_CONVERSATIONAL_GOVERNANCE_ENABLED === "true";
   const outcome = await dispatchSkipperConversationCommand(command, {
     liveGovernance,
+    campaignGovernanceConfigured:
+      process.env.SKIPPER_CAMPAIGN_GOVERNANCE_ENABLED === "true",
     registrationDeliveryConfigured: autonomousRegistrationEnabled() &&
       process.env.SKIPPER_VERIFICATION_DELIVERY_ENABLED === "true",
     readStatus: () => getSkipperStandingAuthorityStatus(input.adminUserId, input.signal),
@@ -68,6 +70,14 @@ export async function handleSkipperConversationTurn(input: {
       // No model output or client-supplied executive ID/generation is accepted.
       if (!direct || !liveGovernance || input.dryRun || !input.sameOrigin) throw new Error("Live conversational governance disabled");
       input.signal?.throwIfAborted();
+
+      if (
+        decision.campaignScope !== undefined &&
+        process.env.SKIPPER_CAMPAIGN_GOVERNANCE_ENABLED !== "true"
+      ) {
+        throw new Error("Campaign governance disabled");
+      }
+
       const requestId = randomUUID();
       const reviewed: GovernanceFingerprintInput = Object.freeze({
         ...decision, requestId, adminUserId: input.adminUserId,

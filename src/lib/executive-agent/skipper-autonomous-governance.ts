@@ -416,7 +416,8 @@ async function executeGovernanceMutation(
           if (
             previous.authorityKind === "campaign" &&
             (
-              !campaignGovernanceEnabled() ||
+              ((action === "grant" || action === "resume") &&
+                !campaignGovernanceEnabled()) ||
               !registered ||
               workflow !== "registration_outreach" ||
               (action === "grant" && campaignScope === undefined)
@@ -511,7 +512,8 @@ async function executeGovernanceMutation(
         if (
           authorityKind === "campaign" &&
           (
-            !campaignGovernanceEnabled() ||
+            ((action === "grant" || action === "resume") &&
+              !campaignGovernanceEnabled()) ||
             !registered ||
             !journalOwnership ||
             workflow !== "registration_outreach"
@@ -910,6 +912,7 @@ async function executeGovernanceMutation(
 
         if (
           authorityKind === "campaign" &&
+          (action === "grant" || action === "resume") &&
           !campaignGovernanceEnabled()
         ) {
           reject("CAMPAIGN_GOVERNANCE_NOT_AVAILABLE", 409);
@@ -926,6 +929,17 @@ async function executeGovernanceMutation(
           : null;
 
         signal?.throwIfAborted();
+
+        // Recheck after journal finalization, before returning
+        // the transaction evidence. Emergency termination remains
+        // available independently of campaign activation.
+        if (
+          authorityKind === "campaign" &&
+          (action === "grant" || action === "resume") &&
+          !campaignGovernanceEnabled()
+        ) {
+          reject("CAMPAIGN_GOVERNANCE_NOT_AVAILABLE", 409);
+        }
 
         const evidence = {
           ok: true as const,
