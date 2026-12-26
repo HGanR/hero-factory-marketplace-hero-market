@@ -292,3 +292,45 @@ export async function getActiveSkipperCampaignAuthorization(
     return null;
   }
 }
+
+/**
+ * Revalidate a campaign against its previously obtained
+ * authority generation.
+ *
+ * Never substitute a newer generation or fall back to
+ * legacy standing or pilot authority.
+ */
+export async function revalidateSkipperCampaignAuthorization(
+  campaignRequestId: string,
+  memberId: number,
+  recipientEmail: string,
+  expectedAuthorityGeneration: string,
+  signal?: AbortSignal
+): Promise<SkipperCampaignAuthorization | null> {
+  signal?.throwIfAborted();
+
+  if (
+    !isSkipperAuthorityGeneration(campaignRequestId) ||
+    !isSkipperAuthorityGeneration(expectedAuthorityGeneration) ||
+    campaignRequestId === expectedAuthorityGeneration
+  ) return null;
+
+  const authorization =
+    await getActiveSkipperCampaignAuthorization(
+      campaignRequestId,
+      memberId,
+      recipientEmail,
+      signal
+    );
+
+  signal?.throwIfAborted();
+
+  if (
+    !authorization ||
+    authorization.campaignRequestId !== campaignRequestId ||
+    authorization.authorityGeneration !==
+      expectedAuthorityGeneration
+  ) return null;
+
+  return authorization;
+}

@@ -188,6 +188,21 @@ function fixture(options = {}) {
 
   return {
     calls,
+    revalidate(
+      expectedGeneration,
+      signal,
+      requestId = campaignRequestId,
+      memberId = 7,
+      recipient = email
+    ) {
+      return mod.exports.revalidateSkipperCampaignAuthorization(
+        requestId,
+        memberId,
+        recipient,
+        expectedGeneration,
+        signal
+      );
+    },
     run(
       requestId = campaignRequestId,
       memberId = 7,
@@ -626,4 +641,195 @@ test("campaign permits enrollment predating authorization", async () => {
     f.calls[0].text,
     /e\.enrolledAt\s*>=\s*a\.authorizedAt/
   );
+});
+
+test("exact campaign generation revalidates authority", async () => {
+  const f = fixture();
+
+  const result = await f.revalidate(generation);
+
+  assert.ok(result);
+  assert.equal(result.authorityGeneration, generation);
+  assert.equal(result.campaignRequestId, campaignRequestId);
+  assert.equal(Object.isFrozen(result), true);
+  assert.equal(f.calls.length, 1);
+});
+
+test("obsolete campaign generation cannot regain authority", async () => {
+  const f = fixture();
+
+  assert.equal(
+    await f.revalidate(
+      "33333333-3333-4333-8333-333333333333"
+    ),
+    null
+  );
+
+  assert.equal(f.calls.length, 1);
+});
+
+test("rotated authority cannot replace a claimed generation", async () => {
+  const f = fixture({
+    rows: [{
+      ...valid,
+      authorityGeneration:
+        "33333333-3333-4333-8333-333333333333"
+    }]
+  });
+
+  assert.equal(await f.revalidate(generation), null);
+  assert.equal(f.calls.length, 1);
+});
+
+for (const value of [
+  undefined,
+  null,
+  "",
+  "invalid",
+  123,
+  campaignRequestId,
+  "00000000-0000-0000-0000-000000000000",
+  "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"
+]) {
+  test(
+    "invalid expected generation denies storage access: " +
+      String(value),
+    async () => {
+      const f = fixture();
+
+      assert.equal(await f.revalidate(value), null);
+      assert.equal(f.calls.length, 0);
+    }
+  );
+}
+
+test("invalid campaign identity denies revalidation", async () => {
+  const f = fixture();
+
+  assert.equal(
+    await f.revalidate(
+      generation, undefined, "invalid"
+    ),
+    null
+  );
+
+  assert.equal(f.calls.length, 0);
+});
+
+test("matching generation cannot override missing authority", async () => {
+  const f = fixture({ rows: [] });
+
+  assert.equal(await f.revalidate(generation), null);
+});
+
+test("matching generation cannot override ambiguous authority", async () => {
+  const f = fixture({ rows: [valid, valid] });
+
+  assert.equal(await f.revalidate(generation), null);
+});
+
+test("matching generation cannot override substituted campaign", async () => {
+  const f = fixture({
+    rows: [{
+      ...valid,
+      campaignRequestId:
+        "33333333-3333-4333-8333-333333333333"
+    }]
+  });
+
+  assert.equal(await f.revalidate(generation), null);
+});
+
+test("matching generation cannot override malformed owner", async () => {
+  const f = fixture({
+    rows: [{ ...valid, authorizedBy: true }]
+  });
+
+  assert.equal(await f.revalidate(generation), null);
+});
+
+for (const flag of [
+  "SKIPPER_AUTOMATIC_CORRESPONDENCE_ENABLED",
+  "SKIPPER_AUTONOMOUS_CORRESPONDENCE_ENABLED",
+  "SKIPPER_EMAIL_VERIFICATION_ENABLED"
+]) {
+  test(
+    "matching generation cannot override disabled " + flag,
+    async () => {
+      const f = fixture({ env: { [flag]: "false" } });
+
+      assert.equal(await f.revalidate(generation), null);
+      assert.equal(f.calls.length, 0);
+    }
+  );
+}
+
+test("campaign revalidation denies storage failure", async () => {
+  const f = fixture({
+    error: new Error("Storage unavailable")
+  });
+
+  assert.equal(await f.revalidate(generation), null);
+});
+
+test("pre-cancelled revalidation cannot access storage", async () => {
+  const f = fixture();
+  const controller = new AbortController();
+
+  controller.abort();
+
+  await assert.rejects(() =>
+    f.revalidate(generation, controller.signal)
+  );
+
+  assert.equal(f.calls.length, 0);
+});
+
+test("cancellation after read prevents revalidation", async () => {
+  const controller = new AbortController();
+
+  const f = fixture({
+    afterQuery() {
+      controller.abort();
+    }
+  });
+
+  await assert.rejects(() =>
+    f.revalidate(generation, controller.signal)
+  );
+
+  assert.equal(f.calls.length, 1);
+});
+
+test("invalid recipient cannot reuse valid generation", async () => {
+  const f = fixture();
+
+  assert.equal(
+    await f.revalidate(
+      generation,
+      undefined,
+      campaignRequestId,
+      7,
+      "Member@example.test"
+    ),
+    null
+  );
+
+  assert.equal(f.calls.length, 0);
+});
+
+test("invalid member cannot reuse valid generation", async () => {
+  const f = fixture();
+
+  assert.equal(
+    await f.revalidate(
+      generation,
+      undefined,
+      campaignRequestId,
+      0
+    ),
+    null
+  );
+
+  assert.equal(f.calls.length, 0);
 });
