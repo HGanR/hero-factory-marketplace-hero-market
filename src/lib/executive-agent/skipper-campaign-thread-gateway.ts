@@ -1,0 +1,464 @@
+import "server-only";
+
+import {
+  campaignRegistrationEnabled,
+} from "./skipper-campaign-registration-claim";
+
+import type {
+  CommittedCampaignConversationSelection,
+} from "./skipper-campaign-conversation-selection";
+
+import type {
+  CampaignConversationCursor,
+} from "./skipper-campaign-conversation-threads";
+
+import {
+  revalidateSkipperCampaignIncomingConversation,
+  type CampaignIncomingRevalidation,
+} from "./skipper-campaign-incoming-revalidation";
+
+import {
+  validateSkipperCampaignThreadMetadata,
+  type CampaignThreadMetadata,
+} from "./skipper-campaign-thread-metadata";
+
+import {
+  getSkipperGoogleConfig,
+} from "./skipper-google-config";
+
+import {
+  getValidSkipperGoogleAccessToken,
+} from "@/lib/agent-plugins/google-token";
+
+import {
+  readSkipperBoundedJson,
+} from "./skipper-bounded-json";
+
+const TOTAL_TIMEOUT_MS = 90000;
+const PROVIDER_TIMEOUT_MS = 15000;
+const RESPONSE_LIMIT_BYTES = 262144;
+
+const PROVIDER_ID = /^[A-Za-z0-9_-]{1,191}$/;
+
+export type CampaignThreadGatewayReceipt =
+  Readonly<{
+    campaignRunId: string;
+    campaignRequestId: string;
+    authorityGeneration: string;
+    reservationId: string;
+    metadata: CampaignThreadMetadata;
+    persistedRevalidationConfirmed: true;
+    providerMetadataRetrieved: true;
+    metadataOnly: true;
+    senderIdentityVerified: false;
+    contentReadAuthorized: false;
+    replyAuthorized: false;
+    notificationAuthorized: false;
+    transmissionAuthorized: false;
+    ownershipReleaseAllowed: false;
+  }>;
+
+function enabled(): boolean {
+  return (
+    campaignRegistrationEnabled() &&
+    process.env.SKIPPER_CAMPAIGN_PROVIDER_EXECUTION_ENABLED
+      === "true" &&
+    process.env.SKIPPER_CORRESPONDENCE_SYNC_ENABLED
+      === "true" &&
+    process.env.SKIPPER_CAMPAIGN_THREAD_GATEWAY_ENABLED
+      === "true"
+  );
+}
+
+function sameRecord(
+  left: object,
+  right: object
+): boolean {
+  const keys = Reflect.ownKeys(left);
+
+  if (
+    keys.length !== Reflect.ownKeys(right).length
+  ) return false;
+
+  return keys.every(key => {
+    const a = Object.getOwnPropertyDescriptor(
+      left, key
+    );
+
+    const b = Object.getOwnPropertyDescriptor(
+      right, key
+    );
+
+    return (
+      !!a &&
+      !!b &&
+      a.enumerable === true &&
+      b.enumerable === true &&
+      Object.prototype.hasOwnProperty.call(a, "value") &&
+      Object.prototype.hasOwnProperty.call(b, "value") &&
+      Object.is(a.value, b.value)
+    );
+  });
+}
+
+function restrictedEvidence(
+  evidence: CampaignIncomingRevalidation | null,
+  runId: string,
+  reservationId: string
+): evidence is CampaignIncomingRevalidation {
+  if (
+    !evidence ||
+    !Object.isFrozen(evidence) ||
+    !Object.isFrozen(evidence.scope) ||
+    !Object.isFrozen(evidence.thread) ||
+    evidence.campaignRunId !== runId ||
+    evidence.persistedRevalidationConfirmed !== true ||
+    evidence.mailboxReadAuthorized !== false ||
+    evidence.replyAuthorized !== false ||
+    evidence.notificationAuthorized !== false ||
+    evidence.transmissionAuthorized !== false ||
+    evidence.ownershipReleaseAllowed !== false
+  ) return false;
+
+  const { scope, thread } = evidence;
+
+  const now = Math.floor(Date.now() / 1000);
+
+  return (
+    scope.status === "selected" &&
+    scope.campaignRunId === runId &&
+    scope.stage === "incoming_sync" &&
+    scope.scopeVerified === true &&
+    scope.schedulerLockedInTransaction === true &&
+    scope.incomingReadAuthorized === false &&
+    scope.replyAuthorized === false &&
+    scope.notificationAuthorized === false &&
+    scope.transmissionAuthorized === false &&
+    scope.ownershipReleaseAllowed === false &&
+    Number.isSafeInteger(scope.authorizedAfter) &&
+    Number.isSafeInteger(scope.expiresAt) &&
+    now >= scope.authorizedAfter &&
+    now < scope.expiresAt &&
+    thread.reservationId === reservationId &&
+    thread.campaignRequestId === scope.campaignRequestId &&
+    thread.authorityGeneration === scope.authorityGeneration &&
+    thread.authorizedBy === scope.authorizedBy &&
+    typeof thread.providerThreadId === "string" &&
+    PROVIDER_ID.test(thread.providerThreadId) &&
+    typeof thread.providerMessageId === "string" &&
+    PROVIDER_ID.test(thread.providerMessageId)
+  );
+}
+
+function sameEvidence(
+  previous: CampaignIncomingRevalidation,
+  current: CampaignIncomingRevalidation
+): boolean {
+  return (
+    previous.campaignRunId === current.campaignRunId &&
+    sameRecord(previous.scope, current.scope) &&
+    sameRecord(previous.thread, current.thread)
+  );
+}
+
+/**
+ * Retrieve metadata for exactly one persisted campaign
+ * conversation using dedicated SKIPPER credentials.
+ *
+ * Requires separate explicit gateway activation.
+ *
+ * No arbitrary mailbox, URL, provider thread identifier,
+ * access token or transport can be supplied by callers.
+ *
+ * Revalidation occurs before OAuth acquisition, before
+ * thread retrieval and after provider response processing.
+ *
+ * Revalidation is not an atomic guarantee of continuing
+ * authority during external provider I/O.
+ *
+ * No message content, reply, notification, transmission,
+ * automatic retry or scheduler ownership release.
+ */
+export async function
+retrieveSkipperCampaignThreadMetadata(
+  selection: CommittedCampaignConversationSelection,
+  reservationId: string,
+  cursor: CampaignConversationCursor | null = null,
+  parentSignal?: AbortSignal
+): Promise<CampaignThreadGatewayReceipt | null> {
+  parentSignal?.throwIfAborted();
+
+  if (!enabled()) return null;
+
+  if (
+    !selection ||
+    !Object.isFrozen(selection) ||
+    selection.commitConfirmed !== true ||
+    selection.selectionOnly !== true ||
+    selection.mailboxReadAuthorized !== false ||
+    selection.replyAuthorized !== false ||
+    selection.notificationAuthorized !== false ||
+    selection.transmissionAuthorized !== false ||
+    selection.ownershipReleaseAllowed !== false ||
+    typeof reservationId !== "string" ||
+    !/^skipper-[a-f0-9]{64}$/.test(reservationId)
+  ) return null;
+
+  const runId = selection.campaignRunId;
+
+  const adminUsername =
+    (process.env.ADMIN_USERNAME ?? "").trim();
+
+  if (!adminUsername) return null;
+
+  // Snapshot the pagination boundary before any await.
+  let reviewedCursor: CampaignConversationCursor | null =
+    null;
+
+  if (cursor !== null) {
+    if (
+      !cursor ||
+      typeof cursor !== "object" ||
+      Reflect.ownKeys(cursor).length !== 3
+    ) return null;
+
+    for (const key of [
+      "campaignRequestId",
+      "authorityGeneration",
+      "afterReservationId",
+    ]) {
+      const descriptor =
+        Object.getOwnPropertyDescriptor(cursor, key);
+
+      if (
+        !descriptor ||
+        descriptor.enumerable !== true ||
+        !Object.prototype.hasOwnProperty.call(
+          descriptor, "value"
+        ) ||
+        typeof descriptor.value !== "string"
+      ) return null;
+    }
+
+    reviewedCursor = Object.freeze({
+      campaignRequestId: cursor.campaignRequestId,
+      authorityGeneration: cursor.authorityGeneration,
+      afterReservationId: cursor.afterReservationId,
+    });
+  }
+
+  const deadline = AbortSignal.timeout(TOTAL_TIMEOUT_MS);
+
+  const signal = parentSignal
+    ? AbortSignal.any([parentSignal, deadline])
+    : deadline;
+
+  function assertCurrent(): void {
+    signal.throwIfAborted();
+
+    if (
+      !enabled() ||
+      (process.env.ADMIN_USERNAME ?? "").trim()
+        !== adminUsername
+    ) {
+      throw new Error(
+        "CAMPAIGN_THREAD_GATEWAY_AUTHORIZATION_CHANGED"
+      );
+    }
+  }
+
+  // 1. Verify persisted authority before OAuth access.
+
+  assertCurrent();
+
+  const initial =
+    await revalidateSkipperCampaignIncomingConversation(
+      selection,
+      reservationId,
+      reviewedCursor,
+      signal
+    );
+
+  assertCurrent();
+
+  if (
+    !restrictedEvidence(
+      initial, runId, reservationId
+    )
+  ) return null;
+
+  const originalConfig = getSkipperGoogleConfig();
+
+  const config = Object.freeze({
+    clientId: originalConfig.clientId,
+    clientSecret: originalConfig.clientSecret,
+    agentId: originalConfig.agentId,
+    mailbox: originalConfig.mailbox.trim().toLowerCase(),
+    redirectUri: originalConfig.redirectUri,
+    scopes: JSON.stringify(originalConfig.scopes),
+  });
+
+  if (
+    !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/
+      .test(config.mailbox) ||
+    /[\x00-\x1f\x7f]/.test(config.mailbox)
+  ) return null;
+
+  function assertMailboxConfiguration(): void {
+    const current = getSkipperGoogleConfig();
+
+    if (
+      current.clientId !== config.clientId ||
+      current.clientSecret !== config.clientSecret ||
+      current.agentId !== config.agentId ||
+      current.mailbox.trim().toLowerCase()
+        !== config.mailbox ||
+      current.redirectUri !== config.redirectUri ||
+      JSON.stringify(current.scopes) !== config.scopes
+    ) {
+      throw new Error(
+        "CAMPAIGN_THREAD_GATEWAY_MAILBOX_CHANGED"
+      );
+    }
+  }
+
+  assertCurrent();
+  assertMailboxConfiguration();
+
+  if (
+    !restrictedEvidence(
+      initial, runId, reservationId
+    )
+  ) return null;
+
+  // 2. Obtain dedicated credentials. The OAuth helper
+  // independently verifies the configured mailbox.
+
+  const token =
+    await getValidSkipperGoogleAccessToken(signal);
+
+  assertCurrent();
+  assertMailboxConfiguration();
+
+  if (
+    typeof token !== "string" ||
+    token.length === 0 ||
+    token.length > 16384 ||
+    /[\s\x00-\x1f\x7f]/.test(token)
+  ) return null;
+
+  // 3. Revalidate immediately before provider access.
+
+  const beforeRequest =
+    await revalidateSkipperCampaignIncomingConversation(
+      selection,
+      reservationId,
+      reviewedCursor,
+      signal
+    );
+
+  assertCurrent();
+  assertMailboxConfiguration();
+
+  if (
+    !restrictedEvidence(
+      beforeRequest, runId, reservationId
+    ) ||
+    !sameEvidence(initial, beforeRequest)
+  ) return null;
+
+  const url = new URL(
+    "https://gmail.googleapis.com/gmail/v1/users/me/threads/" +
+    encodeURIComponent(
+      beforeRequest.thread.providerThreadId
+    )
+  );
+
+  url.searchParams.set("format", "metadata");
+
+  url.searchParams.set(
+    "fields",
+    "id,messages(id,threadId,internalDate,labelIds)"
+  );
+
+  const providerSignal = AbortSignal.any([
+    signal,
+    AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+  ]);
+
+  providerSignal.throwIfAborted();
+
+  // Exactly one thread request. No mailbox listing,
+  // search, message body retrieval or automatic retry.
+
+  const response = await fetch(url, {
+    method: "GET",
+    headers: {
+      Authorization: "Bearer " + token,
+      Accept: "application/json",
+    },
+    cache: "no-store",
+    redirect: "error",
+    signal: providerSignal,
+  });
+
+  const payload = await readSkipperBoundedJson(
+    response,
+    RESPONSE_LIMIT_BYTES,
+    providerSignal
+  );
+
+  providerSignal.throwIfAborted();
+
+  assertCurrent();
+  assertMailboxConfiguration();
+
+  const metadata =
+    validateSkipperCampaignThreadMetadata(
+      payload,
+      beforeRequest.thread
+    );
+
+  if (!metadata) return null;
+
+  // 4. Discard retrieved metadata if persisted authority
+  // changed while the external request was in progress.
+
+  const afterRequest =
+    await revalidateSkipperCampaignIncomingConversation(
+      selection,
+      reservationId,
+      reviewedCursor,
+      signal
+    );
+
+  assertCurrent();
+  assertMailboxConfiguration();
+
+  if (
+    !restrictedEvidence(
+      afterRequest, runId, reservationId
+    ) ||
+    !sameEvidence(initial, afterRequest) ||
+    !sameEvidence(beforeRequest, afterRequest)
+  ) return null;
+
+  return Object.freeze({
+    campaignRunId: runId,
+    campaignRequestId:
+      afterRequest.scope.campaignRequestId,
+    authorityGeneration:
+      afterRequest.scope.authorityGeneration,
+    reservationId,
+    metadata,
+    persistedRevalidationConfirmed: true as const,
+    providerMetadataRetrieved: true as const,
+    metadataOnly: true as const,
+    senderIdentityVerified: false as const,
+    contentReadAuthorized: false as const,
+    replyAuthorized: false as const,
+    notificationAuthorized: false as const,
+    transmissionAuthorized: false as const,
+    ownershipReleaseAllowed: false as const,
+  });
+}
