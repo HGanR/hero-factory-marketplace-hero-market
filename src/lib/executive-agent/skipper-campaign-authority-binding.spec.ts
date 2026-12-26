@@ -275,3 +275,202 @@ test("cancellation after readback denies success", async () => {
     )
   );
 });
+
+import {
+  carrySkipperCampaignGeneration
+} from "./skipper-campaign-authority-binding";
+
+const nextGeneration =
+  "33333333-3333-4333-8333-333333333333";
+
+function continuityFixture(options: {
+  previous?: unknown;
+  affectedRows?: number;
+  afterPrevious?: () => void;
+} = {}) {
+  const queries: {
+    sql: string;
+    params: unknown[];
+  }[] = [];
+
+  const tx = {
+    async execute(query: Parameters<
+      typeof dialect.sqlToQuery
+    >[0]) {
+      const compiled = dialect.sqlToQuery(query);
+
+      queries.push(compiled);
+
+      if (compiled.sql.includes(
+        "INNER JOIN skipper_campaign_scopes"
+      )) {
+        options.afterPrevious?.();
+
+        return Object.hasOwn(options, "previous")
+          ? options.previous
+          : [[row], []];
+      }
+
+      if (compiled.sql.includes(
+        "INSERT INTO skipper_campaign_authority_bindings"
+      )) {
+        return [{
+          affectedRows: options.affectedRows ?? 1
+        }, []];
+      }
+
+      if (compiled.sql.includes(
+        "FROM skipper_campaign_authority_bindings"
+      )) {
+        return [[{
+          requestId,
+          authorityGeneration: nextGeneration
+        }], []];
+      }
+
+      throw new Error("UNEXPECTED_QUERY");
+    }
+  };
+
+  return { tx, queries };
+}
+
+test("generation rotation preserves original campaign", async () => {
+  const { tx, queries } = continuityFixture();
+
+  const result = await carrySkipperCampaignGeneration(
+    tx, generation, nextGeneration
+  );
+
+  assert.equal(result, requestId);
+  assert.equal(queries.length, 3);
+
+  assert.deepEqual(
+    queries[0].params,
+    [generation]
+  );
+
+  assert.deepEqual(
+    queries[1].params,
+    [nextGeneration, requestId]
+  );
+
+  assert.match(queries[0].sql, /FOR UPDATE/);
+
+  for (const query of queries) {
+    assert.doesNotMatch(
+      query.sql,
+      /\b(UPDATE|DELETE)\s+skipper_campaign_scopes/i
+    );
+  }
+});
+
+test("missing previous binding never falls back to legacy authority", async () => {
+  for (const previous of [
+    null,
+    undefined,
+    [],
+    [[], []],
+    [[row, row], []]
+  ]) {
+    const { tx, queries } = continuityFixture({
+      previous
+    });
+
+    await assert.rejects(
+      carrySkipperCampaignGeneration(
+        tx, generation, nextGeneration
+      ),
+      /CAMPAIGN_CONTINUITY_UNAVAILABLE/
+    );
+
+    assert.equal(queries.length, 1);
+  }
+});
+
+test("substituted previous generation is rejected", async () => {
+  const { tx, queries } = continuityFixture({
+    previous: [[{
+      ...row,
+      authorityGeneration: nextGeneration
+    }], []]
+  });
+
+  await assert.rejects(
+    carrySkipperCampaignGeneration(
+      tx, generation, nextGeneration
+    ),
+    /CAMPAIGN_CONTINUITY_MISMATCH/
+  );
+
+  assert.equal(queries.length, 1);
+});
+
+test("invalid persisted campaign identity is rejected", async () => {
+  const { tx } = continuityFixture({
+    previous: [[{
+      ...row,
+      requestId: "invalid"
+    }], []]
+  });
+
+  await assert.rejects(
+    carrySkipperCampaignGeneration(
+      tx, generation, nextGeneration
+    ),
+    /CAMPAIGN_CONTINUITY_MISMATCH/
+  );
+});
+
+test("invalid generation transition never accesses storage", async () => {
+  for (const [previous, next] of [
+    ["invalid", nextGeneration],
+    [generation, "invalid"],
+    [generation, generation]
+  ]) {
+    const { tx, queries } = continuityFixture();
+
+    await assert.rejects(
+      carrySkipperCampaignGeneration(
+        tx, previous, next
+      ),
+      /INVALID_CAMPAIGN_TRANSITION/
+    );
+
+    assert.equal(queries.length, 0);
+  }
+});
+
+test("failed replacement binding denies continuity", async () => {
+  const { tx } = continuityFixture({
+    affectedRows: 0
+  });
+
+  await assert.rejects(
+    carrySkipperCampaignGeneration(
+      tx, generation, nextGeneration
+    ),
+    /UNCONFIRMED_CAMPAIGN_BINDING/
+  );
+});
+
+test("cancellation prevents replacement binding", async () => {
+  const controller = new AbortController();
+
+  const { tx, queries } = continuityFixture({
+    afterPrevious() {
+      controller.abort();
+    }
+  });
+
+  await assert.rejects(
+    carrySkipperCampaignGeneration(
+      tx,
+      generation,
+      nextGeneration,
+      controller.signal
+    )
+  );
+
+  assert.equal(queries.length, 1);
+});
