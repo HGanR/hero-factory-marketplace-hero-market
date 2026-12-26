@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useId, useState } from "react";
 import {
   BarChart3,
   Bot,
@@ -42,9 +43,28 @@ type Props = {
 };
 
 export function ExecutiveSubjectNavBar({ activeSubjectId, onSelectSubject }: Props) {
+  const [pinned, setPinned] = useState(false);
+  const [revealed, setRevealed] = useState(false);
+  const [engaged, setEngaged] = useState(false);
+  const dockId = useId();
+  const open = pinned || revealed || engaged;
+  useEffect(() => {
+    let previous = window.scrollY;
+    let timer: ReturnType<typeof setTimeout>;
+    const reveal = () => { setRevealed(true); clearTimeout(timer); timer = setTimeout(() => setRevealed(false), 2200); };
+    const move = (event: PointerEvent) => { if (event.clientY >= window.innerHeight - 48) reveal(); };
+    const scroll = () => { const next = window.scrollY; if (next > previous) reveal(); previous = next; };
+    window.addEventListener("pointermove", move, { passive: true });
+    window.addEventListener("scroll", scroll, { passive: true });
+    return () => { clearTimeout(timer); window.removeEventListener("pointermove", move); window.removeEventListener("scroll", scroll); };
+  }, []);
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-30 border-t border-violet-300/60 bg-gradient-to-r from-[#25163f] via-[#17203a] to-[#102d42] shadow-[0_-3px_24px_#8b5cf644] backdrop-blur-xl pb-[env(safe-area-inset-bottom,0px)]" aria-label="Executive desk subjects">
-      <div className="mx-auto max-w-[1920px] px-2 py-2">
+    <nav onPointerEnter={() => setEngaged(true)} onPointerLeave={() => setEngaged(false)} onFocusCapture={() => setEngaged(true)} onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) setEngaged(false); }} className="fixed bottom-0 left-0 right-0 z-30 border-t border-violet-300/60 bg-gradient-to-r from-[#25163f] via-[#17203a] to-[#102d42] shadow-[0_-3px_24px_#8b5cf644] backdrop-blur-xl pb-[env(safe-area-inset-bottom,0px)]" aria-label="Executive desk subjects">
+      <div className="absolute bottom-full left-1/2 flex -translate-x-1/2 gap-1">
+        <button type="button" aria-controls={dockId} aria-expanded={open} onClick={() => { if (open) { setPinned(false); setRevealed(false); setEngaged(false); } else setPinned(true); }} className="rounded-t-lg border border-violet-300/60 bg-[#17203a] px-4 py-1.5 text-xs font-semibold text-cyan-100 shadow-[0_0_12px_#8b5cf655]">{open ? "↓ Hide command dock" : "↑ Command dock"}</button>
+        {open && <button type="button" aria-pressed={pinned} onClick={() => setPinned(value => !value)} className="rounded-t-lg border border-violet-300/60 bg-[#17203a] px-3 text-xs text-cyan-100">{pinned ? "Unpin" : "Pin"}</button>}
+      </div>
+      <div id={dockId} hidden={!open} className="mx-auto max-w-[1920px] px-2 py-2">
         <div className="flex items-stretch gap-1.5 overflow-x-auto overscroll-x-contain pb-1 scrollbar-thin 2xl:[&>button]:flex-1">
           {EXECUTIVE_SUBJECTS.map(subject => {
             const Icon = ICONS[subject.id];
