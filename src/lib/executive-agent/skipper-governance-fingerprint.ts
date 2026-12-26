@@ -9,6 +9,10 @@ import {
   isSkipperAuthorityGeneration
 } from "./skipper-authority-generation";
 
+import type {
+  SkipperCampaignScope
+} from "./skipper-campaign-scope";
+
 export type GovernanceFingerprintInput = {
   requestId: string;
   adminUserId: number;
@@ -18,6 +22,7 @@ export type GovernanceFingerprintInput = {
   humanConfirmed: boolean;
   expectedAuthorityGeneration: string | null;
   durationHours?: number;
+  campaignScope?: SkipperCampaignScope;
 };
 
 export function isGovernanceRequestId(
@@ -55,7 +60,8 @@ export function createGovernanceFingerprint(
     rationale,
     humanConfirmed,
     expectedAuthorityGeneration,
-    durationHours
+    durationHours,
+    campaignScope
   } = input;
 
   if (!isGovernanceRequestId(requestId)) {
@@ -130,6 +136,42 @@ export function createGovernanceFingerprint(
     }
   } else if (durationHours !== undefined) {
     throw new Error("UNEXPECTED_DURATION");
+  }
+
+  if (campaignScope !== undefined) {
+    if (
+      action !== "grant" ||
+      workflow !== "registration_outreach" ||
+      !campaignScope ||
+      typeof campaignScope !== "object" ||
+      Array.isArray(campaignScope) ||
+      (campaignScope.audience !== "pending_accounts" &&
+       campaignScope.audience !== "future_enrollments") ||
+      campaignScope.durationHours !== durationHours ||
+      typeof campaignScope.replies !== "boolean" ||
+      typeof campaignScope.notify !== "boolean"
+    ) {
+      throw new Error("INVALID_CAMPAIGN_SCOPE");
+    }
+
+    const canonicalV2 = JSON.stringify([
+      "skipper-governance-request-v2",
+      requestId,
+      adminUserId,
+      workflow,
+      action,
+      reason,
+      true,
+      expectedAuthorityGeneration,
+      durationHours,
+      campaignScope.audience,
+      campaignScope.replies,
+      campaignScope.notify
+    ]);
+
+    return createHash("sha256")
+      .update(canonicalV2, "utf8")
+      .digest("hex");
   }
 
   const canonical = JSON.stringify([

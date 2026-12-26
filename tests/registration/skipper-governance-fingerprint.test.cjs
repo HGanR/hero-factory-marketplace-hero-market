@@ -446,3 +446,134 @@ test("invalid request containers fail closed", () => {
     );
   }
 });
+
+const campaignScope = Object.freeze({
+  audience: "pending_accounts",
+  durationHours: 24,
+  replies: true,
+  notify: true
+});
+
+const campaignInput = Object.freeze({
+  ...input,
+  campaignScope
+});
+
+test("V2 campaign fingerprint differs from legacy V1", () => {
+  assert.notEqual(fingerprint(campaignInput), baseline);
+});
+
+test("V2 fingerprint matches independent canonical hash", () => {
+  const canonical = JSON.stringify([
+    "skipper-governance-request-v2",
+    requestId,
+    1,
+    "registration_outreach",
+    "grant",
+    input.rationale,
+    true,
+    null,
+    24,
+    "pending_accounts",
+    true,
+    true
+  ]);
+
+  const expected = crypto.createHash("sha256")
+    .update(canonical, "utf8")
+    .digest("hex");
+
+  assert.equal(fingerprint(campaignInput), expected);
+});
+
+test("campaign audience cannot be substituted", () => {
+  assert.notEqual(
+    fingerprint(campaignInput),
+    fingerprint({
+      ...campaignInput,
+      campaignScope: {
+        ...campaignScope,
+        audience: "future_enrollments"
+      }
+    })
+  );
+});
+
+test("reply and notification permissions are bound", () => {
+  for (const field of ["replies", "notify"]) {
+    assert.notEqual(
+      fingerprint(campaignInput),
+      fingerprint({
+        ...campaignInput,
+        campaignScope: {
+          ...campaignScope,
+          [field]: false
+        }
+      })
+    );
+  }
+});
+
+test("campaign duration must match governance duration", () => {
+  assert.throws(() => fingerprint({
+    ...campaignInput,
+    campaignScope: {
+      ...campaignScope,
+      durationHours: 72
+    }
+  }), /INVALID_CAMPAIGN_SCOPE/);
+});
+
+test("invalid campaign scopes fail closed", () => {
+  for (const scope of [
+    null,
+    [],
+    {},
+    {...campaignScope, audience: "all"},
+    {...campaignScope, replies: "true"},
+    {...campaignScope, notify: undefined}
+  ]) {
+    assert.throws(() => fingerprint({
+      ...input,
+      campaignScope: scope
+    }), /INVALID_CAMPAIGN_SCOPE/);
+  }
+});
+
+test("campaign scope cannot be attached to unrelated workflow", () => {
+  assert.throws(() => fingerprint({
+    ...campaignInput,
+    workflow: "incoming_reply"
+  }), /INVALID_CAMPAIGN_SCOPE/);
+});
+
+test("lifecycle controls cannot introduce new campaign scope", () => {
+  for (const action of ["suspend", "resume", "revoke"]) {
+    assert.throws(() => fingerprint({
+      ...campaignInput,
+      action,
+      durationHours: undefined,
+      expectedAuthorityGeneration: previous
+    }), /INVALID_CAMPAIGN_SCOPE/);
+  }
+});
+
+test("campaign property order does not alter fingerprint", () => {
+  assert.equal(
+    fingerprint(campaignInput),
+    fingerprint({
+      ...campaignInput,
+      campaignScope: Object.fromEntries(
+        Object.entries(campaignScope).reverse()
+      )
+    })
+  );
+});
+
+test("legacy fingerprint remains unchanged", () => {
+  assert.equal(fingerprint({...input}), baseline);
+  assert.equal(
+    matches(fingerprint(campaignInput), baseline),
+    false
+  );
+});
