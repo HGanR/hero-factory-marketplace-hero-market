@@ -51,6 +51,10 @@ export async function listDueSkipperRegistrationOutreach(pilotOnly = false): Pro
     FROM skipper_registration_outreach_queue q
     INNER JOIN marketplace_users m ON m.id = q.memberId
     WHERE q.status = 'queued' AND q.dueAt <= UTC_TIMESTAMP()
+      AND q.campaignRequestId IS NULL
+      AND q.authorityGeneration IS NULL
+      AND q.claimId IS NULL
+      AND q.reservationId IS NULL
     ${pilotFilter}
     ORDER BY q.dueAt, q.memberId
     LIMIT 10
