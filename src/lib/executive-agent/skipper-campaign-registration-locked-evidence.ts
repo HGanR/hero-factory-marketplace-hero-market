@@ -3,6 +3,12 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 
+import {
+  normalizeCampaignRecoveryProjection,
+  createCampaignRecoveryEvidenceDigest,
+  type CampaignRecoveryProjection,
+} from "./skipper-campaign-recovery-projection";
+
 import type {
   inspectLockedSkipperRecoveryEvidence,
 } from "./skipper-commercial-recovery-evidence";
@@ -32,26 +38,29 @@ import {
  * No independent connection, mutation, transmission,
  * automatic retry, commit or ownership release.
  */
-export async function inspectLockedSkipperCampaignDelivery(
+async function readLockedCampaignDelivery(
   transaction: RecoveryTransaction,
   authority: SkipperCampaignTransmissionAuthority,
   reservationId: string,
   signal?: AbortSignal
-): Promise<boolean> {
+): Promise<{
+  evidence: Record<string, unknown>;
+  historicalIdentityConfirmed: boolean;
+} | null> {
   signal?.throwIfAborted();
 
   if (
     !authority ||
     typeof authority !== "object" ||
     Array.isArray(authority)
-  ) return false;
+  ) return null;
 
   const prototype = Object.getPrototypeOf(authority);
 
   if (
     prototype !== Object.prototype &&
     prototype !== null
-  ) return false;
+  ) return null;
 
   const authorityKeys = [
     "campaignRequestId",
@@ -66,7 +75,7 @@ export async function inspectLockedSkipperCampaignDelivery(
   if (
     Reflect.ownKeys(authority).length !==
       authorityKeys.length
-  ) return false;
+  ) return null;
 
   const normalized: Record<string, unknown> =
     Object.create(null);
@@ -79,7 +88,7 @@ export async function inspectLockedSkipperCampaignDelivery(
       !descriptor ||
       !descriptor.enumerable ||
       !("value" in descriptor)
-    ) return false;
+    ) return null;
 
     normalized[key] = descriptor.value;
   }
@@ -91,7 +100,7 @@ export async function inspectLockedSkipperCampaignDelivery(
     !isSkipperCampaignTransmissionAuthority(authority) ||
     typeof reservationId !== "string" ||
     !/^skipper-[a-f0-9]{64}$/.test(reservationId)
-  ) return false;
+  ) return null;
 
   const reviewed = Object.freeze({
     campaignRequestId: authority.campaignRequestId,
@@ -105,7 +114,7 @@ export async function inspectLockedSkipperCampaignDelivery(
 
   if (
     !isSkipperCampaignTransmissionAuthority(reviewed)
-  ) return false;
+  ) return null;
 
   const expectedReservationId =
     "skipper-" + createHash("sha256")
@@ -117,7 +126,7 @@ export async function inspectLockedSkipperCampaignDelivery(
 
   if (
     reservationId !== expectedReservationId
-  ) return false;
+  ) return null;
 
   signal?.throwIfAborted();
 
@@ -128,7 +137,72 @@ export async function inspectLockedSkipperCampaignDelivery(
         q.authorityGeneration,
         q.claimId,
         q.reservationId,
-        q.status AS queueStatus
+        q.status AS queueStatus,
+        s.adminUserId AS originalAdministratorId,
+        r.recipientEmail,
+        s.requestFingerprint,
+        g.auditId,
+        s.fingerprintVersion,
+
+        DATE_FORMAT(
+          q.claimedAt,
+          '%Y-%m-%dT%H:%i:%s.%fZ'
+        ) AS claimedAt,
+
+        DATE_FORMAT(
+          q.completedAt,
+          '%Y-%m-%dT%H:%i:%s.%fZ'
+        ) AS reviewedAt,
+
+        DATE_FORMAT(
+          r.selectedAt,
+          '%Y-%m-%dT%H:%i:%s.%fZ'
+        ) AS selectedAt,
+
+        DATE_FORMAT(
+          b.boundAt,
+          '%Y-%m-%dT%H:%i:%s.%fZ'
+        ) AS boundAt,
+
+        DATE_FORMAT(
+          snap.completedAt,
+          '%Y-%m-%dT%H:%i:%s.%fZ'
+        ) AS snapshotCompletedAt,
+
+        DATE_FORMAT(
+          e.sentAt,
+          '%Y-%m-%dT%H:%i:%s.%fZ'
+        ) AS sentAt,
+
+        e.status AS notificationStatus,
+
+        JSON_UNQUOTE(JSON_EXTRACT(
+          e.metadata, '$.approvalId'
+        )) AS approvalId,
+
+        JSON_UNQUOTE(JSON_EXTRACT(
+          e.metadata, '$.gmailMessageId'
+        )) AS gmailMessageId,
+
+        JSON_UNQUOTE(JSON_EXTRACT(
+          e.metadata, '$.gmailThreadId'
+        )) AS gmailThreadId,
+
+        JSON_UNQUOTE(JSON_EXTRACT(
+          e.metadata, '$.authorizationMode'
+        )) AS authorizationMode,
+
+        JSON_UNQUOTE(JSON_EXTRACT(
+          e.metadata, '$.purpose'
+        )) AS purpose,
+
+        JSON_UNQUOTE(JSON_EXTRACT(
+          e.metadata, '$.reconciliationRequired'
+        )) AS reconciliationRequired,
+
+        JSON_UNQUOTE(JSON_EXTRACT(
+          e.metadata, '$.campaignMetadataVersion'
+        )) AS campaignMetadataVersion
 
       FROM skipper_registration_outreach_queue q
 
@@ -314,7 +388,7 @@ export async function inspectLockedSkipperCampaignDelivery(
   if (
     !Array.isArray(rows) ||
     rows.length !== 1
-  ) return false;
+  ) return null;
 
   const row = rows[0];
 
@@ -322,11 +396,26 @@ export async function inspectLockedSkipperCampaignDelivery(
     !row ||
     typeof row !== "object" ||
     Array.isArray(row)
-  ) return false;
+  ) return null;
 
   const evidence = row as Record<string, unknown>;
 
-  return (
+  // Compare the returned historical identities against
+  // the immutable authority captured before the SQL read.
+  // The strict projection interface requires all three
+  // additional persisted identities to be present.
+  const historicalIdentityConfirmed =
+    (
+      evidence.originalAdministratorId ===
+        reviewed.adminUserId ||
+      evidence.originalAdministratorId ===
+        String(reviewed.adminUserId)
+    ) &&
+    evidence.recipientEmail ===
+      reviewed.recipientEmail &&
+    evidence.approvalId === reviewed.approvalId;
+
+  const confirmed = (
     (
       evidence.memberId === reviewed.memberId ||
       evidence.memberId === String(reviewed.memberId)
@@ -340,4 +429,174 @@ export async function inspectLockedSkipperCampaignDelivery(
     evidence.reservationId === reservationId &&
     evidence.queueStatus === "review"
   );
+
+  if (!confirmed) return null;
+
+  return {
+    evidence,
+    historicalIdentityConfirmed,
+  };
+}
+
+/**
+ * Compatibility interface for historical delivery checks.
+ *
+ * This interface does not independently authorize
+ * administrative correction or transaction commit.
+ */
+export async function inspectLockedSkipperCampaignDelivery(
+  transaction: RecoveryTransaction,
+  authority: SkipperCampaignTransmissionAuthority,
+  reservationId: string,
+  signal?: AbortSignal
+): Promise<boolean> {
+  return (
+    await readLockedCampaignDelivery(
+      transaction,
+      authority,
+      reservationId,
+      signal
+    )
+  ) !== null;
+}
+
+function canonicalPositiveInteger(
+  value: unknown
+): number {
+  if (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value > 0
+  ) return value;
+
+  if (
+    typeof value === "string" &&
+    /^[1-9][0-9]{0,15}$/.test(value)
+  ) {
+    const parsed = Number(value);
+
+    if (
+      Number.isSafeInteger(parsed) &&
+      parsed > 0 &&
+      String(parsed) === value
+    ) return parsed;
+  }
+
+  throw new Error(
+    "INVALID_CAMPAIGN_RECOVERY_DATABASE_INTEGER"
+  );
+}
+
+export type LockedCampaignRecoveryEvidence = Readonly<{
+  evidenceProjectionVersion: 1;
+  policyVersion: 1;
+  evidenceDigest: string;
+  projection: Readonly<CampaignRecoveryProjection>;
+}>;
+
+/**
+ * Strict persisted evidence interface.
+ *
+ * All projection fields originate from the same
+ * historical locking query.
+ *
+ * Requires a caller-owned active transaction,
+ * administrative authorization and execution quiescence.
+ *
+ * No independent connection, mutation, commit,
+ * transmission, retry or ownership release.
+ */
+export async function
+inspectLockedSkipperCampaignRecoveryProjection(
+  transaction: RecoveryTransaction,
+  authority: SkipperCampaignTransmissionAuthority,
+  reservationId: string,
+  signal?: AbortSignal
+): Promise<LockedCampaignRecoveryEvidence | null> {
+  signal?.throwIfAborted();
+
+  const locked = await readLockedCampaignDelivery(
+    transaction,
+    authority,
+    reservationId,
+    signal
+  );
+
+  signal?.throwIfAborted();
+
+  if (!locked) return null;
+
+  if (!locked.historicalIdentityConfirmed) {
+    throw new Error(
+      "INVALID_CAMPAIGN_RECOVERY_HISTORICAL_IDENTITY"
+    );
+  }
+
+  const row = locked.evidence;
+
+  if (row.reconciliationRequired !== "false") {
+    throw new Error(
+      "INVALID_CAMPAIGN_RECOVERY_DATABASE_CLASSIFICATION"
+    );
+  }
+
+  const projection =
+    normalizeCampaignRecoveryProjection({
+      campaignRequestId: row.campaignRequestId,
+      authorityGeneration: row.authorityGeneration,
+      registrationClaimId: row.claimId,
+      reservationId: row.reservationId,
+
+      memberId: canonicalPositiveInteger(
+        row.memberId
+      ),
+
+      originalAdministratorId:
+        canonicalPositiveInteger(
+          row.originalAdministratorId
+        ),
+
+      recipientEmail: row.recipientEmail,
+      approvalId: row.approvalId,
+      requestFingerprint: row.requestFingerprint,
+      auditId: row.auditId,
+      claimedAt: row.claimedAt,
+      reviewedAt: row.reviewedAt,
+      selectedAt: row.selectedAt,
+      boundAt: row.boundAt,
+      snapshotCompletedAt: row.snapshotCompletedAt,
+      sentAt: row.sentAt,
+      gmailMessageId: row.gmailMessageId,
+      gmailThreadId: row.gmailThreadId,
+      queueStatus: row.queueStatus,
+      authorizationMode: row.authorizationMode,
+      notificationStatus: row.notificationStatus,
+      purpose: row.purpose,
+
+      reconciliationRequired: false,
+
+      fingerprintVersion:
+        canonicalPositiveInteger(
+          row.fingerprintVersion
+        ),
+
+      campaignMetadataVersion:
+        canonicalPositiveInteger(
+          row.campaignMetadataVersion
+        ),
+    });
+
+  const evidenceDigest =
+    createCampaignRecoveryEvidenceDigest(
+      projection
+    );
+
+  signal?.throwIfAborted();
+
+  return Object.freeze({
+    evidenceProjectionVersion: 1 as const,
+    policyVersion: 1 as const,
+    evidenceDigest,
+    projection,
+  });
 }

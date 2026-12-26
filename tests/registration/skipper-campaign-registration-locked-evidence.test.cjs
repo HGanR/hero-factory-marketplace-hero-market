@@ -152,6 +152,12 @@ const {
 } = loadModule(
   "skipper-campaign-registration-locked-evidence",
   {
+    "./skipper-campaign-recovery-projection":
+      loadModule(
+        "skipper-campaign-recovery-projection",
+        {}
+      ),
+
     "./skipper-campaign-transmission-authority": {
       isSkipperCampaignTransmissionAuthority:
         authorityModule.exports
