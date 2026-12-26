@@ -6,6 +6,9 @@ import { join } from "node:path";
 import { createContext, runInContext } from "node:vm";
 import { createHash } from "node:crypto";
 import ts from "typescript";
+import {
+  isSkipperCampaignTransmissionAuthority,
+} from "./skipper-campaign-transmission-authority";
 
 import {
   evaluateSkipperRecoveryEvidence,
@@ -150,6 +153,9 @@ async function fixture(
       "node:crypto": { createHash },
       "@/lib/db/schema": {
         emailNotifications: "synthetic-notifications",
+      },
+      "./skipper-campaign-transmission-authority": {
+        isSkipperCampaignTransmissionAuthority,
       },
     }
   );

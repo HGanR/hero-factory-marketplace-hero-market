@@ -2,6 +2,10 @@ import "server-only";
 import { createHash } from "node:crypto";
 import type { MySql2Database } from "drizzle-orm/mysql2";
 import * as schema from "@/lib/db/schema";
+import {
+  isSkipperCampaignTransmissionAuthority,
+  type SkipperCampaignTransmissionAuthority,
+} from "./skipper-campaign-transmission-authority";
 
 /** Insert-only reservation. Never delete or automatically retry an uncertain send.
  * Initial outreach is unique per member; identical follow-ups are unique per member.
@@ -22,6 +26,7 @@ export async function reserveSkipperSend(
       claimId: string;
       authorizedBy: number;
     };
+    campaignAuthority?: SkipperCampaignTransmissionAuthority;
     automaticReply?: {
       incomingId: string;
       authorizedBy: number;
@@ -31,6 +36,42 @@ export async function reserveSkipperSend(
 ): Promise<string> {
   const reply = input.automaticReply;
   const registration = input.automaticRegistration;
+
+  const campaignInput = input.campaignAuthority;
+
+  if (
+    campaignInput !== undefined &&
+    !isSkipperCampaignTransmissionAuthority(campaignInput)
+  ) {
+    throw new Error("Invalid campaign reservation authority.");
+  }
+
+  const campaign = campaignInput === undefined
+    ? undefined
+    : Object.freeze({
+        campaignRequestId: campaignInput.campaignRequestId,
+        authorityGeneration: campaignInput.authorityGeneration,
+        registrationClaimId: campaignInput.registrationClaimId,
+        adminUserId: campaignInput.adminUserId,
+        approvalId: campaignInput.approvalId,
+        memberId: campaignInput.memberId,
+        recipientEmail: campaignInput.recipientEmail,
+      });
+
+  if (campaign !== undefined && (
+    !isSkipperCampaignTransmissionAuthority(campaign) ||
+    !registration ||
+    reply !== undefined ||
+    input.promotionalAttachment !== undefined ||
+    input.purpose !== "initial_outreach" ||
+    campaign.memberId !== input.memberId ||
+    campaign.recipientEmail !== input.recipientEmail ||
+    campaign.approvalId !== input.approvalId ||
+    campaign.registrationClaimId !== registration.claimId ||
+    campaign.adminUserId !== registration.authorizedBy
+  )) {
+    throw new Error("Campaign reservation ownership mismatch.");
+  }
 
   if (registration && (
     reply ||
@@ -87,9 +128,16 @@ export async function reserveSkipperSend(
       approvalId: input.approvalId,
       purpose: input.purpose,
       ...(registration ? {
-        authorizationMode: "standing_registration",
+        authorizationMode: campaign
+          ? "campaign_registration"
+          : "standing_registration",
         registrationClaimId: registration.claimId,
         authorizedBy: registration.authorizedBy,
+        ...(campaign ? {
+          campaignRequestId: campaign.campaignRequestId,
+          authorityGeneration: campaign.authorityGeneration,
+          campaignMetadataVersion: 1,
+        } : {}),
       } : {}),
       ...(reply ? {
         authorizationMode: "standing_incoming_reply",
