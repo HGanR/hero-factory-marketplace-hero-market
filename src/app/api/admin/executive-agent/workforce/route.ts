@@ -23,6 +23,8 @@ export async function GET(request: NextRequest) {
     readRegistry: readExecutiveWorkforceIntelligence,
   });
 
+  if (result.status === 503) console.warn("[skipper-workforce] authorization or owner registry service unavailable");
+
   return NextResponse.json(result.body, {
     status: result.status,
     headers: {

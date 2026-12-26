@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
+import { EXECUTIVE_SUBJECTS } from "@/lib/executive-agent/executive-subject-nav";
+import type { AgentIntelligenceRecord } from "@/lib/executive-agent/agent-intelligence-bus";
+import { buildWorkforceNetworkView } from "@/lib/executive-agent/workforce/workforce-network-view";
 import type { ExecutiveWorkforceIntelligence } from "@/lib/executive-agent/workforce/workforce-intelligence-reader";
 import { Mic } from "lucide-react";
 import { EXECUTIVE_COMMAND_PROMPTS } from "@/lib/executive-agent/executive-command-prompts";
@@ -16,6 +19,7 @@ type OrbMode = ExecutiveOrbCanvasProps["mode"];
 
 type Props = {
   activePromptId: ExecutiveCommandPromptId | null;
+  agentIntelligence?: readonly AgentIntelligenceRecord[];
   onSelectPrompt?: (id: ExecutiveCommandPromptId) => void;
   hudSummary: string | null;
   hudContent: ReactNode;
@@ -38,6 +42,7 @@ type Props = {
 
 export function ExecutiveSkipperCommandStage({
   activePromptId,
+  agentIntelligence = [],
   onSelectPrompt,
   hudSummary,
   hudContent,
@@ -58,6 +63,7 @@ export function ExecutiveSkipperCommandStage({
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [networkError, setNetworkError] = useState("");
   const [page, setPage] = useState(0);
+  const [networkRevision, setNetworkRevision] = useState(0);
   useEffect(() => {
     if (!networkOpen) return;
     const controller = new AbortController();
@@ -67,16 +73,16 @@ export function ExecutiveSkipperCommandStage({
     setPage(0);
     fetch("/api/admin/executive-agent/workforce", {credentials:"same-origin",cache:"no-store",signal:controller.signal})
       .then(async response => {
-        if (!response.ok) throw new Error("Unavailable");
+        if (!response.ok) throw new Error(response.status === 401 ? "Owner registry requires an authenticated admin session." : "Owned workforce lookup unavailable.");
         const result: ExecutiveWorkforceIntelligence = await response.json();
-        if (result.readOnly !== true || !Array.isArray(result.workforce?.agents) || !Array.isArray(result.workforce?.visualAssets)) throw new Error("Unavailable");
+        if (result.readOnly !== true || result.accessScope !== "authenticated-owner" || result.workforce?.accessScope !== "owner-only" || !Array.isArray(result.workforce?.agents) || !Array.isArray(result.workforce?.visualAssets)) throw new Error("Owned workforce response unavailable.");
         if (!controller.signal.aborted) setNetwork(result);
-      }).catch(() => { if (!controller.signal.aborted) setNetworkError("Authorized workforce unavailable."); });
+      }).catch((error: unknown) => { if (!controller.signal.aborted) setNetworkError(error instanceof Error && error.message.startsWith("Owner registry") ? error.message : "Owned workforce lookup unavailable."); });
     return () => controller.abort();
-  }, [networkOpen]);
-  const workforce = network?.workforce.agents.filter(agent => !["skipper","executive_admin"].includes(agent.name.trim().toLowerCase()) && agent.runtimeType !== "executive_admin") ?? [];
+  }, [networkOpen, networkRevision]);
+  const workforce = buildWorkforceNetworkView(EXECUTIVE_SUBJECTS.flatMap(subject => subject.agentSlots), agentIntelligence, network?.workforce.agents ?? null);
   const visibleAgents = workforce.slice(page * 8, page * 8 + 8);
-  const selectedAgent = workforce.find(agent => agent.id === selectedAgentId);
+  const selectedAgent = workforce.find(agent => agent.key === selectedAgentId);
   const displayIntensity = cinematic?.cinematicOrbIntensity ?? orbIntensity;
   const focusStyle = (cinematic?.commandFocusCssVars ?? {}) as CSSProperties;
   const orbVars = cinematic?.orbCssVars ?? {};
@@ -141,20 +147,21 @@ export function ExecutiveSkipperCommandStage({
                     <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
                       {visibleAgents.map((agent,i) => {
                         const angle = i * Math.PI * 2 / visibleAgents.length - Math.PI / 2;
-                        return <line key={agent.id} x1="50" y1="50" x2={50+36*Math.cos(angle)} y2={50+35*Math.sin(angle)} stroke={selectedAgentId===agent.id?"#facc15":"#38bdf8"} strokeWidth=".35" />;
+                        return <line key={agent.key} x1="50" y1="50" x2={50+36*Math.cos(angle)} y2={50+35*Math.sin(angle)} stroke={selectedAgentId===agent.key?"#facc15":agent.source==="desk"?"#38bdf8":"#a78bfa"} strokeWidth=".35" />;
                       })}
                     </svg>
                     {visibleAgents.map((agent,i) => {
                       const angle = i * Math.PI * 2 / visibleAgents.length - Math.PI / 2;
-                      const portrait = network?.workforce.visualAssets.find(asset => asset.agentId===agent.id)?.profile.status==="available";
-                      return <button key={agent.id} type="button" aria-pressed={selectedAgentId===agent.id} onClick={()=>setSelectedAgentId(agent.id)} style={{left:`${50+36*Math.cos(angle)}%`,top:`${50+35*Math.sin(angle)}%`}} className={`absolute flex w-[25%] -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-md border bg-slate-950/95 p-1 text-left text-[10px] ${selectedAgentId===agent.id?"border-yellow-300":"border-cyan-500/60"}`}>
-                        {portrait && <img className="h-8 w-8 shrink-0 rounded object-cover" src={`/api/admin/executive-agent/workforce/portrait?agentId=${encodeURIComponent(agent.id)}`} alt="" />}
-                        <span className="min-w-0 break-words text-cyan-100">{agent.name}<span className="block text-slate-400">{agent.status}</span></span>
+                      const portrait = agent.source==="registry" && network?.workforce.visualAssets.find(asset => asset.agentId===agent.agent.id)?.profile.status==="available";
+                      return <button key={agent.key} type="button" aria-pressed={selectedAgentId===agent.key} onClick={()=>setSelectedAgentId(agent.key)} style={{left:`${50+36*Math.cos(angle)}%`,top:`${50+35*Math.sin(angle)}%`}} className={`absolute flex w-[25%] -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-md border bg-slate-950/95 p-1 text-left text-[10px] ${selectedAgentId===agent.key?"border-yellow-300":agent.source==="desk"?"border-cyan-500/60":"border-violet-400/70"}`}>
+                        {portrait && agent.source==="registry" && <img className="h-8 w-8 shrink-0 rounded object-cover" src={`/api/admin/executive-agent/workforce/portrait?agentId=${encodeURIComponent(agent.agent.id)}`} alt="" />}
+                        <span className="min-w-0 break-words text-cyan-100">{agent.name}<span className="block text-slate-400">{agent.source==="desk" ? "Desk · "+agent.status : "Owned · "+agent.status}</span></span>
                       </button>;
                     })}
                     <button type="button" onClick={()=>setSelectedAgentId(null)} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded bg-slate-950/80 px-2 py-1 text-xs font-bold tracking-widest text-white">SKIPPER</button>
                     <div className="absolute bottom-1 left-1 right-1 flex flex-wrap items-center justify-center gap-2 text-[10px] text-cyan-200">
-                      {networkError || (!network ? "Loading authorized agents…" : workforce.length===0 ? "No authorized agent records" : "Registry connections · not live execution")}
+                      <span>Desk catalog · owner registry: {networkError ? "unavailable" : !network ? "loading…" : `${network.workforce.agents.length} records`} · not live execution</span>
+                      {networkError && <button type="button" title={networkError} onClick={()=>setNetworkRevision(n=>n+1)} className="rounded border border-amber-300/60 px-2 text-amber-200">Retry registry</button>}
                       {workforce.length>8 && <><button type="button" disabled={page===0} onClick={()=>setPage(p=>p-1)}>Previous</button><span>{page+1}/{Math.ceil(workforce.length/8)}</span><button type="button" disabled={(page+1)*8>=workforce.length} onClick={()=>setPage(p=>p+1)}>Next</button></>}
                     </div>
                   </div>
@@ -224,12 +231,21 @@ export function ExecutiveSkipperCommandStage({
               {networkOpen && selectedAgent ? (
                 <section className="space-y-3 rounded-lg border border-cyan-400/30 p-3 text-sm text-slate-200">
                   <h3 className="text-lg font-semibold text-cyan-100">{selectedAgent.name}</h3>
-                  <p>{selectedAgent.description ?? "No recorded description"}</p>
-                  <p>Runtime: {selectedAgent.runtimeType ?? "Unknown"}</p>
-                  <p>Recorded status: {selectedAgent.status}</p>
-                  <p>Building bindings: {selectedAgent.assignmentStatus}</p>
-                  {selectedAgent.assignments.map(binding=><p key={binding.id} className="break-all text-xs">{binding.worldId} / {binding.buildingId}</p>)}
-                  <p className="text-xs text-slate-400">Read-only registry. Live execution, knowledge and permissions are not established by this view.</p>
+                  {selectedAgent.source==="desk" ? <>
+                    <p className="text-cyan-300">{selectedAgent.domain} · configured command desk</p>
+                    <p>Reported status: {selectedAgent.status}</p>
+                    <p>Active conversations: {selectedAgent.intelligence?.activeConversations ?? "Unknown"}</p>
+                    <p>Last activity: {selectedAgent.intelligence?.lastActivityAt ?? "Unknown"}</p>
+                    <p className="text-xs text-slate-400">This desk is configured in the executive navigation. It is not an owner registry record or proof of delegated work.</p>
+                  </> : <>
+                    <p className="text-violet-300">Owned agent · read-only registry</p>
+                    <p>{selectedAgent.agent.description ?? "No recorded description"}</p>
+                    <p>Runtime: {selectedAgent.agent.runtimeType ?? "Unknown"}</p>
+                    <p>Recorded status: {selectedAgent.status}</p>
+                    <p>Building bindings: {selectedAgent.agent.assignmentStatus}</p>
+                    {selectedAgent.agent.assignments.map(binding=><p key={binding.id} className="break-all text-xs">{binding.worldId} / {binding.buildingId}</p>)}
+                  </>}
+                  <p className="text-xs text-slate-400">Live execution, knowledge and permissions are not established by this view.</p>
                   <button type="button" onClick={()=>setSelectedAgentId(null)} className="rounded border border-cyan-400/40 px-2 py-1">Return to executive overview</button>
                 </section>
               ) : hudContent}

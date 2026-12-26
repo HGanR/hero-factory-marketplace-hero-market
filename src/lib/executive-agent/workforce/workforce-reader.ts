@@ -96,13 +96,23 @@ export async function readExecutiveWorkforceRegistry(
     bindings,
   });
 
-  const visualAssets = await readWorkforceAssetMetadata(
-    ownerUserId,
-    registry.agents.map((agent) => agent.id)
-  );
+  // Optional visual metadata cannot make the authenticated agent directory
+  // disappear. Keep an explicit unavailable state, never infer missing assets.
+  let visualAssets: Awaited<ReturnType<typeof readWorkforceAssetMetadata>> = [];
+  let assetSourceStatus: "available" | "unavailable" = "available";
+  try {
+    visualAssets = await readWorkforceAssetMetadata(
+      ownerUserId,
+      registry.agents.map((agent) => agent.id)
+    );
+  } catch {
+    assetSourceStatus = "unavailable";
+    console.warn("[skipper-workforce] optional asset metadata lookup failed");
+  }
 
   return {
     ...registry,
     visualAssets,
+    assetSourceStatus,
   };
 }
