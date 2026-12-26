@@ -214,6 +214,7 @@ async function inspectRecoveryEvidence(
           ON BINARY e.id = ${expectedReservation}
         WHERE q.memberId = ${target.memberId}
           AND BINARY q.claimId = ${target.claimId}
+          AND q.campaignRequestId IS NULL
         LIMIT 2
       `
       : sql`

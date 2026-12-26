@@ -115,6 +115,7 @@ export async function reconcileConfirmedRegistrationInTransaction(
     WHERE q.memberId = ${memberId}
       AND BINARY q.claimId = ${claimId}
       AND q.status = 'review'
+      AND q.campaignRequestId IS NULL
       AND q.claimedAt IS NOT NULL
       AND BINARY q.reservationId = ${reservationId}
       AND BINARY e.id = ${reservationId}
