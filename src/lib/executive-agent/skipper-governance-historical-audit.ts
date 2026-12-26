@@ -259,17 +259,36 @@ export function verifyHistoricalGovernanceAudit(
     ) {
       return invalid();
     }
-  } else if (
-    decision.campaignScope !== undefined ||
-    (
-      reviewed.action === "grant" &&
+  } else {
+    if (decision.campaignScope !== undefined) {
+      return invalid();
+    }
+
+    if (decision.authorityKind === "campaign") {
+      if (
+        reviewed.action === "grant" ||
+        reviewed.workflow !== "registration_outreach" ||
+        typeof decision.campaignRequestId !== "string" ||
+        !isSkipperAuthorityGeneration(
+          decision.campaignRequestId
+        ) ||
+        decision.campaignRequestId === reviewed.requestId ||
+        decision.campaignRequestId ===
+          reviewed.expectedAuthorityGeneration ||
+        decision.campaignRequestId ===
+          evidence.resultingAuthorityGeneration
+      ) {
+        return invalid();
+      }
+    } else if (
       (
-        decision.authorityKind === "campaign" ||
-        decision.campaignRequestId !== undefined
-      )
-    )
-  ) {
-    return invalid();
+        decision.authorityKind !== undefined &&
+        decision.authorityKind !== "legacy"
+      ) ||
+      decision.campaignRequestId !== undefined
+    ) {
+      return invalid();
+    }
   }
 
   const current = authorization(
@@ -373,6 +392,10 @@ export function verifyHistoricalGovernanceAudit(
       }
     }
   }
+
+  // Classification is historical evidence only.
+  // Persistent generation bindings require independent
+  // verification by the authenticated reconciliation service.
 
   signal?.throwIfAborted();
 

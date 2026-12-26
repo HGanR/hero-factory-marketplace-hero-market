@@ -741,3 +741,126 @@ test("campaign scope cannot be removed during recovery", () => {
 
   rejectAudit([f.row], [f.journal], stripped);
 });
+
+
+const originalCampaignRequestId =
+  "55555555-5555-4555-8555-555555555555";
+
+function campaignLifecycleFixture(action) {
+  const f = lifecycle(action);
+  const decision = JSON.parse(f.audit.inputJson);
+
+  decision.authorityKind = "campaign";
+  decision.campaignRequestId = originalCampaignRequestId;
+
+  f.audit.inputJson = JSON.stringify(decision);
+
+  return f;
+}
+
+for (const action of ["suspend", "resume", "revoke"]) {
+  test("campaign lifecycle verifies " + action, () => {
+    const f = campaignLifecycleFixture(action);
+
+    const result = verify(
+      f.input,
+      [f.journal],
+      [f.audit]
+    );
+
+    assert.equal(result.status, "committed");
+    assert.equal(result.auditVerified, true);
+    assert.ok(Object.isFrozen(result));
+
+    for (const field of [
+      "execute",
+      "retry",
+      "executionEnabled",
+      "authorized"
+    ]) {
+      assert.equal(Object.hasOwn(result, field), false);
+    }
+  });
+
+  for (const [label, value] of [
+    ["missing", undefined],
+    ["null", null],
+    ["boolean", true],
+    ["malformed", "invalid-campaign"],
+    ["lifecycle request", requestId],
+    ["previous generation", previousGeneration],
+    ["resulting generation", resultingGeneration]
+  ]) {
+    test(
+      action + " rejects " + label + " campaign identity",
+      () => {
+        const f = campaignLifecycleFixture(action);
+        const decision = JSON.parse(f.audit.inputJson);
+
+        decision.campaignRequestId = value;
+        f.audit.inputJson = JSON.stringify(decision);
+
+        rejectAudit([f.audit], [f.journal], f.input);
+      }
+    );
+  }
+
+  test(action + " rejects campaign scope injection", () => {
+    const f = campaignLifecycleFixture(action);
+    const decision = JSON.parse(f.audit.inputJson);
+
+    decision.campaignScope = {
+      audience: "pending_accounts",
+      durationHours: 720,
+      replies: true,
+      notify: true
+    };
+
+    f.audit.inputJson = JSON.stringify(decision);
+
+    rejectAudit([f.audit], [f.journal], f.input);
+  });
+
+  test(action + " rejects legacy classification with campaign identity", () => {
+    const f = campaignLifecycleFixture(action);
+    const decision = JSON.parse(f.audit.inputJson);
+
+    decision.authorityKind = "legacy";
+    f.audit.inputJson = JSON.stringify(decision);
+
+    rejectAudit([f.audit], [f.journal], f.input);
+  });
+
+  test(action + " rejects unknown authority classification", () => {
+    const f = campaignLifecycleFixture(action);
+    const decision = JSON.parse(f.audit.inputJson);
+
+    decision.authorityKind = "unrestricted";
+    f.audit.inputJson = JSON.stringify(decision);
+
+    rejectAudit([f.audit], [f.journal], f.input);
+  });
+
+  test(action + " rejects extended campaign expiration", () => {
+    const f = campaignLifecycleFixture(action);
+    const outcome = JSON.parse(f.audit.outputJson);
+
+    outcome.current.expiresAfter += 3600;
+    f.audit.outputJson = JSON.stringify(outcome);
+
+    rejectAudit([f.audit], [f.journal], f.input);
+  });
+
+  test(action + " preserves explicit legacy compatibility", () => {
+    const f = lifecycle(action);
+    const decision = JSON.parse(f.audit.inputJson);
+
+    decision.authorityKind = "legacy";
+    f.audit.inputJson = JSON.stringify(decision);
+
+    assert.equal(
+      verify(f.input, [f.journal], [f.audit]).auditVerified,
+      true
+    );
+  });
+}
