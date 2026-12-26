@@ -13,6 +13,20 @@ const campaignRequestId =
 
 const email = "member@example.test";
 
+const runId =
+  "33333333-3333-4333-8333-333333333333";
+
+const validFence = Object.freeze({
+  runId,
+  stage: "registration_outreach",
+  ownershipVerified: true,
+  schedulerLockedInTransaction: true,
+  transmissionAuthorized: false,
+  recoveryAuthorized: false,
+  ownershipReleaseAllowed: false,
+  commitConfirmed: false
+});
+
 const grant = Object.freeze({
   campaignRequestId,
   authorityGeneration: generation,
@@ -36,6 +50,8 @@ const flags = [
 function fixture(options = {}) {
   const calls = [];
   const authorizationCalls = [];
+  const fenceCalls = [];
+  const transactionEvents = [];
 
   const env = {
     ...Object.fromEntries(
@@ -59,26 +75,84 @@ function fixture(options = {}) {
     "./skipper-commercial-db": {
       withSkipperCommercialDb: async fn =>
         fn({
-          execute: async query => {
-            calls.push(query);
+          async transaction(callback) {
+            transactionEvents.push("begin");
 
-            if (options.error) throw options.error;
+            const transaction = {
+              async execute(query) {
+                transactionEvents.push("mutation");
+                calls.push(query);
 
-            if (options.afterQuery) {
-              options.afterQuery();
+                if (options.error) throw options.error;
+
+                if (options.afterQuery) {
+                  options.afterQuery();
+                }
+
+                if (options.afterMutation) {
+                  options.afterMutation(env);
+                }
+
+                if (options.execute) {
+                  return options.execute(query);
+                }
+
+                return [
+                  Object.hasOwn(options, "result")
+                    ? options.result
+                    : { affectedRows: 1 }
+                ];
+              }
+            };
+
+            let result;
+
+            try {
+              result = await callback(transaction);
+            } catch (error) {
+              transactionEvents.push("rollback");
+              throw error;
             }
 
-            if (options.execute) {
-              return options.execute(query);
+            transactionEvents.push("commit_attempt");
+
+            if (options.commitError) {
+              transactionEvents.push("commit_unconfirmed");
+              throw options.commitError;
             }
 
-            return [
-              Object.hasOwn(options, "result")
-                ? options.result
-                : { affectedRows: 1 }
-            ];
+            transactionEvents.push("commit");
+            return result;
           }
         })
+    },
+
+    "./skipper-campaign-execution-fence": {
+      async inspectLockedSkipperCampaignExecutionFence(
+        transaction,
+        executionId,
+        signal
+      ) {
+        transactionEvents.push("fence");
+
+        fenceCalls.push({
+          transaction,
+          executionId,
+          signal
+        });
+
+        if (options.fenceError) {
+          throw options.fenceError;
+        }
+
+        if (options.afterFence) {
+          options.afterFence(env);
+        }
+
+        return Object.hasOwn(options, "fence")
+          ? options.fence
+          : validFence;
+      }
     },
 
     "./skipper-authority-generation": {
@@ -142,6 +216,8 @@ function fixture(options = {}) {
   return {
     calls,
     authorizationCalls,
+    fenceCalls,
+    transactionEvents,
     api: module.exports,
 
     run(
@@ -152,6 +228,9 @@ function fixture(options = {}) {
     ) {
       return module.exports
         .claimSkipperCampaignRegistration(
+          Object.hasOwn(options, "runId")
+            ? options.runId
+            : runId,
           requestId,
           memberId,
           recipient,
@@ -566,4 +645,194 @@ test("pilot discovery excludes campaign-owned tasks", () => {
   ]) {
     assert.match(source, predicate);
   }
+});
+
+
+test("claim requires scheduler fence before mutation", async () => {
+  const f = fixture();
+  const result = await f.run();
+
+  assert.ok(result);
+  assert.equal(f.fenceCalls.length, 1);
+  assert.equal(f.fenceCalls[0].executionId, runId);
+
+  assert.deepEqual(f.transactionEvents, [
+    "begin",
+    "fence",
+    "mutation",
+    "commit_attempt",
+    "commit"
+  ]);
+});
+
+for (const value of [
+  undefined,
+  null,
+  "",
+  123,
+  "invalid",
+  campaignRequestId,
+  "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"
+]) {
+  test(
+    "invalid execution identity prevents claim: " + String(value),
+    async () => {
+      const f = fixture({ runId: value });
+
+      assert.equal(await f.run(), null);
+      assert.equal(f.calls.length, 0);
+      assert.equal(f.fenceCalls.length, 0);
+      assert.equal(f.authorizationCalls.length, 0);
+      assert.deepEqual(f.transactionEvents, []);
+    }
+  );
+}
+
+for (const [name, fence] of [
+  ["missing fence", null],
+  ["wrong execution", {
+    ...validFence,
+    runId: generation
+  }],
+  ["unverified ownership", {
+    ...validFence,
+    ownershipVerified: false
+  }],
+  ["unlocked scheduler", {
+    ...validFence,
+    schedulerLockedInTransaction: false
+  }],
+  ["wrong execution stage", {
+    ...validFence,
+    stage: "incoming_replies"
+  }],
+  ["missing execution stage", {
+    ...validFence,
+    stage: undefined
+  }]
+]) {
+  test(name + " prevents campaign mutation", async () => {
+    const f = fixture({ fence });
+
+    assert.equal(await f.run(), null);
+    assert.equal(f.fenceCalls.length, 1);
+    assert.equal(f.calls.length, 0);
+    assert.ok(!f.transactionEvents.includes("mutation"));
+  });
+}
+
+test("execution fence failure prevents mutation", async () => {
+  const f = fixture({
+    fenceError: new Error("FENCE_UNAVAILABLE")
+  });
+
+  await assert.rejects(f.run(), /FENCE_UNAVAILABLE/);
+
+  assert.equal(f.calls.length, 0);
+
+  assert.deepEqual(f.transactionEvents, [
+    "begin",
+    "fence",
+    "rollback"
+  ]);
+});
+
+test("execution disabled during fence prevents mutation", async () => {
+  const f = fixture({
+    afterFence(env) {
+      env.SKIPPER_PENDING_CAMPAIGN_EXECUTION_ENABLED =
+        "false";
+    }
+  });
+
+  assert.equal(await f.run(), null);
+  assert.equal(f.calls.length, 0);
+});
+
+test("cancellation during fence prevents mutation", async () => {
+  const controller = new AbortController();
+
+  const f = fixture({
+    afterFence() {
+      controller.abort();
+    }
+  });
+
+  await assert.rejects(
+    f.run(campaignRequestId, 7, email, controller.signal),
+    error => error.name === "AbortError"
+  );
+
+  assert.equal(f.calls.length, 0);
+  assert.ok(f.transactionEvents.includes("rollback"));
+});
+
+test("execution disabled after mutation rejects transaction", async () => {
+  const f = fixture({
+    afterMutation(env) {
+      env.SKIPPER_PENDING_CAMPAIGN_EXECUTION_ENABLED =
+        "false";
+    }
+  });
+
+  await assert.rejects(
+    f.run(),
+    /CAMPAIGN_EXECUTION_DISABLED/
+  );
+
+  assert.equal(f.calls.length, 1);
+  assert.ok(f.transactionEvents.includes("rollback"));
+  assert.ok(!f.transactionEvents.includes("commit"));
+});
+
+test("mutation failure rejects transaction without retry", async () => {
+  const f = fixture({
+    error: new Error("CLAIM_MUTATION_FAILED")
+  });
+
+  await assert.rejects(
+    f.run(),
+    /CLAIM_MUTATION_FAILED/
+  );
+
+  assert.equal(f.calls.length, 1);
+  assert.ok(f.transactionEvents.includes("rollback"));
+  assert.ok(!f.transactionEvents.includes("commit"));
+});
+
+test("unconfirmed commit never returns successful claim", async () => {
+  const f = fixture({
+    commitError: new Error("COMMIT_OUTCOME_UNCONFIRMED")
+  });
+
+  await assert.rejects(
+    f.run(),
+    /COMMIT_OUTCOME_UNCONFIRMED/
+  );
+
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.fenceCalls.length, 1);
+
+  assert.deepEqual(f.transactionEvents, [
+    "begin",
+    "fence",
+    "mutation",
+    "commit_attempt",
+    "commit_unconfirmed"
+  ]);
+});
+
+test("ambiguous affected rows reject transaction", async () => {
+  const f = fixture({
+    result: { affectedRows: 2 }
+  });
+
+  await assert.rejects(
+    f.run(),
+    /CAMPAIGN_CLAIM_OUTCOME_UNCONFIRMED/
+  );
+
+  assert.equal(f.calls.length, 1);
+  assert.ok(f.transactionEvents.includes("rollback"));
+  assert.ok(!f.transactionEvents.includes("commit"));
 });

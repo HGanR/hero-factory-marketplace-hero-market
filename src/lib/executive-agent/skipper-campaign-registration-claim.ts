@@ -1,6 +1,10 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
+
+import {
+  inspectLockedSkipperCampaignExecutionFence,
+} from "./skipper-campaign-execution-fence";
 import { sql } from "drizzle-orm";
 
 import {
@@ -46,6 +50,7 @@ export function campaignRegistrationEnabled(): boolean {
  * No email transmission or automatic retry occurs here.
  */
 export async function claimSkipperCampaignRegistration(
+  runId: string,
   campaignRequestId: string,
   memberId: number,
   recipientEmail: string,
@@ -55,7 +60,9 @@ export async function claimSkipperCampaignRegistration(
 
   if (
     !campaignRegistrationEnabled() ||
+    !isSkipperAuthorityGeneration(runId) ||
     !isSkipperAuthorityGeneration(campaignRequestId) ||
+    runId === campaignRequestId ||
     !Number.isSafeInteger(memberId) ||
     memberId <= 0 ||
     typeof recipientEmail !== "string" ||
@@ -90,8 +97,33 @@ export async function claimSkipperCampaignRegistration(
 
   const claimId = randomUUID();
 
-  const [result] = await withSkipperCommercialDb(
-    db => db.execute(sql`
+  return withSkipperCommercialDb(
+    db => db.transaction(async transaction => {
+      signal?.throwIfAborted();
+
+      if (!campaignRegistrationEnabled()) {
+        return null;
+      }
+
+      const fence =
+        await inspectLockedSkipperCampaignExecutionFence(
+          transaction,
+          runId,
+          signal
+        );
+
+      signal?.throwIfAborted();
+
+      if (
+        !fence ||
+        fence.runId !== runId ||
+        fence.ownershipVerified !== true ||
+        fence.schedulerLockedInTransaction !== true ||
+        fence.stage !== "registration_outreach" ||
+        !campaignRegistrationEnabled()
+      ) return null;
+
+      const [result] = await transaction.execute(sql`
         UPDATE skipper_autonomous_correspondence_authorizations a
 
         INNER JOIN skipper_campaign_authority_bindings b
@@ -251,9 +283,7 @@ export async function claimSkipperCampaignRegistration(
               )
             )
           )
-    `),
-    signal
-  );
+    `);
 
   signal?.throwIfAborted();
 
@@ -266,6 +296,12 @@ export async function claimSkipperCampaignRegistration(
     throw new Error("CAMPAIGN_CLAIM_OUTCOME_UNCONFIRMED");
   }
 
+  if (!campaignRegistrationEnabled()) {
+    throw new Error("CAMPAIGN_EXECUTION_DISABLED");
+  }
+
+  signal?.throwIfAborted();
+
   return Object.freeze({
     campaignRequestId,
     memberId,
@@ -274,4 +310,7 @@ export async function claimSkipperCampaignRegistration(
     authorizedBy: grant.authorizedBy,
     claimId
   });
+    }),
+    signal
+  );
 }
