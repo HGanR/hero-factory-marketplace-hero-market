@@ -61,12 +61,14 @@ export async function prepareSkipperCampaignQueue(
     INSERT INTO skipper_registration_outreach_queue (
       memberId,
       dueAt,
-      status
+      status,
+      campaignRequestId
     )
     SELECT
       r.memberId,
       UTC_TIMESTAMP(),
-      'queued'
+      'queued',
+      r.requestId
     FROM skipper_campaign_recipients r
     INNER JOIN marketplace_users m
       ON m.id = r.memberId
@@ -93,6 +95,40 @@ export async function prepareSkipperCampaignQueue(
     throw new Error("CAMPAIGN_QUEUE_INSERT_UNCONFIRMED");
   }
 
+  // Bind existing untouched queue rows to this campaign.
+  // Never overwrite another campaign's ownership.
+  const assigned = await tx.execute(sql`
+    UPDATE skipper_registration_outreach_queue q
+    INNER JOIN skipper_campaign_recipients r
+      ON r.memberId = q.memberId
+    INNER JOIN marketplace_users m
+      ON m.id = q.memberId
+    SET q.campaignRequestId = r.requestId
+    WHERE r.requestId = ${requestId}
+      AND m.isApproved = 0
+      AND BINARY m.email = BINARY r.recipientEmail
+      AND q.status = 'queued'
+      AND q.claimId IS NULL
+      AND q.reservationId IS NULL
+      AND q.authorityGeneration IS NULL
+      AND q.campaignRequestId IS NULL
+  `);
+
+  signal?.throwIfAborted();
+
+  const assignedCount = Array.isArray(assigned)
+    ? assigned[0]?.affectedRows
+    : undefined;
+
+  if (
+    typeof assignedCount !== "number" ||
+    !Number.isSafeInteger(assignedCount) ||
+    assignedCount < 0 ||
+    insertedCount + assignedCount !== snapshot.recipientCount
+  ) {
+    throw new Error("CAMPAIGN_QUEUE_ASSIGNMENT_MISMATCH");
+  }
+
   // Verify every snapshot recipient has an untouched queue row.
   // Any concurrent claim or eligibility change denies completion.
   const verified = await tx.execute(sql`
@@ -109,6 +145,7 @@ export async function prepareSkipperCampaignQueue(
       AND q.claimId IS NULL
       AND q.reservationId IS NULL
       AND q.authorityGeneration IS NULL
+      AND q.campaignRequestId = r.requestId
   `);
 
   signal?.throwIfAborted();

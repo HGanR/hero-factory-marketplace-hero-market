@@ -46,6 +46,7 @@ function fixture(options: {
       recipientCount: count
     }], []],
     [{ affectedRows: inserted }, []],
+    [{ affectedRows: count - inserted }, []],
     [[{ preparedCount: count }], []]
   ];
 
@@ -100,7 +101,7 @@ for (const inserted of [0, 1, 2, 3]) {
       });
 
       assert.equal(Object.isFrozen(receipt), true);
-      assert.equal(queries.length, 9);
+      assert.equal(queries.length, 10);
     }
   );
 }
@@ -155,10 +156,12 @@ test("queue insertion preserves existing records", async () => {
   );
 
   for (const query of queries) {
-    assert.doesNotMatch(
-      query.sql,
-      /\bUPDATE\s+skipper_registration_outreach_queue/i
-    );
+    if (query !== queries[8]) {
+      assert.doesNotMatch(
+        query.sql,
+        /\bUPDATE\s+skipper_registration_outreach_queue/i
+      );
+    }
 
     assert.doesNotMatch(
       query.sql,
@@ -188,16 +191,16 @@ test("queue readback requires untouched recipient rows", async () => {
     /q\.reservationId IS NULL/,
     /q\.authorityGeneration IS NULL/
   ]) {
-    assert.match(queries[8].sql, predicate);
+    assert.match(queries[9].sql, predicate);
   }
 
-  assert.deepEqual(queries[8].params, [requestId]);
+  assert.deepEqual(queries[9].params, [requestId]);
 });
 
 test("canonical database count strings are supported", async () => {
   const { tx } = fixture({
     responses: {
-      8: [[{ preparedCount: "3" }], []]
+      9: [[{ preparedCount: "3" }], []]
     }
   });
 
@@ -255,7 +258,7 @@ for (const value of [
     async () => {
       const { tx, queries } = fixture({
         responses: {
-          8: [[{ preparedCount: value }], []]
+          9: [[{ preparedCount: value }], []]
         }
       });
 
@@ -266,7 +269,7 @@ for (const value of [
         /CAMPAIGN_QUEUE_COUNT_MISMATCH/
       );
 
-      assert.equal(queries.length, 9);
+      assert.equal(queries.length, 10);
     }
   );
 }
@@ -281,7 +284,7 @@ for (const response of [
 ]) {
   test("invalid queue readback is rejected", async () => {
     const { tx, queries } = fixture({
-      responses: { 8: response }
+      responses: { 9: response }
     });
 
     await assert.rejects(
@@ -291,11 +294,11 @@ for (const response of [
       /CAMPAIGN_QUEUE_READBACK_UNAVAILABLE/
     );
 
-    assert.equal(queries.length, 9);
+    assert.equal(queries.length, 10);
   });
 }
 
-for (let stage = 0; stage < 9; stage++) {
+for (let stage = 0; stage < 10; stage++) {
   test("storage failure at stage " + stage, async () => {
     const { tx, queries } = fixture({
       failAt: stage
@@ -370,4 +373,173 @@ test("existing snapshot prevents queue preparation", async () => {
   );
 
   assert.equal(queries.length, 2);
+});
+
+test("new queue rows carry original campaign identity", async () => {
+  const { tx, queries } = fixture();
+
+  await prepareSkipperCampaignQueue(
+    tx, requestId, generation
+  );
+
+  assert.match(
+    queries[7].sql,
+    /campaignRequestId/
+  );
+
+  assert.match(
+    queries[7].sql,
+    /r\.requestId/
+  );
+
+  assert.match(
+    queries[7].sql,
+    /q\.memberId IS NULL/
+  );
+});
+
+test("existing rows receive ownership without resetting state", async () => {
+  const { tx, queries } = fixture({ inserted: 0 });
+
+  await prepareSkipperCampaignQueue(
+    tx, requestId, generation
+  );
+
+  const assignment = queries[8].sql;
+
+  for (const predicate of [
+    /UPDATE skipper_registration_outreach_queue q/,
+    /SET q\.campaignRequestId = r\.requestId/,
+    /r\.requestId =/,
+    /m\.isApproved = 0/,
+    /BINARY m\.email = BINARY r\.recipientEmail/,
+    /q\.status = 'queued'/,
+    /q\.claimId IS NULL/,
+    /q\.reservationId IS NULL/,
+    /q\.authorityGeneration IS NULL/,
+    /q\.campaignRequestId IS NULL/
+  ]) {
+    assert.match(assignment, predicate);
+  }
+
+  assert.deepEqual(
+    queries[8].params,
+    [requestId]
+  );
+
+  assert.doesNotMatch(
+    assignment,
+    /SET\s+q\.(status|dueAt|claimId|reservationId|authorityGeneration)\s*=/i
+  );
+});
+
+test("readback requires exact campaign ownership", async () => {
+  const { tx, queries } = fixture();
+
+  await prepareSkipperCampaignQueue(
+    tx, requestId, generation
+  );
+
+  assert.match(
+    queries[9].sql,
+    /q\.campaignRequestId = r\.requestId/
+  );
+});
+
+test("snapshot excludes previously assigned queue rows", async () => {
+  const { tx, queries } = fixture();
+
+  await prepareSkipperCampaignQueue(
+    tx, requestId, generation
+  );
+
+  assert.match(
+    queries[3].sql,
+    /q\.campaignRequestId IS NOT NULL/
+  );
+});
+
+for (const value of [
+  undefined,
+  null,
+  -1,
+  1.5,
+  true,
+  "2",
+  0,
+  1,
+  3,
+  4
+]) {
+  test(
+    "rejects conflicting ownership assignment: " +
+      String(value),
+    async () => {
+      const { tx, queries } = fixture({
+        inserted: 1,
+        responses: {
+          8: [{ affectedRows: value }, []]
+        }
+      });
+
+      await assert.rejects(
+        prepareSkipperCampaignQueue(
+          tx, requestId, generation
+        ),
+        /CAMPAIGN_QUEUE_ASSIGNMENT_MISMATCH/
+      );
+
+      assert.equal(queries.length, 9);
+    }
+  );
+}
+
+test("malformed assignment response fails closed", async () => {
+  const { tx, queries } = fixture({
+    responses: { 8: null }
+  });
+
+  await assert.rejects(
+    prepareSkipperCampaignQueue(
+      tx, requestId, generation
+    ),
+    /CAMPAIGN_QUEUE_ASSIGNMENT_MISMATCH/
+  );
+
+  assert.equal(queries.length, 9);
+});
+
+test("partial ownership assignment cannot complete campaign", async () => {
+  const { tx, queries } = fixture({
+    inserted: 1,
+    responses: {
+      8: [{ affectedRows: 1 }, []]
+    }
+  });
+
+  await assert.rejects(
+    prepareSkipperCampaignQueue(
+      tx, requestId, generation
+    ),
+    /CAMPAIGN_QUEUE_ASSIGNMENT_MISMATCH/
+  );
+
+  assert.equal(queries.length, 9);
+});
+
+test("ownership lost before readback prevents completion", async () => {
+  const { tx, queries } = fixture({
+    responses: {
+      9: [[{ preparedCount: 2 }], []]
+    }
+  });
+
+  await assert.rejects(
+    prepareSkipperCampaignQueue(
+      tx, requestId, generation
+    ),
+    /CAMPAIGN_QUEUE_COUNT_MISMATCH/
+  );
+
+  assert.equal(queries.length, 10);
 });

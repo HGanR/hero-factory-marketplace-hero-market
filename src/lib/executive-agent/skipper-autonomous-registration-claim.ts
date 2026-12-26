@@ -26,6 +26,7 @@ export async function listAutonomousRegistrationCandidates(signal?: AbortSignal)
     JOIN skipper_autonomous_correspondence_authorizations a ON a.workflow = 'registration_outreach'
       AND a.authorityKind = 'legacy'
     WHERE q.status = 'queued' AND q.claimId IS NULL AND q.reservationId IS NULL
+      AND q.campaignRequestId IS NULL
       AND q.authorityGeneration IS NULL AND q.dueAt <= UTC_TIMESTAMP()
       AND q.createdAt >= e.enrolledAt AND e.enrolledAt >= a.authorizedAt
       AND e.revokedAt IS NULL AND a.revokedAt IS NULL AND a.suspendedAt IS NULL
@@ -58,6 +59,7 @@ export async function claimAutonomousRegistration(candidate: RegistrationOutreac
         q.authorityGeneration = ${grant.authorityGeneration}
     WHERE q.memberId = ${candidate.memberId} AND BINARY m.email = ${candidate.recipientEmail}
       AND q.status = 'queued' AND q.claimId IS NULL AND q.reservationId IS NULL
+      AND q.campaignRequestId IS NULL
       AND q.authorityGeneration IS NULL AND q.dueAt <= UTC_TIMESTAMP()
       AND q.createdAt >= e.enrolledAt AND e.enrolledAt >= a.authorizedAt
       AND e.revokedAt IS NULL AND a.revokedAt IS NULL AND a.suspendedAt IS NULL
@@ -78,6 +80,7 @@ export async function revalidateAutonomousRegistrationClaim(memberId: number, cl
     JOIN skipper_autonomous_correspondence_enrollments e ON e.memberId = q.memberId
     WHERE q.memberId = ${memberId} AND q.claimId = ${claimId}
       AND q.status = 'processing' AND q.claimedAt IS NOT NULL
+      AND q.campaignRequestId IS NULL
       AND q.createdAt >= e.enrolledAt AND q.dueAt <= UTC_TIMESTAMP()
       AND BINARY m.email = ${recipientEmail}
     LIMIT 2

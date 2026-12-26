@@ -200,6 +200,7 @@ export async function snapshotSkipperPendingRecipients(
             OR q.claimId IS NOT NULL
             OR q.reservationId IS NOT NULL
             OR q.authorityGeneration IS NOT NULL
+          OR q.campaignRequestId IS NOT NULL
             OR q.createdAt < e.enrolledAt
           )
       )

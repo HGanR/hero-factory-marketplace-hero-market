@@ -46,6 +46,8 @@ export async function acquireSkipperRegistrationClaim(
         AND q.dueAt <= UTC_TIMESTAMP()
         AND q.claimId IS NULL
         AND q.reservationId IS NULL
+        AND q.authorityGeneration IS NULL
+        AND q.campaignRequestId IS NULL
     `),
     signal
   );
