@@ -1,0 +1,463 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const ts = require("typescript");
+
+const runId =
+  "55555555-5555-4555-8555-555555555555";
+
+const otherId =
+  "44444444-4444-4444-8444-444444444444";
+
+const owner = Object.freeze({
+  lockId: "skipper-commercial",
+  ownerId: runId,
+  acquiredAt: "2026-12-26 01:00:00"
+});
+
+const source = fs.readFileSync(
+  path.join(
+    __dirname,
+    "../../src/lib/executive-agent/",
+    "skipper-campaign-attempt-reconciliation.ts"
+  ),
+  "utf8"
+);
+
+const code = ts.transpileModule(source, {
+  compilerOptions: {
+    module: ts.ModuleKind.CommonJS,
+    target: ts.ScriptTarget.ES2022
+  }
+}).outputText;
+
+function fixture(options = {}) {
+  const queries = [];
+
+  const transaction = {
+    async execute(query) {
+      const index = queries.length;
+
+      queries.push(query);
+
+      if (options.errorAt === index) {
+        throw new Error("Reconciliation storage unavailable");
+      }
+
+      options.afterQuery?.(index);
+
+      if (index === 0) {
+        return [
+          Object.hasOwn(options, "owners")
+            ? options.owners
+            : [owner]
+        ];
+      }
+
+      if (index === 1) {
+        return [
+          Object.hasOwn(options, "unresolved")
+            ? options.unresolved
+            : []
+        ];
+      }
+
+      throw new Error("Unexpected database query");
+    }
+  };
+
+  const deps = {
+    "server-only": {},
+
+    "drizzle-orm": {
+      sql: (strings, ...values) => ({
+        text: strings.join("?"),
+        values
+      })
+    },
+
+    "./skipper-authority-generation": {
+      isSkipperAuthorityGeneration: value =>
+        typeof value === "string" &&
+        /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
+          .test(value)
+    }
+  };
+
+  const module = { exports: {} };
+
+  vm.runInNewContext(code, {
+    module,
+    exports: module.exports,
+
+    require(id) {
+      if (!Object.hasOwn(deps, id)) {
+        throw new Error("Unexpected dependency: " + id);
+      }
+
+      return deps[id];
+    }
+  });
+
+  return {
+    queries,
+
+    run(identity = runId, signal) {
+      return module.exports
+        .inspectLockedSkipperCampaignAttemptReconciliation(
+          transaction,
+          identity,
+          signal
+        );
+    }
+  };
+}
+
+test("empty unresolved result returns restricted evidence", async () => {
+  const f = fixture();
+
+  const result = await f.run();
+
+  assert.ok(result);
+  assert.equal(Object.isFrozen(result), true);
+  assert.equal(result.runId, runId);
+  assert.equal(result.ownershipVerified, true);
+  assert.equal(result.schedulerLockedInTransaction, true);
+  assert.equal(result.unresolvedAttemptsPresent, false);
+  assert.equal(result.ownershipReleaseAllowed, false);
+  assert.equal(result.automaticRetryAllowed, false);
+  assert.equal(result.transmissionAuthorized, false);
+  assert.equal(f.queries.length, 2);
+});
+
+for (const blocked of [1, "1"]) {
+  test("unresolved attempt requires hold: " + typeof blocked, async () => {
+    const f = fixture({
+      unresolved: [{ blocked }]
+    });
+
+    const result = await f.run();
+
+    assert.equal(result.unresolvedAttemptsPresent, true);
+    assert.equal(result.ownershipReleaseAllowed, false);
+    assert.equal(result.automaticRetryAllowed, false);
+    assert.equal(result.transmissionAuthorized, false);
+  });
+}
+
+for (const value of [
+  null,
+  "",
+  true,
+  123,
+  {},
+  [],
+  "invalid",
+  "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",
+  "00000000-0000-0000-0000-000000000000",
+  runId + "\n"
+]) {
+  test(
+    "invalid scheduler identity: " + String(value),
+    async () => {
+      const f = fixture();
+
+      await assert.rejects(
+        () => f.run(value),
+        /CAMPAIGN_RECONCILIATION_RUN_INVALID/
+      );
+
+      assert.equal(f.queries.length, 0);
+    }
+  );
+}
+
+for (const [label, owners] of [
+  ["missing owner", []],
+  ["duplicate owners", [owner, owner]],
+  ["null result", null],
+  ["undefined result", undefined],
+  ["object result", {}]
+]) {
+  test("reject scheduler result: " + label, async () => {
+    const f = fixture({ owners });
+
+    await assert.rejects(
+      () => f.run(),
+      /CAMPAIGN_RECONCILIATION_OWNERSHIP_UNAVAILABLE/
+    );
+
+    assert.equal(f.queries.length, 1);
+  });
+}
+
+for (const [label, value] of [
+  ["null row", null],
+  ["array row", []],
+  ["primitive row", 123],
+  ["wrong lock", {
+    ...owner, lockId: "other"
+  }],
+  ["wrong owner", {
+    ...owner, ownerId: otherId
+  }],
+  ["unowned scheduler", {
+    ...owner, ownerId: null
+  }],
+  ["missing acquisition time", {
+    ...owner, acquiredAt: undefined
+  }],
+  ["null acquisition time", {
+    ...owner, acquiredAt: null
+  }]
+]) {
+  test("reject scheduler evidence: " + label, async () => {
+    const f = fixture({
+      owners: [value]
+    });
+
+    await assert.rejects(
+      () => f.run(),
+      /CAMPAIGN_RECONCILIATION_OWNERSHIP_MISMATCH/
+    );
+
+    assert.equal(f.queries.length, 1);
+  });
+}
+
+for (const [label, unresolved] of [
+  ["null result", null],
+  ["undefined result", undefined],
+  ["object result", {}],
+  ["excess rows", [
+    { blocked: 1 },
+    { blocked: 1 }
+  ]]
+]) {
+  test(
+    "reject unavailable reconciliation result: " + label,
+    async () => {
+      const f = fixture({ unresolved });
+
+      await assert.rejects(
+        () => f.run(),
+        /CAMPAIGN_RECONCILIATION_INSPECTION_UNAVAILABLE/
+      );
+
+      assert.equal(f.queries.length, 2);
+    }
+  );
+}
+
+for (const [label, value] of [
+  ["null row", null],
+  ["array row", []],
+  ["primitive row", 1],
+  ["missing field", {}],
+  ["zero", { blocked: 0 }],
+  ["two", { blocked: 2 }],
+  ["boolean", { blocked: true }],
+  ["null field", { blocked: null }],
+  ["malformed string", { blocked: "01" }],
+  ["invalid string", { blocked: "blocked" }]
+]) {
+  test(
+    "reject malformed reconciliation evidence: " + label,
+    async () => {
+      const f = fixture({
+        unresolved: [value]
+      });
+
+      await assert.rejects(
+        () => f.run(),
+        /CAMPAIGN_RECONCILIATION_EVIDENCE_INVALID/
+      );
+
+      assert.equal(f.queries.length, 2);
+    }
+  );
+}
+
+for (const index of [0, 1]) {
+  test("storage failure remains fail-closed: " + index, async () => {
+    const f = fixture({ errorAt: index });
+
+    await assert.rejects(
+      () => f.run(),
+      /Reconciliation storage unavailable/
+    );
+
+    assert.equal(f.queries.length, index + 1);
+  });
+}
+
+test("pre-cancelled inspection performs no queries", async () => {
+  const controller = new AbortController();
+  controller.abort();
+
+  const f = fixture();
+
+  await assert.rejects(() =>
+    f.run(runId, controller.signal)
+  );
+
+  assert.equal(f.queries.length, 0);
+});
+
+for (const index of [0, 1]) {
+  test("cancelled inspection denies evidence: " + index, async () => {
+    const controller = new AbortController();
+
+    const f = fixture({
+      afterQuery(current) {
+        if (current === index) {
+          controller.abort();
+        }
+      }
+    });
+
+    await assert.rejects(() =>
+      f.run(runId, controller.signal)
+    );
+
+    assert.equal(f.queries.length, index + 1);
+  });
+}
+
+test("scheduler ownership is locked before attempt inspection", async () => {
+  const f = fixture();
+
+  await f.run();
+
+  assert.match(
+    f.queries[0].text,
+    /FROM skipper_commercial_scheduler_lock/
+  );
+
+  assert.match(
+    f.queries[0].text,
+    /LIMIT 2\s+FOR UPDATE\s*$/
+  );
+
+  assert.deepEqual(
+    f.queries[0].values,
+    [runId]
+  );
+
+  assert.match(
+    f.queries[1].text,
+    /FROM skipper_campaign_transmission_attempts j/
+  );
+
+  assert.match(
+    f.queries[1].text,
+    /LIMIT 1\s+FOR UPDATE\s*$/
+  );
+});
+
+test("attempt inspection is global across scheduler runs", async () => {
+  const f = fixture();
+
+  await f.run();
+
+  assert.equal(f.queries[1].values.length, 0);
+
+  assert.match(
+    f.queries[1].text,
+    /WHERE NOT EXISTS\s*\(/
+  );
+
+  assert.doesNotMatch(
+    f.queries[1].text,
+    /j\.campaignRunId\s*=\s*\?/
+  );
+});
+
+const contracts = [
+  ["positive acceptance", /j\.status = 'provider_accepted'/],
+  ["attempt journal version", /j\.journalVersion = 1/],
+  ["campaign metadata version", /j\.campaignMetadataVersion = 2/],
+  ["valid administrator", /j\.authorizedBy > 0/],
+  ["attempt identifier format", /j\.attemptId REGEXP/],
+  ["message digest format", /j\.messageDigest REGEXP/],
+  ["deterministic reservation", /SHA2\s*\(/],
+  ["attempt acceptance timestamp", /j\.providerAcceptedAt IS NOT NULL/],
+  ["attempt chronology", /j\.recordedAt <= j\.providerAcceptedAt/],
+  ["acceptance not in future", /j\.providerAcceptedAt <= UTC_TIMESTAMP\(6\)/],
+  ["provider message identifier", /j\.providerMessageId REGEXP/],
+  ["provider thread identifier", /j\.providerThreadId REGEXP/],
+  ["exact queue member", /q\.memberId = j\.memberId/],
+  ["exact execution", /BINARY q\.campaignRunId\s*=\s*BINARY j\.campaignRunId/],
+  ["exact campaign", /BINARY q\.campaignRequestId\s*=\s*BINARY j\.campaignRequestId/],
+  ["exact generation", /BINARY q\.authorityGeneration\s*=\s*BINARY j\.authorityGeneration/],
+  ["exact claim", /BINARY q\.claimId\s*=\s*BINARY j\.registrationClaimId/],
+  ["exact reservation", /BINARY q\.reservationId\s*=\s*BINARY j\.reservationId/],
+  ["completed queue", /q\.status = 'sent'/],
+  ["queue completion timestamp", /q\.completedAt IS NOT NULL/],
+  ["claim chronology", /q\.claimedAt <= j\.recordedAt/],
+  ["snapshot recipient", /BINARY e\.recipientEmail\s*=\s*BINARY r\.recipientEmail/],
+  ["confirmed notification", /e\.status = 'SENT'/],
+  ["confirmed send timestamp", /e\.sentAt IS NOT NULL/],
+  ["delivery chronology", /e\.sentAt <= q\.completedAt/],
+  ["delivery acceptance timestamp agreement", /TIMESTAMPDIFF\s*\(/],
+  ["valid notification metadata", /JSON_VALID\(e\.metadata\) = 1/],
+  ["execution metadata", /\$\.campaignRunId/],
+  ["attempt metadata", /\$\.transmissionAttemptId/],
+  ["digest metadata", /\$\.messageDigest/],
+  ["exact digest", /BINARY j\.messageDigest/],
+  ["provider message metadata", /\$\.gmailMessageId/],
+  ["provider thread metadata", /\$\.gmailThreadId/],
+  ["confirmed reconciliation", /\$\.reconciliationRequired[\s\S]*?= 'false'/],
+  ["invalid JSON cannot resolve journal", /ELSE FALSE\s+END/]
+];
+
+for (const [label, predicate] of contracts) {
+  test("Attempt reconciliation SQL: " + label, async () => {
+    const f = fixture();
+
+    await f.run();
+
+    assert.match(
+      f.queries[1].text,
+      predicate
+    );
+  });
+}
+
+test("historical delivery evidence does not require current active grant", async () => {
+  const f = fixture();
+
+  await f.run();
+
+  assert.doesNotMatch(
+    f.queries[1].text,
+    /a\.expiresAt|a\.revokedAt|member\.isApproved/
+  );
+});
+
+test("reconciliation inspection performs read-only locking queries", async () => {
+  const f = fixture();
+
+  await f.run();
+
+  for (const query of f.queries) {
+    const text = query.text.trim();
+
+    assert.match(text, /^SELECT\b/);
+    assert.match(text, /FOR UPDATE$/);
+
+    assert.doesNotMatch(
+      text.replace(/FOR UPDATE$/, ""),
+      /\b(INSERT|UPDATE|DELETE|DROP|ALTER|COMMIT)\b/i
+    );
+  }
+});
+
+test("module cannot independently connect, mutate or transmit", () => {
+  assert.doesNotMatch(
+    source,
+    /withSkipperCommercialDb|fetch\s*\(|messages\/send|INSERT INTO|DELETE FROM/
+  );
+});
