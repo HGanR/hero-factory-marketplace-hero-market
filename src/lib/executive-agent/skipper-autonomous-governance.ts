@@ -15,7 +15,8 @@ import {
 
 
 import {
-  bindSkipperCampaignGeneration
+  bindSkipperCampaignGeneration,
+  carrySkipperCampaignGeneration
 } from "./skipper-campaign-authority-binding";
 
 import { randomUUID } from "node:crypto";
@@ -281,7 +282,7 @@ async function executeGovernanceMutation(
 
   const campaignScope = registered?.campaignScope;
 
-  const authorityKind = campaignScope !== undefined
+  const requestedAuthorityKind = campaignScope !== undefined
     ? "campaign"
     : "legacy";
 
@@ -474,6 +475,22 @@ async function executeGovernanceMutation(
           ) !== adminUserId
         ) {
           reject("AUTHORITY_OWNERSHIP_REQUIRED", 403);
+        }
+
+        if (action !== "grant" && !previous) {
+          reject("AUTHORIZATION_NOT_FOUND", 404);
+        }
+
+        const authorityKind =
+          action === "grant"
+            ? requestedAuthorityKind
+            : previous?.authorityKind;
+
+        if (
+          authorityKind !== "legacy" &&
+          authorityKind !== "campaign"
+        ) {
+          reject("INVALID_AUTHORITY_KIND", 409);
         }
 
         const authorityGeneration =
@@ -750,6 +767,8 @@ async function executeGovernanceMutation(
             })
           : updated[0];
 
+        let campaignRequestId: string | null = null;
+
         if (campaignScope !== undefined) {
           if (
             !registered ||
@@ -767,6 +786,32 @@ async function executeGovernanceMutation(
             authorityGeneration,
             signal
           );
+
+          campaignRequestId = journalOwnership.requestId;
+
+          signal?.throwIfAborted();
+        } else if (authorityKind === "campaign") {
+          if (
+            !registered ||
+            !journalOwnership ||
+            !previous ||
+            previous.authorityKind !== "campaign" ||
+            action === "grant" ||
+            workflow !== "registration_outreach" ||
+            !isSkipperAuthorityGeneration(
+              previous.authorityGeneration
+            )
+          ) {
+            reject("INVALID_CAMPAIGN_TRANSITION", 409);
+          }
+
+          campaignRequestId =
+            await carrySkipperCampaignGeneration(
+              tx,
+              previous.authorityGeneration,
+              authorityGeneration,
+              signal
+            );
 
           signal?.throwIfAborted();
         }
@@ -813,6 +858,12 @@ async function executeGovernanceMutation(
               ...(campaignScope !== undefined
                 ? {
                     campaignScope,
+                    authorityKind
+                  }
+                : {}),
+              ...(campaignRequestId !== null
+                ? {
+                    campaignRequestId,
                     authorityKind
                   }
                 : {})
