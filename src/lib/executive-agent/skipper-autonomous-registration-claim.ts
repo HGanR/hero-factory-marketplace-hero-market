@@ -24,6 +24,7 @@ export async function listAutonomousRegistrationCandidates(signal?: AbortSignal)
     JOIN marketplace_users m ON m.id = q.memberId
     JOIN skipper_autonomous_correspondence_enrollments e ON e.memberId = q.memberId
     JOIN skipper_autonomous_correspondence_authorizations a ON a.workflow = 'registration_outreach'
+      AND a.authorityKind = 'legacy'
     WHERE q.status = 'queued' AND q.claimId IS NULL AND q.reservationId IS NULL
       AND q.authorityGeneration IS NULL AND q.dueAt <= UTC_TIMESTAMP()
       AND q.createdAt >= e.enrolledAt AND e.enrolledAt >= a.authorizedAt
@@ -52,6 +53,7 @@ export async function claimAutonomousRegistration(candidate: RegistrationOutreac
     JOIN marketplace_users m ON m.id = q.memberId
     JOIN skipper_autonomous_correspondence_enrollments e ON e.memberId = q.memberId
     JOIN skipper_autonomous_correspondence_authorizations a ON a.workflow = 'registration_outreach'
+      AND a.authorityKind = 'legacy'
     SET q.status = 'processing', q.claimId = ${claimId}, q.claimedAt = UTC_TIMESTAMP(),
         q.authorityGeneration = ${grant.authorityGeneration}
     WHERE q.memberId = ${candidate.memberId} AND BINARY m.email = ${candidate.recipientEmail}

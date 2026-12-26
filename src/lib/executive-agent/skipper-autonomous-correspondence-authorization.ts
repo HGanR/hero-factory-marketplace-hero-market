@@ -106,6 +106,7 @@ export async function getActiveSkipperStandingAuthorization(
           ON v.memberId = member.id
 
         WHERE a.workflow = ${workflow}
+          AND a.authorityKind = 'legacy'
 
           AND BINARY admin.username = ${adminUsername}
           AND admin.isActive = 1
