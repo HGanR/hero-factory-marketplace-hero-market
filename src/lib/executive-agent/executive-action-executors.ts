@@ -1249,8 +1249,18 @@ async function executeSkipperMemberOutreach(
         status: "SENT", sentAt: new Date(),
         metadata: JSON.stringify({
           approvalId: ctx.approvalId,
-          authorizationMode: ctx.automaticRegistration
-            ? "standing_registration" : "individual_approval",
+          authorizationMode: campaignAuthority
+            ? "campaign_registration"
+            : ctx.automaticRegistration
+              ? "standing_registration"
+              : "individual_approval",
+          ...(campaignAuthority ? {
+            campaignRequestId:
+              campaignAuthority.campaignRequestId,
+            authorityGeneration:
+              campaignAuthority.authorityGeneration,
+            campaignMetadataVersion: 1,
+          } : {}),
           authorizedBy: ctx.adminUserId,
           ...(ctx.automaticRegistration ? {
             registrationClaimId: ctx.registrationClaimId,
@@ -1262,6 +1272,62 @@ async function executeSkipperMemberOutreach(
         AND BINARY ${schema.emailNotifications.recipientEmail} = ${recipientEmail}
         AND ${schema.emailNotifications.emailType} = 'SKIPPER_OUTREACH'
         AND ${schema.emailNotifications.status} = 'PENDING'
+        ${campaignAuthority ? sql`
+          AND CASE
+            WHEN JSON_VALID(
+              ${schema.emailNotifications.metadata}
+            ) = 1 THEN
+              BINARY JSON_UNQUOTE(JSON_EXTRACT(
+                ${schema.emailNotifications.metadata},
+                '$.authorizationMode'
+              )) = 'campaign_registration'
+              AND BINARY JSON_UNQUOTE(JSON_EXTRACT(
+                ${schema.emailNotifications.metadata},
+                '$.campaignRequestId'
+              )) = ${campaignAuthority.campaignRequestId}
+              AND BINARY JSON_UNQUOTE(JSON_EXTRACT(
+                ${schema.emailNotifications.metadata},
+                '$.authorityGeneration'
+              )) = ${campaignAuthority.authorityGeneration}
+              AND BINARY JSON_UNQUOTE(JSON_EXTRACT(
+                ${schema.emailNotifications.metadata},
+                '$.registrationClaimId'
+              )) = ${campaignAuthority.registrationClaimId}
+              AND BINARY JSON_UNQUOTE(JSON_EXTRACT(
+                ${schema.emailNotifications.metadata},
+                '$.approvalId'
+              )) = ${campaignAuthority.approvalId}
+              AND JSON_TYPE(JSON_EXTRACT(
+                ${schema.emailNotifications.metadata},
+                '$.authorizedBy'
+              )) = 'INTEGER'
+              AND JSON_UNQUOTE(JSON_EXTRACT(
+                ${schema.emailNotifications.metadata},
+                '$.authorizedBy'
+              )) = ${String(campaignAuthority.adminUserId)}
+              AND JSON_TYPE(JSON_EXTRACT(
+                ${schema.emailNotifications.metadata},
+                '$.campaignMetadataVersion'
+              )) = 'INTEGER'
+              AND JSON_UNQUOTE(JSON_EXTRACT(
+                ${schema.emailNotifications.metadata},
+                '$.campaignMetadataVersion'
+              )) = '1'
+              AND JSON_UNQUOTE(JSON_EXTRACT(
+                ${schema.emailNotifications.metadata},
+                '$.purpose'
+              )) = 'initial_outreach'
+              AND JSON_TYPE(JSON_EXTRACT(
+                ${schema.emailNotifications.metadata},
+                '$.reconciliationRequired'
+              )) = 'BOOLEAN'
+              AND JSON_UNQUOTE(JSON_EXTRACT(
+                ${schema.emailNotifications.metadata},
+                '$.reconciliationRequired'
+              )) = 'true'
+            ELSE FALSE
+          END
+        ` : sql``}
       `);
 
       const [updated] = ctx.automaticRegistration
