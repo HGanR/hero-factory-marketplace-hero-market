@@ -1,5 +1,9 @@
 import "server-only";
 
+import {
+  skipperLegacyIncomingReplyOriginSql,
+} from "./skipper-legacy-incoming-reply-origin";
+
 import { sql } from "drizzle-orm";
 import { withSkipperCommercialDb } from "./skipper-commercial-db";
 import { getSkipperGoogleConfig } from "./skipper-google-config";
@@ -67,6 +71,8 @@ export async function runSkipperIncomingReplyWorker(
       AND i.memberId = q.memberId
       AND i.gmailMessageId = q.gmailMessageId
       AND i.gmailThreadId = q.gmailThreadId
+    INNER JOIN email_notifications e
+      ON e.id = i.outboundNotificationId
     INNER JOIN marketplace_users m
       ON m.id = i.memberId
     INNER JOIN skipper_automatic_correspondence_authorizations a
@@ -81,6 +87,7 @@ export async function runSkipperIncomingReplyWorker(
       AND i.classification = 'THREAD_ADDRESS_MATCH'
       AND i.reviewStatus = 'PENDING'
       AND i.outboundNotificationId IS NOT NULL
+      AND ${skipperLegacyIncomingReplyOriginSql()}
       AND BINARY LOWER(TRIM(m.email)) = BINARY i.senderEmail
       AND BINARY p.recipientEmail = BINARY i.senderEmail
       AND BINARY admin.username = ${adminUsername}

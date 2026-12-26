@@ -1,6 +1,10 @@
 import "server-only";
 
 import {
+  skipperLegacyIncomingReplyOriginSql,
+} from "./skipper-legacy-incoming-reply-origin";
+
+import {
   canSendSkipperPromotionalAsset,
 } from "./skipper-promotional-history";
 
@@ -196,12 +200,23 @@ export async function deliverClaimedSkipperIncomingReply(
         });
 
         const [linked] = await tx.execute(sql`
-          UPDATE skipper_incoming_reply_queue
-          SET reservationId = ${pendingId}
-          WHERE incomingId = ${incomingId}
-            AND claimId = ${claimId}
-            AND status = 'processing'
-            AND reservationId IS NULL
+          UPDATE skipper_incoming_reply_queue q
+          INNER JOIN skipper_incoming_correspondence i
+            ON i.id = q.incomingId
+            AND i.agentId = q.agentId
+            AND i.memberId = q.memberId
+            AND i.gmailMessageId = q.gmailMessageId
+            AND i.gmailThreadId = q.gmailThreadId
+          INNER JOIN email_notifications e
+            ON e.id = i.outboundNotificationId
+          SET q.reservationId = ${pendingId}
+          WHERE q.incomingId = ${incomingId}
+            AND q.claimId = ${claimId}
+            AND q.status = 'processing'
+            AND q.reservationId IS NULL
+            AND i.classification = 'THREAD_ADDRESS_MATCH'
+            AND i.reviewStatus = 'PENDING'
+            AND ${skipperLegacyIncomingReplyOriginSql()}
         `);
 
         if (

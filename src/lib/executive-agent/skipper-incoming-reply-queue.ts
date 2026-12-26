@@ -1,4 +1,8 @@
 import "server-only";
+
+import {
+  skipperLegacyIncomingReplyOriginSql,
+} from "./skipper-legacy-incoming-reply-origin";
 import { sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { withSkipperCommercialDb } from "./skipper-commercial-db";
@@ -24,6 +28,8 @@ export async function enqueueEligibleSkipperIncomingReplies() {
   const [rows] = await withSkipperCommercialDb(db => db.execute(sql`
     SELECT i.id, i.memberId, i.senderEmail
     FROM skipper_incoming_correspondence i
+    INNER JOIN email_notifications e
+      ON e.id = i.outboundNotificationId
     INNER JOIN skipper_automatic_correspondence_authorizations a
       ON a.workflow = 'incoming_reply'
       AND BINARY a.pilotRecipient = BINARY i.senderEmail
@@ -34,6 +40,7 @@ export async function enqueueEligibleSkipperIncomingReplies() {
       AND i.reviewStatus = 'PENDING'
       AND i.memberId IS NOT NULL
       AND i.outboundNotificationId IS NOT NULL
+      AND ${skipperLegacyIncomingReplyOriginSql()}
       AND i.receivedAt >= a.authorizedAt
       AND a.revokedAt IS NULL
       AND a.expiresAt > UTC_TIMESTAMP()
@@ -62,15 +69,18 @@ export async function enqueueEligibleSkipperIncomingReplies() {
         incomingId, agentId, memberId,
         gmailMessageId, gmailThreadId, status
       )
-      SELECT id, agentId, memberId,
-        gmailMessageId, gmailThreadId, 'queued'
-      FROM skipper_incoming_correspondence
-      WHERE id = ${row.id}
-        AND agentId = ${config.agentId}
-        AND memberId = ${memberId}
-        AND BINARY senderEmail = ${row.senderEmail}
-        AND classification = 'THREAD_ADDRESS_MATCH'
-        AND reviewStatus = 'PENDING'
+      SELECT i.id, i.agentId, i.memberId,
+        i.gmailMessageId, i.gmailThreadId, 'queued'
+      FROM skipper_incoming_correspondence i
+      INNER JOIN email_notifications e
+        ON e.id = i.outboundNotificationId
+      WHERE i.id = ${row.id}
+        AND i.agentId = ${config.agentId}
+        AND i.memberId = ${memberId}
+        AND BINARY i.senderEmail = ${row.senderEmail}
+        AND i.classification = 'THREAD_ADDRESS_MATCH'
+        AND i.reviewStatus = 'PENDING'
+        AND ${skipperLegacyIncomingReplyOriginSql()}
       ON DUPLICATE KEY UPDATE incomingId = incomingId
     `));
 
@@ -97,10 +107,21 @@ export async function claimSkipperIncomingReply(
 
   return withSkipperCommercialDb(db => db.transaction(async tx => {
     const [targets] = await tx.execute(sql`
-      SELECT memberId, agentId, gmailThreadId
-      FROM skipper_incoming_reply_queue
-      WHERE incomingId = ${incomingId}
-        AND status = 'queued'
+      SELECT q.memberId, q.agentId, q.gmailThreadId
+      FROM skipper_incoming_reply_queue q
+      INNER JOIN skipper_incoming_correspondence i
+        ON i.id = q.incomingId
+        AND i.agentId = q.agentId
+        AND i.memberId = q.memberId
+        AND i.gmailMessageId = q.gmailMessageId
+        AND i.gmailThreadId = q.gmailThreadId
+      INNER JOIN email_notifications e
+        ON e.id = i.outboundNotificationId
+      WHERE q.incomingId = ${incomingId}
+        AND q.status = 'queued'
+        AND i.classification = 'THREAD_ADDRESS_MATCH'
+        AND i.reviewStatus = 'PENDING'
+        AND ${skipperLegacyIncomingReplyOriginSql()}
       LIMIT 1
     `);
 
@@ -141,15 +162,26 @@ export async function claimSkipperIncomingReply(
     }
 
     const [result] = await tx.execute(sql`
-      UPDATE skipper_incoming_reply_queue
-      SET status = 'processing',
-          claimId = ${claimId},
-          claimedAt = UTC_TIMESTAMP()
-      WHERE incomingId = ${incomingId}
-        AND memberId = ${target.memberId}
-        AND agentId = ${target.agentId}
-        AND gmailThreadId = ${target.gmailThreadId}
-        AND status = 'queued'
+      UPDATE skipper_incoming_reply_queue q
+      INNER JOIN skipper_incoming_correspondence i
+        ON i.id = q.incomingId
+        AND i.agentId = q.agentId
+        AND i.memberId = q.memberId
+        AND i.gmailMessageId = q.gmailMessageId
+        AND i.gmailThreadId = q.gmailThreadId
+      INNER JOIN email_notifications e
+        ON e.id = i.outboundNotificationId
+      SET q.status = 'processing',
+          q.claimId = ${claimId},
+          q.claimedAt = UTC_TIMESTAMP()
+      WHERE q.incomingId = ${incomingId}
+        AND q.memberId = ${target.memberId}
+        AND q.agentId = ${target.agentId}
+        AND q.gmailThreadId = ${target.gmailThreadId}
+        AND q.status = 'queued'
+        AND i.classification = 'THREAD_ADDRESS_MATCH'
+        AND i.reviewStatus = 'PENDING'
+        AND ${skipperLegacyIncomingReplyOriginSql()}
     `);
 
     const outcome = result as unknown as {
@@ -210,6 +242,7 @@ export async function loadClaimedSkipperIncomingReply(
       AND a.expiresAt > UTC_TIMESTAMP()
       AND e.emailType = 'SKIPPER_OUTREACH'
       AND e.status = 'SENT'
+      AND ${skipperLegacyIncomingReplyOriginSql()}
       AND CASE
         WHEN JSON_VALID(e.metadata)
         THEN JSON_UNQUOTE(
