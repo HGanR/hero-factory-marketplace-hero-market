@@ -111,6 +111,11 @@ function normalizeActiveAuthority(
   });
 }
 
+export {
+  normalizeActiveAuthority as
+    normalizeSkipperCampaignActiveTransmissionAuthority,
+};
+
 export function isSkipperCampaignActiveTransmissionAuthority(
   input: unknown
 ): input is SkipperCampaignActiveTransmissionAuthority {
