@@ -241,6 +241,43 @@ function fixture(options = {}) {
       }
     },
 
+    "./skipper-campaign-attempt-reconciliation": {
+      async inspectLockedSkipperCampaignAttemptReconciliation(
+        ...args
+      ) {
+        options.reconciliationCalls?.push(args);
+
+        if (options.reconciliationError) {
+          throw options.reconciliationError;
+        }
+
+        options.afterReconciliation?.(
+          disable,
+          args,
+          { events, queries, pendingCalls }
+        );
+
+        if (
+          Object.hasOwn(options, "reconciliation")
+        ) {
+          return options.reconciliation;
+        }
+
+        return Object.freeze({
+          runId: authority.campaignRunId,
+          ownershipVerified: true,
+          schedulerLockedInTransaction: true,
+          unresolvedAttemptsPresent:
+            options.guardFromLedger === true
+              ? ledger.size > 0
+              : false,
+          ownershipReleaseAllowed: false,
+          automaticRetryAllowed: false,
+          transmissionAuthorized: false
+        });
+      }
+    },
+
     "./skipper-campaign-pending-reservation": {
       async inspectLockedSkipperCampaignPendingReservation(
         ...args
@@ -784,4 +821,256 @@ test("journal is insert-only and has no provider calls", () => {
     source,
     /ON DUPLICATE KEY|INSERT IGNORE|DELETE FROM|UPDATE skipper_campaign_transmission_attempts|fetch\s*\(|messages\/send/
   );
+});
+
+const clearReconciliation = Object.freeze({
+  runId: authority.campaignRunId,
+  ownershipVerified: true,
+  schedulerLockedInTransaction: true,
+  unresolvedAttemptsPresent: false,
+  ownershipReleaseAllowed: false,
+  automaticRetryAllowed: false,
+  transmissionAuthorized: false
+});
+
+test("global reconciliation precedes attempt insertion", async () => {
+  const reconciliationCalls = [];
+
+  const f = fixture({
+    reconciliationCalls,
+
+    afterReconciliation(
+      disable,
+      args,
+      context
+    ) {
+      assert.equal(
+        args[0],
+        context.pendingCalls[0][0]
+      );
+
+      assert.equal(
+        args[1],
+        authority.campaignRunId
+      );
+
+      assert.equal(
+        context.events.at(-1),
+        "pending"
+      );
+
+      assert.equal(
+        context.queries.length,
+        0
+      );
+    }
+  });
+
+  const receipt = await f.run();
+
+  assert.ok(receipt);
+  assert.equal(reconciliationCalls.length, 1);
+  assert.equal(f.queries.length, 1);
+});
+
+test("unresolved attempt prevents new intent insertion", async () => {
+  const f = fixture({
+    reconciliation: {
+      ...clearReconciliation,
+      unresolvedAttemptsPresent: true
+    }
+  });
+
+  await assert.rejects(
+    () => f.run(),
+    /CAMPAIGN_ATTEMPT_RECONCILIATION_REQUIRED/
+  );
+
+  assert.equal(f.queries.length, 0);
+  assert.ok(f.events.includes("rollback"));
+});
+
+test("same-execution unresolved attempt blocks another receipt", async () => {
+  const ledger = new Set();
+
+  const first = fixture({
+    ledger,
+    guardFromLedger: true
+  });
+
+  assert.ok(await first.run());
+
+  const second = fixture({
+    ledger,
+    guardFromLedger: true,
+    attemptId: otherAttemptId
+  });
+
+  await assert.rejects(
+    () => second.run(),
+    /CAMPAIGN_ATTEMPT_RECONCILIATION_REQUIRED/
+  );
+
+  assert.equal(second.queries.length, 0);
+});
+
+test("unrelated unresolved attempt blocks a new reservation attempt", async () => {
+  const ledger = new Set([
+    "reservation:" + reservationFor(8)
+  ]);
+
+  const f = fixture({
+    ledger,
+    guardFromLedger: true
+  });
+
+  await assert.rejects(
+    () => f.run(),
+    /CAMPAIGN_ATTEMPT_RECONCILIATION_REQUIRED/
+  );
+
+  assert.equal(f.queries.length, 0);
+  assert.equal(ledger.size, 1);
+});
+
+for (const evidence of [
+  null,
+  undefined,
+  {},
+  { ...clearReconciliation, runId: otherId },
+  { ...clearReconciliation, ownershipVerified: false },
+  {
+    ...clearReconciliation,
+    schedulerLockedInTransaction: false
+  },
+  {
+    ...clearReconciliation,
+    unresolvedAttemptsPresent: undefined
+  },
+  {
+    ...clearReconciliation,
+    unresolvedAttemptsPresent: "false"
+  },
+  {
+    ...clearReconciliation,
+    unresolvedAttemptsPresent: 0
+  },
+  {
+    ...clearReconciliation,
+    ownershipReleaseAllowed: true
+  },
+  {
+    ...clearReconciliation,
+    automaticRetryAllowed: true
+  },
+  {
+    ...clearReconciliation,
+    transmissionAuthorized: true
+  }
+]) {
+  test(
+    "malformed reconciliation denies intent: " +
+      JSON.stringify(evidence),
+    async () => {
+      const f = fixture({
+        reconciliation: evidence
+      });
+
+      await assert.rejects(
+        () => f.run(),
+        /CAMPAIGN_ATTEMPT_RECONCILIATION_UNAVAILABLE/
+      );
+
+      assert.equal(f.queries.length, 0);
+      assert.ok(f.events.includes("rollback"));
+    }
+  );
+}
+
+test("reconciliation storage failure cannot produce intent", async () => {
+  const f = fixture({
+    reconciliationError: new Error(
+      "Reconciliation unavailable"
+    )
+  });
+
+  await assert.rejects(
+    () => f.run(),
+    /Reconciliation unavailable/
+  );
+
+  assert.equal(f.queries.length, 0);
+});
+
+test("disablement during reconciliation prevents insertion", async () => {
+  const f = fixture({
+    afterReconciliation(disable) {
+      disable();
+    }
+  });
+
+  await assert.rejects(
+    () => f.run(),
+    /CAMPAIGN_EXECUTION_DISABLED/
+  );
+
+  assert.equal(f.queries.length, 0);
+});
+
+test("cancellation during reconciliation prevents insertion", async () => {
+  const controller = new AbortController();
+
+  const f = fixture({
+    afterReconciliation() {
+      controller.abort();
+    }
+  });
+
+  await assert.rejects(() =>
+    f.run(
+      authority,
+      reservationId,
+      controller.signal
+    )
+  );
+
+  assert.equal(f.queries.length, 0);
+});
+
+test("reconciliation receives original cancellation signal", async () => {
+  const controller = new AbortController();
+  const reconciliationCalls = [];
+
+  const f = fixture({
+    reconciliationCalls
+  });
+
+  assert.ok(await f.run(
+    authority,
+    reservationId,
+    controller.signal
+  ));
+
+  assert.equal(
+    reconciliationCalls[0][2],
+    controller.signal
+  );
+});
+
+test("reconciliation runs after pending verification and before mutation", () => {
+  const pendingPosition = source.indexOf(
+    "await inspectLockedSkipperCampaignPendingReservation("
+  );
+
+  const guardPosition = source.indexOf(
+    "await inspectLockedSkipperCampaignAttemptReconciliation("
+  );
+
+  const insertPosition = source.indexOf(
+    "INSERT INTO skipper_campaign_transmission_attempts"
+  );
+
+  assert.ok(pendingPosition >= 0);
+  assert.ok(pendingPosition < guardPosition);
+  assert.ok(guardPosition < insertPosition);
 });

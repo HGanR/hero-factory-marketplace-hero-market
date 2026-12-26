@@ -23,6 +23,10 @@ import {
   inspectLockedSkipperCampaignPendingReservation,
 } from "./skipper-campaign-pending-reservation";
 
+import {
+  inspectLockedSkipperCampaignAttemptReconciliation,
+} from "./skipper-campaign-attempt-reconciliation";
+
 export type CampaignTransmissionAttemptReceipt =
   Readonly<{
     reservationId: string;
@@ -142,6 +146,46 @@ export async function recordSkipperCampaignTransmissionAttempt(
       ) {
         throw new Error(
           "CAMPAIGN_ATTEMPT_EVIDENCE_MISMATCH"
+        );
+      }
+
+      // Pending reservation verification has already
+      // acquired the scheduler fence in this transaction.
+      //
+      // Do not record another transmission intent while
+      // an earlier attempt has unresolved delivery evidence,
+      // including attempts from another execution.
+
+      assertExecution();
+
+      const reconciliation =
+        await inspectLockedSkipperCampaignAttemptReconciliation(
+          transaction,
+          campaignRunId,
+          signal
+        );
+
+      assertExecution();
+
+      if (
+        !reconciliation ||
+        reconciliation.runId !== campaignRunId ||
+        reconciliation.ownershipVerified !== true ||
+        reconciliation.schedulerLockedInTransaction !== true ||
+        typeof reconciliation.unresolvedAttemptsPresent
+          !== "boolean" ||
+        reconciliation.ownershipReleaseAllowed !== false ||
+        reconciliation.automaticRetryAllowed !== false ||
+        reconciliation.transmissionAuthorized !== false
+      ) {
+        throw new Error(
+          "CAMPAIGN_ATTEMPT_RECONCILIATION_UNAVAILABLE"
+        );
+      }
+
+      if (reconciliation.unresolvedAttemptsPresent) {
+        throw new Error(
+          "CAMPAIGN_ATTEMPT_RECONCILIATION_REQUIRED"
         );
       }
 
