@@ -10,9 +10,11 @@ import { getGoogleAgentClientId, getGoogleAgentClientSecret } from "@/lib/agent-
 import { sanitizeTokenRefreshErrorForStorage } from "@/lib/agent-plugins/google-api-errors";
 
 import { getSkipperGoogleConfig } from "@/lib/executive-agent/skipper-google-config";
+import { readSkipperBoundedJson } from "@/lib/executive-agent/skipper-bounded-json";
 
 const SKIPPER_OAUTH_REQUEST_TIMEOUT_MS = 10_000;
 const SKIPPER_OAUTH_TOTAL_TIMEOUT_MS = 45_000;
+const SKIPPER_OAUTH_RESPONSE_LIMIT_BYTES = 65_536;
 
 function skipperRequestSignal(
   parent?: AbortSignal
@@ -42,7 +44,11 @@ async function matchesMailbox(
       redirect: "error",
       signal: profileSignal,
     });
-    const profile = await res.json() as { emailAddress?: string };
+    const profile = await readSkipperBoundedJson(
+      res,
+      SKIPPER_OAUTH_RESPONSE_LIMIT_BYTES,
+      profileSignal
+    ) as { emailAddress?: string };
 
     profileSignal.throwIfAborted();
     signal?.throwIfAborted();
@@ -237,7 +243,16 @@ async function resolveGoogleAccessToken(
     } : {}),
   });
 
-  const json = (await res.json().catch((error) => {
+  const json = (await (
+    dedicated
+      ? readSkipperBoundedJson(
+          res,
+          SKIPPER_OAUTH_RESPONSE_LIMIT_BYTES,
+          refreshSignal,
+          { allowHttpError: true }
+        )
+      : res.json()
+  ).catch((error) => {
     refreshSignal?.throwIfAborted();
 
     if (dedicated) {
@@ -255,8 +270,23 @@ async function resolveGoogleAccessToken(
   refreshSignal?.throwIfAborted();
   signal?.throwIfAborted();
 
+  if (dedicated && (
+    !json ||
+    typeof json !== "object" ||
+    Array.isArray(json)
+  )) {
+    throw new Error("Invalid OAuth response.");
+  }
+
   if (!res.ok || !json.access_token) {
-    const code = sanitizeTokenRefreshErrorForStorage(json.error, res.status);
+    const code = sanitizeTokenRefreshErrorForStorage(
+      dedicated
+        ? (typeof json.error === "string"
+            ? json.error
+            : undefined)
+        : json.error,
+      res.status
+    );
     await runCredentialQuery(async db => {
       signal?.throwIfAborted();
       await db

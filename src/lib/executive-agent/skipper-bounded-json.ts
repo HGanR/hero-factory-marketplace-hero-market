@@ -3,11 +3,17 @@ import "server-only";
 export async function readSkipperBoundedJson(
   response: Response,
   maxBytes: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: Readonly<{
+    allowHttpError?: boolean;
+  }>
 ): Promise<unknown> {
   signal?.throwIfAborted();
 
-  if (!response.ok || !response.body) {
+  if (
+    (!response.ok && options?.allowHttpError !== true) ||
+    !response.body
+  ) {
     throw new Error("Provider response unavailable.");
   }
 
