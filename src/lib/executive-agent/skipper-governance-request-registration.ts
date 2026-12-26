@@ -71,7 +71,14 @@ export async function insertGovernanceRequest(
   signal?.throwIfAborted();
 
   const reviewed = Object.freeze({
-    ...input
+    ...input,
+    ...(input.campaignScope !== undefined
+      ? {
+          campaignScope: Object.freeze({
+            ...input.campaignScope
+          })
+        }
+      : {})
   });
 
   const requestFingerprint =
@@ -146,6 +153,38 @@ export async function insertGovernanceRequest(
   requireSingleInsertion(insertion);
 
   signal?.throwIfAborted();
+
+  if (reviewed.campaignScope !== undefined) {
+    const scope = reviewed.campaignScope;
+
+    const campaignInsertion = await tx.execute(sql`
+      INSERT INTO skipper_campaign_scopes (
+        requestId,
+        requestFingerprint,
+        fingerprintVersion,
+        adminUserId,
+        audience,
+        durationHours,
+        repliesEnabled,
+        notificationsEnabled,
+        createdAt
+      ) VALUES (
+        ${reviewed.requestId},
+        ${requestFingerprint},
+        2,
+        ${reviewed.adminUserId},
+        ${scope.audience},
+        ${scope.durationHours},
+        ${scope.replies ? 1 : 0},
+        ${scope.notify ? 1 : 0},
+        UTC_TIMESTAMP()
+      )
+    `);
+
+    requireSingleInsertion(campaignInsertion);
+
+    signal?.throwIfAborted();
+  }
 
   return Object.freeze({
     requestId: reviewed.requestId,

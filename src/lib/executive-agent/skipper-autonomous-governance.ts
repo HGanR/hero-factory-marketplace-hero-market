@@ -110,6 +110,12 @@ export async function executeRegisteredGovernanceRequest(
 
   const reviewed = Object.freeze({ ...input });
 
+  // Campaign execution remains unavailable until
+  // generation binding and worker enforcement are installed.
+  if (reviewed.campaignScope !== undefined) {
+    reject("CAMPAIGN_EXECUTION_NOT_READY", 409);
+  }
+
   createGovernanceFingerprint(reviewed);
 
   signal?.throwIfAborted();
