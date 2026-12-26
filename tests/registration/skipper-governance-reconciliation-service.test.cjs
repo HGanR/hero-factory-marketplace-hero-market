@@ -1674,20 +1674,29 @@ function persistentLifecycleAdapter(
 }
 
 for (const action of ["suspend", "resume", "revoke"]) {
-  test(action + " requires original grant verification", async () => {
+  test(action + " verifies original grant and lifecycle continuity", async () => {
     const lifecycle = persistentLifecycleFixture(action);
     const f = persistentLifecycleAdapter(lifecycle);
 
-    await assert.rejects(
-      f.run(1, lifecycle.input),
-      /CAMPAIGN_ORIGINAL_GRANT_VERIFICATION_REQUIRED/
-    );
+    const receipt = await f.run(1, lifecycle.input);
+
+    assert.equal(receipt.status, "committed");
+    assert.equal(receipt.auditVerified, true);
+    assert.equal(receipt.terminal, true);
+    assert.equal(receipt.requestId, lifecycle.input.requestId);
+    assert.equal(receipt.action, lifecycle.input.action);
+    assert.equal(receipt.resultingAuthorityGeneration, resultingGeneration);
+    assert.equal(Object.isFrozen(receipt), true);
+
+    for (const field of ["execute", "retry", "executionEnabled", "authorized"]) {
+      assert.equal(Object.hasOwn(receipt, field), false);
+    }
 
     assert.equal(f.state.connections, 1);
     assert.equal(f.state.transactions, 1);
     assert.equal(f.state.queries.length, 7);
-    assert.equal(f.state.committed, false);
-    assert.equal(f.state.rolledBack, true);
+    assert.equal(f.state.committed, true);
+    assert.equal(f.state.rolledBack, false);
 
     const query = f.state.queries[3];
 
@@ -1821,16 +1830,25 @@ test("lifecycle binding order cannot alter campaign identity", async () => {
     [...lifecycle.bindings].reverse()
   );
 
-  await assert.rejects(
-    f.run(1, lifecycle.input),
-    /CAMPAIGN_ORIGINAL_GRANT_VERIFICATION_REQUIRED/
-  );
+  const receipt = await f.run(1, lifecycle.input);
+
+  assert.equal(receipt.status, "committed");
+  assert.equal(receipt.auditVerified, true);
+  assert.equal(receipt.terminal, true);
+  assert.equal(receipt.requestId, lifecycle.input.requestId);
+  assert.equal(receipt.action, lifecycle.input.action);
+  assert.equal(receipt.resultingAuthorityGeneration, resultingGeneration);
+  assert.equal(Object.isFrozen(receipt), true);
+
+  for (const field of ["execute", "retry", "executionEnabled", "authorized"]) {
+    assert.equal(Object.hasOwn(receipt, field), false);
+  }
 
   assert.equal(f.state.connections, 1);
   assert.equal(f.state.transactions, 1);
   assert.equal(f.state.queries.length, 7);
-  assert.equal(f.state.committed, false);
-  assert.equal(f.state.rolledBack, true);
+  assert.equal(f.state.committed, true);
+  assert.equal(f.state.rolledBack, false);
 });
 
 test("lifecycle storage failure never retries", async () => {
@@ -2053,11 +2071,7 @@ for (const [field, value] of [
 
       await assert.rejects(
         f.run(1, lifecycle.input),
-        error =>
-          error != null &&
-          !String(error.message).includes(
-            "CAMPAIGN_ORIGINAL_GRANT_VERIFICATION_REQUIRED"
-          )
+        /INVALID_GOVERNANCE_RECONCILIATION_EVIDENCE/
       );
 
       assertOriginalGrantRollback(f, 6);

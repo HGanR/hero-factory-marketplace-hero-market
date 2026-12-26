@@ -750,11 +750,9 @@ export async function reconcileGovernanceRequest(
 
             signal?.throwIfAborted();
 
-            // Retain the reconciliation interlock until
-            // dedicated original grant tests are installed.
-            throw new Error(
-              "CAMPAIGN_ORIGINAL_GRANT_VERIFICATION_REQUIRED"
-            );
+            // Original campaign authorization and lifecycle
+            // continuity independently verified.
+            // Reconciliation does not authorize execution.
           }
 
           signal?.throwIfAborted();
