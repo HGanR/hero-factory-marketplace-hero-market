@@ -195,6 +195,7 @@ export function ExecutiveCommandHudContent(props: ExecutiveCommandHudContentProp
     case "new_registrations":
       return (
         <ExecutiveVoiceOperationsPanel
+          registrationFocused={activePromptId === "new_registrations"}
           refreshSignal={props.voiceOpsRefreshSeq}
           phoneQueueRevealed={props.voicePhoneQueueRevealed}
           pendingInboxAudio={props.voicePendingInboxAudio}

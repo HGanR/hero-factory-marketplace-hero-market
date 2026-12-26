@@ -19,7 +19,7 @@ function fixture(overrides: Partial<ConversationDependencies> = {}) {
   const deps: ConversationDependencies = {
     liveGovernance: true, registrationDeliveryConfigured: true,
     readStatus: async () => { calls.push("status"); return snapshot; },
-    readCounts: async () => { calls.push("counts"); return { pending: 20, verifiedEligible: 8, queuedEligible: 6, matchedResponses: 2 }; },
+    readCounts: async () => { calls.push("counts"); return { pending: 20, total: 74, today: 3, approved: 54, verifiedEligible: 8, queuedEligible: 6, matchedResponses: 2, contacted: 4, generatedAt: "2026-12-25T00:00:00.000Z" }; },
     commit: async decision => { calls.push(decision); return { requestId: id, auditId: audit, expiresAfter: 1890000000 }; },
     ...overrides
   };
@@ -65,12 +65,13 @@ test("direct control is scoped to the two existing standing workflows", () => {
   assert.deepEqual(command("Skipper, revoke incoming replies."), {kind:"control",action:"revoke",workflows:["incoming_reply"]});
   assert.equal(command("Could you suspend all correspondence?").kind,"clarify");
 });
-test("preview never reads or writes for a campaign grant", async () => {
+test("pending campaign preview reads only the actual audience counts", async () => {
   const {deps,calls} = fixture({liveGovernance:false});
   const result = await dispatchSkipperConversationCommand(command(exact),deps,false);
   assert.equal(result.status, "preview");
   assert.match(result.answer,/72-hour.*existing pending accounts.*replies.*notifications/);
-  assert.deepEqual(calls,[]);
+  assert.match(result.answer,/Pending accounts: 20.*Total registered: 74/);
+  assert.deepEqual(calls,["counts"]);
 });
 test("dry run never writes even with live configuration", async () => {
   const {deps,calls} = fixture();
@@ -131,5 +132,37 @@ test("conflicting standing grant cannot be replaced by conversational repetition
   const active:ConversationSnapshot={...snapshot,authorizations:[{workflow:"registration_outreach",status:"active",executiveOwnershipConfirmed:true,authorization:{authorityGeneration:id,expiresAfter:1890000000}}]};
   const {deps,calls}=fixture({readStatus:async()=>active});
   assert.equal((await dispatchSkipperConversationCommand(command(future),deps,false)).status,"blocked");
+  assert.deepEqual(calls,[]);
+});
+
+
+test("exact reported orchestration prompt recognizes pending registered accounts without asking for an audience", async () => {
+  const prompt = "Skipper, I'm authorizing you to conduct email outreach to all pending registered accounts for the next 72 hours. Respond to their questions based on their individual needs and notify me when responses are received.";
+  const parsed = command(prompt);
+  assert.deepEqual(parsed, {kind:"grant",audience:"pending_accounts",durationHours:72,replies:true,notify:true});
+  const {deps,calls}=fixture({liveGovernance:false});
+  const outcome=await dispatchSkipperConversationCommand(parsed,deps,false);
+  assert.equal(outcome.status,"preview");
+  assert.match(outcome.answer,/72-hour.*existing pending accounts/);
+  assert.match(outcome.answer,/Pending accounts: 20/);
+  assert.doesNotMatch(outcome.answer,/which audience/i);
+  assert.deepEqual(calls,["counts"]);
+});
+
+test("missing optional correspondence evidence preserves actual registration totals, not fabricated zeros",async()=>{
+  const {deps,calls}=fixture();
+  const outcome=await dispatchSkipperConversationCommand(command(exact),{...deps,readCounts:async()=>({
+    total:20,today:0,pending:20,approved:0,verifiedEligible:null,queuedEligible:null,matchedResponses:null,contacted:null,generatedAt:"2026-12-25T00:00:00.000Z"
+  })},true);
+  assert.match(outcome.answer,/Pending accounts: 20/);
+  assert.match(outcome.answer,/New registrations today \(UTC\): 0/);
+  assert.match(outcome.answer,/outreach preflight: unavailable/);
+  assert.deepEqual(calls,[]);
+});
+test("unavailable registration data does not claim a zero audience or dispatch a write",async()=>{
+  const {deps,calls}=fixture({readCounts:async()=>{throw new Error("offline")}});
+  const outcome=await dispatchSkipperConversationCommand(command(exact),deps,true);
+  assert.match(outcome.answer,/counts could not be verified/);
+  assert.doesNotMatch(outcome.answer,/Pending accounts: 0/);
   assert.deepEqual(calls,[]);
 });

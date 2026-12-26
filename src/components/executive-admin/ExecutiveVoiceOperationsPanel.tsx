@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ExecutiveCollapsibleTile, ExecutiveEmbeddedStack } from "./ExecutiveCollapsibleTile";
+import type { RegistrationAudienceCounts } from "@/lib/executive-agent/skipper-registration-audience-types";
 import type { VoiceOperationalSnapshot } from "@/lib/executive-agent/executive-voice-operational-types";
 import { formatExecutiveInboxTimestamp } from "@/components/executive-inbox/ExecutiveInboxAttachmentsBlock";
 
@@ -15,6 +16,7 @@ type InboxAudioAction = {
 
 type Props = {
   refreshSignal?: number;
+  registrationFocused?: boolean;
   phoneQueueRevealed?: boolean;
   pendingInboxAudio?: InboxAudioAction | null;
   onPlayInboxAudio?: (action: InboxAudioAction) => void;
@@ -22,11 +24,15 @@ type Props = {
 
 export function ExecutiveVoiceOperationsPanel({
   refreshSignal = 0,
+  registrationFocused = false,
   phoneQueueRevealed = false,
   pendingInboxAudio = null,
   onPlayInboxAudio,
 }: Props) {
   const [snapshot, setSnapshot] = useState<VoiceOperationalSnapshot | null>(null);
+  const [audience, setAudience] = useState<RegistrationAudienceCounts | null>(null);
+  const [audienceLoading, setAudienceLoading] = useState(true);
+  const [audienceError, setAudienceError] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [phoneRevealRequested, setPhoneRevealRequested] = useState(false);
@@ -44,6 +50,7 @@ export function ExecutiveVoiceOperationsPanel({
       if (!r.ok) throw new Error(j.error ?? "Failed to load voice operations");
       setSnapshot(j);
     } catch (e) {
+      setSnapshot(null);
       setError(e instanceof Error ? e.message : "Load failed");
     } finally {
       setLoading(false);
@@ -53,6 +60,28 @@ export function ExecutiveVoiceOperationsPanel({
   useEffect(() => {
     void load();
   }, [load, refreshSignal]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setAudience(null);
+    setAudienceLoading(true);
+    setAudienceError(false);
+    void (async () => {
+      try {
+        const response = await fetch("/api/admin/executive-agent/registration-audience", {
+          credentials: "include", cache: "no-store", signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("Registration counts unavailable");
+        const counts = await response.json() as RegistrationAudienceCounts;
+        if (!controller.signal.aborted) setAudience(counts);
+      } catch {
+        if (!controller.signal.aborted) setAudienceError(true);
+      } finally {
+        if (!controller.signal.aborted) setAudienceLoading(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [refreshSignal, registrationFocused]);
 
   useEffect(() => {
     if (phoneQueueRevealed) setPhoneRevealRequested(true);
@@ -197,16 +226,49 @@ export function ExecutiveVoiceOperationsPanel({
         ) : null}
       </ExecutiveCollapsibleTile>
 
-      <ExecutiveCollapsibleTile title="New Registrations" subtitle="Today's sign-ups (PII masked)">
+      <ExecutiveCollapsibleTile
+        title="New Registrations"
+        subtitle="Registration totals & pending outreach audience"
+        defaultCollapsed={!registrationFocused}
+        expandOnSignal={registrationFocused ? 1 : 0}
+        badge={<span className="font-mono text-[10px] text-cyan-200">{audience ? `${audience.pending} pending` : "— pending"}</span>}
+      >
+        <div className="mb-3 grid grid-cols-2 gap-2" aria-live="polite">
+          {([
+            ["New today (UTC)", audience?.today],
+            ["Total registered", audience?.total],
+            ["Pending accounts", audience?.pending],
+            ["Approved accounts", audience?.approved],
+            ["Verified outreach preflight", audience?.verifiedEligible],
+            ["Pending with sent record", audience?.contacted],
+          ] as const).map(([label, value]) => (
+            <div key={label} className="rounded-lg border border-violet-300/20 bg-gradient-to-br from-violet-400/10 to-cyan-400/5 p-2 shadow-[inset_0_0_12px_rgba(100,170,255,0.06)] backdrop-blur-md transition hover:border-cyan-300/50">
+              <div className="text-[10px] text-slate-300">{label}</div>
+              <div className="mt-1 font-mono text-xl text-cyan-100">{value ?? "—"}</div>
+            </div>
+          ))}
+        </div>
+        {audienceLoading ? <p className="mb-2 text-[10px] text-slate-400">Loading registration counts…</p> : null}
+        {audienceError ? <p className="mb-2 text-[10px] text-amber-200">Registration counts unavailable. Do not interpret dashes as zero.</p> : null}
+        {audience ? (
+          <div className="mb-3 space-y-1 text-[10px] text-slate-400">
+            <p>Same pending-account audience as <a href="/admin" className="text-cyan-200 underline">Admin → Pending Accounts</a>. All-time counts include prior registrations.</p>
+            <p>Outreach preflight excludes unverified, suppressed and previously contacted accounts. These counts are not sending authority.</p>
+            {audience.verifiedEligible === null ? <p className="text-amber-200">Outreach preflight records unavailable.</p> : null}
+            <p>Updated {formatExecutiveInboxTimestamp(audience.generatedAt)} · Today uses UTC.</p>
+          </div>
+        ) : null}
         {snapshot?.visitorsToday != null && snapshot.visitorsToday > 0 ? (
           <p className="mb-2 text-[10px] text-slate-400">
             Site visitors today: <span className="font-mono text-slate-200">{snapshot.visitorsToday}</span>
           </p>
         ) : null}
-        {!snapshot?.registrations.length ? (
-          <p className="text-xs text-slate-500">No new registrations today.</p>
+        {!snapshot ? (
+          <p className="text-xs text-slate-500">{loading ? "Loading today's registration details…" : "Today's registration details unavailable."}</p>
+        ) : !snapshot.registrations.length ? (
+          <p className="text-xs text-slate-500">{audience && audience.today > 0 ? "Registration details are refreshing." : "No new registrations today."}</p>
         ) : (
-          <ul className="space-y-2 text-xs">
+          <ul className="space-y-2 text-xs" aria-label="Latest 50 registrations today">
             {snapshot.registrations.map((r) => (
               <li key={r.userId} className="rounded-lg border border-slate-700/50 bg-slate-900/40 px-2 py-2">
                 <div className="flex justify-between gap-2">

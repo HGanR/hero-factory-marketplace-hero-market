@@ -5,13 +5,13 @@
  */
 export type SkipperConversationCommand =
   | { kind: "status" }
-  | { kind: "clarify"; answer: string }
+  | { kind: "clarify"; answer: string; audience?: "pending_accounts" }
   | { kind: "grant"; audience: "pending_accounts" | "future_enrollments"; durationHours: number; replies: boolean; notify: boolean }
   | { kind: "control"; action: "suspend" | "revoke"; workflows: readonly ("registration_outreach" | "incoming_reply")[] };
 
 const correspondence = /\b(?:outreach|reach[ -]?out|correspondence|emails?|incoming repl(?:y|ies)|registration(?:s)?|pending accounts?|registered participants?)\b/;
 const campaign = /\b(?:outreach|reach[ -]?out|correspondence|emails?)\b/;
-const pending = /\b(?:pending (?:accounts?|participants?|registrations?|members?)|(?:already|previously) registered (?:accounts?|participants?|members?)|existing (?:registered )?(?:accounts?|participants?|members?))\b/;
+const pending = /\b(?:pending (?:registered )?(?:accounts?|participants?|registrations?|members?)|(?:already|previously) registered (?:accounts?|participants?|members?)|existing (?:registered )?(?:accounts?|participants?|members?))\b/;
 const future = /\b(?:newly enrolled registrations|future enrollments|new enrollments|newly enrolled participants)\b/;
 const explicit = /\b(?:i authorize you|i am authorizing you|i'm authorizing you|i hereby authorize you|i grant you authority)\b/;
 

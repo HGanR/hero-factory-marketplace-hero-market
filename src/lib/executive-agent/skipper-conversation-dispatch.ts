@@ -1,4 +1,5 @@
 import type { SkipperConversationCommand } from "./skipper-conversation-command";
+import type { RegistrationAudienceCounts } from "./skipper-registration-audience-types";
 
 type Workflow = "registration_outreach" | "incoming_reply";
 type Entry = {
@@ -11,7 +12,7 @@ export type ConversationSnapshot = {
   authorizations: readonly Entry[];
   executionFlags: { automaticCorrespondence: boolean; autonomousCorrespondence: boolean; emailVerification: boolean; scheduler: boolean; outreachSend: boolean };
 };
-export type CampaignCounts = { pending: number; verifiedEligible: number; queuedEligible: number; matchedResponses: number };
+export type CampaignCounts = RegistrationAudienceCounts;
 export type ConversationDecision = {
   workflow: Workflow;
   action: "grant" | "suspend" | "revoke";
@@ -53,9 +54,13 @@ function statusLine(snapshot: ConversationSnapshot): string {
 async function describeCounts(read: ConversationDependencies["readCounts"]) {
   try {
     const c = await read();
-    return "Pending accounts: " + c.pending + ". Consent-verified, unsuppressed pending accounts: " + c.verifiedEligible +
-      ". Eligible pending accounts already in the outreach queue: " + c.queuedEligible +
-      ". Matched incoming messages stored for pending accounts: " + c.matchedResponses +
+    const display = (n: number | null) => n === null ? "unavailable" : String(n);
+    return "Pending accounts: " + c.pending + " (same audience as Admin Pending Accounts). Total registered: " + c.total +
+      ". New registrations today (UTC): " + c.today + ". Approved accounts: " + c.approved +
+      ". Consent-verified pending accounts available for outreach preflight: " + display(c.verifiedEligible) +
+      ". Eligible pending accounts already in the outreach queue: " + display(c.queuedEligible) +
+      ". Pending accounts with a stored sent outreach record: " + display(c.contacted) +
+      ". Matched incoming messages stored for pending accounts: " + display(c.matchedResponses) +
       ". These are stored records, not proof of a running campaign or successful delivery.";
   } catch {
     return "Current participant and response counts could not be verified.";
@@ -71,9 +76,9 @@ export async function dispatchSkipperConversationCommand(
   deps: ConversationDependencies,
   dryRun: boolean
 ): Promise<ConversationOutcome> {
-  if (command.kind === "clarify") return { status: "clarify", answer: command.answer };
+  if (command.kind === "clarify") return { status: "clarify", answer: command.answer + (command.audience === "pending_accounts" ? " " + await describeCounts(deps.readCounts) : "") };
 
-  // Preview authorization commands are testable even without a database.
+  // Pending-account preflight is read-only even in preview/dry-run.
   // No registration or execution is permitted in preview/dry-run.
   if (command.kind !== "status" && (dryRun || !deps.liveGovernance)) {
     if (command.kind === "grant") {
@@ -83,7 +88,7 @@ export async function dispatchSkipperConversationCommand(
         answer: "Understood: " + command.durationHours + "-hour outreach authorization for " + subject +
           (command.replies ? ", including replies" : "") + (command.notify ? " and executive notifications" : "") +
           ". Preview only: no authorization has been granted and no email was sent." +
-          (command.audience === "pending_accounts" ? " The current registration worker excludes prior enrollments; incoming reply and notification execution are not enabled for this cohort." : "")
+          (command.audience === "pending_accounts" ? " The current registration worker excludes prior enrollments; incoming reply and notification execution are not enabled for this cohort. " + await describeCounts(deps.readCounts) : "")
       };
     }
     return { status: "preview", answer: "Understood: " + command.action + " " + command.workflows.map(label).join(" and ") +

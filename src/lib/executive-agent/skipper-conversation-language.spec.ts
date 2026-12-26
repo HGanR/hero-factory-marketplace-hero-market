@@ -103,3 +103,31 @@ test("switching audience does not inherit the prior duration or reply permission
   const result=understand("Newly enrolled registrations",previous);
   assert.deepEqual(result?.plan,{audience:"future_enrollments",durationHours:null,replies:false,notify:false});
 });
+
+
+test("pending registered accounts is an explicit audience in both voice and typed wording",()=>{
+  for (const s of [
+    "Skipper, I'm authorizing you to conduct email outreach to all pending registered accounts for the next 72 hours. Respond to their questions based on their individual needs and notify me when responses are received.",
+    "Please message all pending registered accounts for three days",
+    "Reach out to everyone awaiting account approval for seventy-two hours"
+  ]) {
+    const result=understand(s);
+    assert.equal(result?.plan?.audience,"pending_accounts",s);
+    assert.equal(result?.plan?.durationHours,72,s);
+  }
+});
+test("simple request for all pending accounts asks only for missing duration",()=>{
+  const result=understand("Skipper, message all pending accounts");
+  assert.equal(result?.plan?.audience,"pending_accounts");
+  assert.equal(result?.command.kind,"clarify");
+  if(result?.command.kind==="clarify"){
+    assert.equal(result.command.audience,"pending_accounts");
+    assert.match(result.command.answer,/How long/);
+    assert.doesNotMatch(result.command.answer,/Which audience/);
+  }
+});
+test("mixed audiences still require clarification",()=>{
+  const result=understand("Email all pending registered accounts and future enrollments for 72 hours");
+  assert.equal(result?.command.kind,"clarify");
+  assert.equal(result?.direct,false);
+});
