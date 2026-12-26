@@ -1438,9 +1438,73 @@ async function executeSkipperMemberOutreach(
       ) {
         throw new Error("Outreach finalization failed.");
       }
+      if (campaignAuthority) {
+        // Provider acceptance is already persisted.
+        // Queue completion is accounting, not authorization
+        // to transmit another message.
+        try {
+          const {
+            finalizeSkipperCampaignRegistration
+          } = await import(
+            "./skipper-campaign-registration-finalization"
+          );
+
+          const completed =
+            await finalizeSkipperCampaignRegistration(
+              campaignAuthority,
+              reservationId
+            );
+
+          if (completed !== true) {
+            throw new Error(
+              "CAMPAIGN_QUEUE_COMPLETION_UNCONFIRMED"
+            );
+          }
+        } catch {
+          // Preserve confirmed SENT notification evidence.
+          // Never reset the reservation or repeat transmission.
+          return {
+            ok: false,
+            status: "failed",
+            message:
+              "Gmail acceptance recorded. Campaign queue completion requires reconciliation. Do not resend.",
+            data: {
+              reservationId,
+              gmailMessageId: result.id,
+              campaignRequestId:
+                campaignAuthority.campaignRequestId,
+              authorityGeneration:
+                campaignAuthority.authorityGeneration,
+              providerAccepted: true,
+              queueCompletionConfirmed: false,
+              reconciliationRequired: true,
+            },
+          };
+        }
+
+        return {
+          ok: true,
+          status: "executed",
+          message:
+            "Gmail accepted the campaign message and queue completion was confirmed.",
+          data: {
+            reservationId,
+            gmailMessageId: result.id,
+            campaignRequestId:
+              campaignAuthority.campaignRequestId,
+            authorityGeneration:
+              campaignAuthority.authorityGeneration,
+            providerAccepted: true,
+            queueCompletionConfirmed: true,
+            reconciliationRequired: false,
+          },
+        };
+      }
+
       return { ok: true, status: "executed", message: "Gmail accepted the approved message.", data: { reservationId, gmailMessageId: result.id } };
     } catch {
-      // Preserve PENDING reservation on any ambiguous outcome. Never retry automatically.
+      // Preserve existing reservation evidence on any ambiguous
+      // outcome. Never retry transmission automatically.
       return { ok: false, status: "failed", message: "Transmission outcome requires manual reconciliation. Do not resend.", data: { reservationId } };
     }
 }
