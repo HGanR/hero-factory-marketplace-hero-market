@@ -19,6 +19,7 @@ export const VoiceTurnBodySchema = z.object({
   transcript: z.string().min(1).max(16_000),
   mode: z.enum(["read", "plan", "write_request"]).default("read"),
   dryRun: z.boolean().optional(),
+  correspondenceContextId: z.string().uuid().optional(),
   selectedClientId: z.string().uuid().optional().nullable(),
   selectedCampaignId: z.string().uuid().optional().nullable(),
   selectedAgents: z.array(agentKeyEnum).max(8).optional(),

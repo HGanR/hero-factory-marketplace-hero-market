@@ -14,7 +14,7 @@ import { ExecutiveCommandPromptSelector } from "./ExecutiveCommandPromptSelector
 import { ExecutiveSkipperCommandStage } from "./ExecutiveSkipperCommandStage";
 import { ExecutiveCommandHudContent } from "./ExecutiveCommandHudContent";
 import { ExecutiveBentleyCampaignProvider } from "./ExecutiveBentleyCampaignProvider";
-import { parseSkipperConversationCommand } from "@/lib/executive-agent/skipper-conversation-command";
+import { isSkipperCorrespondenceCandidate } from "@/lib/executive-agent/skipper-conversation-language";
 import { tryExecutiveBentleyVoiceBridge } from "@/lib/revenue-os/executive-bentley-voice-bridge";
 import type { ExecutiveOrbCanvasProps } from "./ExecutiveOrbCanvas";
 import type { ExecutiveVoiceDiagnostics } from "./VoiceCommandDiagnosticsPanel";
@@ -154,6 +154,7 @@ function pickMediaRecorderMimeType(): string | undefined {
 }
 
 type ChatResult = {
+  correspondenceContextId?: string;
   answer?: string;
   insights?: Array<{ title: string; detail: string }>;
   recommendedActions?: Array<{ title: string; description: string }>;
@@ -1666,6 +1667,7 @@ export function ExecutiveAgentDashboard() {
   }, [loadAgentIntel]);
 
   const trustConversationRef = useRef<TrustConversation|null>(null);
+  const correspondenceContextRef = useRef<string | undefined>(undefined);
   const handleTrustConversation = useCallback(async (message:string):Promise<string|null> => {
     if (!trustConversationRef.current && !isTrustDelegationRequest(message)) return null;
     if (dryRun) return "Dry run: JARVA intake is available. Disable dry run to begin the draft assignment.";
@@ -1762,7 +1764,10 @@ export function ExecutiveAgentDashboard() {
     setChatError(null);
     setActivityFeed((prev) => ["You — command submitted", ...prev].slice(0, 24));
     try {
-      const trustAnswer = parseSkipperConversationCommand(p) ? null : await handleTrustConversation(p);
+      const contextId = correspondenceContextRef.current;
+      correspondenceContextRef.current = undefined;
+      const correspondenceCommand = !trustConversationRef.current && !isTrustDelegationRequest(p) && isSkipperCorrespondenceCandidate(p, !!contextId);
+      const trustAnswer = correspondenceCommand ? null : await handleTrustConversation(p);
       if (trustAnswer !== null) {
         setChatResult({answer:trustAnswer} as ChatResult);
         setHudSummary(trustAnswer);
@@ -1775,6 +1780,7 @@ export function ExecutiveAgentDashboard() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           prompt: p,
+          ...(correspondenceCommand && contextId ? {correspondenceContextId: contextId} : {}),
           mode: "read",
           dryRun,
           selectedAgents,
@@ -1787,6 +1793,7 @@ export function ExecutiveAgentDashboard() {
       const j = (await r.json().catch(() => ({}))) as ChatResult & { error?: string; message?: string };
       if (!r.ok) throw new Error(j.message ?? j.error ?? "Chat failed");
       setChatResult(j);
+      correspondenceContextRef.current = j.correspondenceContextId;
       if (j.plannerMeta?.voiceOperationalData?.correspondenceCommand) {
         setActiveSubjectId("command_center");
         setActiveCommandPromptId("new_registrations");
@@ -1939,7 +1946,9 @@ export function ExecutiveAgentDashboard() {
       // Private intake is intercepted before general transcript or diagnostic retention.
       const orchStarted = performance.now();
       try {
-        const correspondenceCommand = parseSkipperConversationCommand(transcriptText);
+        const contextId = correspondenceContextRef.current;
+        correspondenceContextRef.current = undefined;
+        const correspondenceCommand = !trustConversationRef.current && !isTrustDelegationRequest(transcriptText) && isSkipperCorrespondenceCandidate(transcriptText, !!contextId);
         const trustAnswer = correspondenceCommand ? null : await handleTrustConversation(transcriptText);
         if (trustAnswer !== null) {
           setHudSummary(trustAnswer);
@@ -1986,6 +1995,7 @@ export function ExecutiveAgentDashboard() {
           body: JSON.stringify({
             sessionId: voiceSession?.sessionId,
             transcript: transcriptText,
+            ...(correspondenceCommand && contextId ? {correspondenceContextId: contextId} : {}),
             mode: "read",
             dryRun,
             selectedClientId: clientIdTrim || undefined,
@@ -2003,6 +2013,7 @@ export function ExecutiveAgentDashboard() {
           plannerMeta?: ChatResult["plannerMeta"] & Record<string, unknown>;
         };
         if (!r.ok) throw new Error(j.error ?? "Voice turn failed");
+        correspondenceContextRef.current = j.correspondenceContextId;
         const answer = typeof j.answer === "string" ? j.answer : "";
         const promptFromVoice = resolveExecutiveCommandPromptFromVoice(transcriptText);
         const opKind = resolveVoiceOperationalQuery(transcriptText);

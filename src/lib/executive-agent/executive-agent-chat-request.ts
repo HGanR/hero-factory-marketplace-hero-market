@@ -25,6 +25,7 @@ export const ExecutiveChatBodySchema = z.object({
   selectedCampaignId: z.string().uuid().optional().nullable(),
   requestedTool: z.string().max(120).optional().nullable(),
   dryRun: z.boolean().optional(),
+  correspondenceContextId: z.string().uuid().optional(),
   selectedAgents: z.array(agentKeyEnum).max(8).optional(),
   selectedTimeRange: z.enum(EXECUTIVE_TIME_RANGES).optional(),
   dashboardMode: z.enum(EXECUTIVE_DASHBOARD_MODES).optional(),

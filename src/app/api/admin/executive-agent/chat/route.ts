@@ -1,10 +1,10 @@
-import { handleSkipperConversationTurn } from "@/lib/executive-agent/skipper-conversation-service";
+import { handleSkipperConversationTurn, recoverSkipperCorrespondenceContext } from "@/lib/executive-agent/skipper-conversation-service";
 import { NextRequest, NextResponse } from "next/server";
 import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id";
 import { getSchemaDb as getDb } from "@/lib/db";
 import { ExecutiveChatBodySchema } from "@/lib/executive-agent/executive-agent-chat-request";
 import { runExecutiveOrchestrator } from "@/lib/executive-agent/executive-agent-orchestrator";
-import { insertExecutiveQuestionHistory } from "@/lib/executive-agent/executive-question-history-store";
+import { insertExecutiveQuestionHistory, listExecutiveQuestionHistory } from "@/lib/executive-agent/executive-question-history-store";
 import { z } from "zod";
 import {
   evaluateWorkforceDryRun,
@@ -35,7 +35,14 @@ export async function POST(req: NextRequest) {
     }
 
     const db = await getDb();
+    const context = body.correspondenceContextId
+      ? recoverSkipperCorrespondenceContext(
+          (await listExecutiveQuestionHistory(db, adminUserId, 1).catch(() => []))[0],
+          body.correspondenceContextId,
+        )
+      : null;
     const conversation = await handleSkipperConversationTurn({
+      context, contextRequested: !!body.correspondenceContextId,
       prompt: body.prompt, adminUserId, dryRun: body.dryRun === true,
       sameOrigin: req.headers.get("origin") === req.nextUrl.origin, signal: req.signal,
     });
@@ -52,8 +59,9 @@ export async function POST(req: NextRequest) {
       dashboardMode: body.dashboardMode ?? null,
       source: "chat",
     });
+    let historyId: string | undefined;
     try {
-      await insertExecutiveQuestionHistory(db, {
+      historyId = await insertExecutiveQuestionHistory(db, {
         adminUserId,
         source: "chat",
         question: body.prompt,
@@ -66,7 +74,10 @@ export async function POST(req: NextRequest) {
     } catch {
       /* non-fatal */
     }
-    return NextResponse.json(result);
+    return NextResponse.json({
+      ...result,
+      ...(historyId && result.plannerMeta.voiceOperationalData?.correspondencePlan ? {correspondenceContextId: historyId} : {}),
+    });
   } catch (e) {
     if (e instanceof z.ZodError) {
       return NextResponse.json({ error: "INVALID_REQUEST", issues: e.flatten() }, { status: 400 });

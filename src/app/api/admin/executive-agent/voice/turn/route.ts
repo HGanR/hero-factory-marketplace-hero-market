@@ -1,4 +1,4 @@
-import { handleSkipperConversationTurn } from "@/lib/executive-agent/skipper-conversation-service";
+import { handleSkipperConversationTurn, recoverSkipperCorrespondenceContext } from "@/lib/executive-agent/skipper-conversation-service";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getExecutiveAdminUserId } from "@/lib/admin/get-executive-admin-user-id";
@@ -12,7 +12,7 @@ import {
   persistExecutiveVoiceSessionStart,
 } from "@/lib/executive-agent/executive-agent-voice-store";
 import { VoiceTurnBodySchema } from "@/lib/executive-agent/executive-agent-voice-request";
-import { insertExecutiveQuestionHistory } from "@/lib/executive-agent/executive-question-history-store";
+import { insertExecutiveQuestionHistory, listExecutiveQuestionHistory } from "@/lib/executive-agent/executive-question-history-store";
 import { insertSkipperLearningEvent } from "@/lib/executive-agent/skipper-learning-store";
 import { startExecutiveVoiceSessionPayload } from "@/lib/executive-agent/executive-voice-provider";
 import {
@@ -119,7 +119,14 @@ export async function POST(req: NextRequest) {
 
     let result: ExecutiveOrchestratorResult;
 
+    const context = body.correspondenceContextId
+      ? recoverSkipperCorrespondenceContext(
+          (await listExecutiveQuestionHistory(db, adminUserId, 1).catch(() => []))[0],
+          body.correspondenceContextId,
+        )
+      : null;
     const conversation = await handleSkipperConversationTurn({
+      context, contextRequested: !!body.correspondenceContextId,
       prompt: transcript, adminUserId, dryRun: body.dryRun === true,
       sameOrigin: req.headers.get("origin") === req.nextUrl.origin, signal: req.signal,
     });
@@ -244,8 +251,9 @@ export async function POST(req: NextRequest) {
       return null;
     });
 
+    let historyId: string | undefined;
     try {
-      await insertExecutiveQuestionHistory(db, {
+      historyId = await insertExecutiveQuestionHistory(db, {
         adminUserId,
         source: "voice",
         question: body.transcript,
@@ -277,6 +285,7 @@ export async function POST(req: NextRequest) {
       sessionId,
       pendingVoiceIntent,
       ...result,
+      ...(historyId && result.plannerMeta.voiceOperationalData?.correspondencePlan ? {correspondenceContextId: historyId} : {}),
     });
   } catch (e) {
     if (e instanceof z.ZodError) {
