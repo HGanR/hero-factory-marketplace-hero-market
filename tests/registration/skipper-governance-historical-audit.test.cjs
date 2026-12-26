@@ -575,3 +575,169 @@ test("historical evidence cannot be mutated", () => {
 
   assert.equal(result.auditVerified, true);
 });
+
+
+function campaignAuditFixture() {
+  const input = {
+    ...reviewed,
+    durationHours: 72,
+    campaignScope: {
+      audience: "pending_accounts",
+      durationHours: 72,
+      replies: true,
+      notify: true
+    }
+  };
+
+  const row = audit(
+    input,
+    null,
+    authority({
+      expiresAfter: 1700000001 + 72 * 3600
+    })
+  );
+
+  const decision = JSON.parse(row.inputJson);
+
+  decision.campaignScope = {
+    ...input.campaignScope
+  };
+
+  decision.authorityKind = "campaign";
+  decision.campaignRequestId = input.requestId;
+
+  row.inputJson = JSON.stringify(decision);
+
+  return {
+    input,
+    row,
+    journal: committed(input)
+  };
+}
+
+test("exact campaign grant audit is verified", () => {
+  const f = campaignAuditFixture();
+
+  const result = verify(
+    f.input,
+    [f.journal],
+    [f.row]
+  );
+
+  assert.equal(result.status, "committed");
+  assert.equal(result.auditVerified, true);
+  assert.equal(result.requestId, f.input.requestId);
+  assert.ok(Object.isFrozen(result));
+});
+
+for (const [field, value] of [
+  ["audience", "future_enrollments"],
+  ["durationHours", 73],
+  ["replies", false],
+  ["notify", false],
+  ["replies", 1],
+  ["notify", null],
+  ["unexpectedPermission", true]
+]) {
+  test(
+    "campaign audit rejects substituted scope: " +
+      field + "=" + String(value),
+    () => {
+      const f = campaignAuditFixture();
+      const decision = JSON.parse(f.row.inputJson);
+
+      decision.campaignScope[field] = value;
+      f.row.inputJson = JSON.stringify(decision);
+
+      rejectAudit([f.row], [f.journal], f.input);
+    }
+  );
+}
+
+for (const field of [
+  "audience",
+  "durationHours",
+  "replies",
+  "notify"
+]) {
+  test("campaign audit rejects missing " + field, () => {
+    const f = campaignAuditFixture();
+    const decision = JSON.parse(f.row.inputJson);
+
+    delete decision.campaignScope[field];
+
+    f.row.inputJson = JSON.stringify(decision);
+
+    rejectAudit([f.row], [f.journal], f.input);
+  });
+}
+
+test("campaign audit rejects missing scope", () => {
+  const f = campaignAuditFixture();
+  const decision = JSON.parse(f.row.inputJson);
+
+  delete decision.campaignScope;
+  f.row.inputJson = JSON.stringify(decision);
+
+  rejectAudit([f.row], [f.journal], f.input);
+});
+
+test("campaign audit rejects legacy classification", () => {
+  const f = campaignAuditFixture();
+  const decision = JSON.parse(f.row.inputJson);
+
+  decision.authorityKind = "legacy";
+  f.row.inputJson = JSON.stringify(decision);
+
+  rejectAudit([f.row], [f.journal], f.input);
+});
+
+test("campaign audit rejects substituted identity", () => {
+  const f = campaignAuditFixture();
+  const decision = JSON.parse(f.row.inputJson);
+
+  decision.campaignRequestId = previousGeneration;
+  f.row.inputJson = JSON.stringify(decision);
+
+  rejectAudit([f.row], [f.journal], f.input);
+});
+
+test("campaign audit rejects missing identity", () => {
+  const f = campaignAuditFixture();
+  const decision = JSON.parse(f.row.inputJson);
+
+  delete decision.campaignRequestId;
+  f.row.inputJson = JSON.stringify(decision);
+
+  rejectAudit([f.row], [f.journal], f.input);
+});
+
+test("campaign audit rejects extended expiration", () => {
+  const f = campaignAuditFixture();
+  const outcome = JSON.parse(f.row.outputJson);
+
+  outcome.current.expiresAfter += 3600;
+  f.row.outputJson = JSON.stringify(outcome);
+
+  rejectAudit([f.row], [f.journal], f.input);
+});
+
+test("legacy grant cannot claim campaign identity", () => {
+  const row = audit();
+  const decision = JSON.parse(row.inputJson);
+
+  decision.authorityKind = "campaign";
+  decision.campaignRequestId = reviewed.requestId;
+  row.inputJson = JSON.stringify(decision);
+
+  rejectAudit([row]);
+});
+
+test("campaign scope cannot be removed during recovery", () => {
+  const f = campaignAuditFixture();
+
+  const stripped = { ...f.input };
+  delete stripped.campaignScope;
+
+  rejectAudit([f.row], [f.journal], stripped);
+});

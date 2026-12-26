@@ -102,7 +102,16 @@ export async function reconcileGovernanceRequest(
     throw new Error("INVALID_GOVERNANCE_REQUEST");
   }
 
-  const reviewed = Object.freeze({ ...input });
+  const reviewed = Object.freeze({
+    ...input,
+    ...(input.campaignScope !== undefined
+      ? {
+          campaignScope: Object.freeze({
+            ...input.campaignScope
+          })
+        }
+      : {})
+  });
 
   if (
     reviewed.adminUserId !== authenticatedAdminUserId

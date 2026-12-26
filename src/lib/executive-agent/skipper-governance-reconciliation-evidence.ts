@@ -78,7 +78,16 @@ export function validateGovernanceReconciliationEvidence(
 
   record(input);
 
-  const reviewed = Object.freeze({ ...input });
+  const reviewed = Object.freeze({
+    ...input,
+    ...(input.campaignScope !== undefined
+      ? {
+          campaignScope: Object.freeze({
+            ...input.campaignScope
+          })
+        }
+      : {})
+  });
 
   const requestFingerprint =
     createGovernanceFingerprint(reviewed);

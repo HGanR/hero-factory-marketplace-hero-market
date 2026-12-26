@@ -162,7 +162,16 @@ export function verifyHistoricalGovernanceAudit(
 
   record(input);
 
-  const reviewed = Object.freeze({ ...input });
+  const reviewed = Object.freeze({
+    ...input,
+    ...(input.campaignScope !== undefined
+      ? {
+          campaignScope: Object.freeze({
+            ...input.campaignScope
+          })
+        }
+      : {})
+  });
 
   const fingerprint =
     createGovernanceFingerprint(reviewed);
@@ -232,6 +241,33 @@ export function verifyHistoricalGovernanceAudit(
       reviewed.expectedAuthorityGeneration ||
     decision.durationHours !==
       (reviewed.durationHours ?? null)
+  ) {
+    return invalid();
+  }
+
+  if (reviewed.campaignScope !== undefined) {
+    const scope = record(decision.campaignScope);
+
+    if (
+      decision.authorityKind !== "campaign" ||
+      decision.campaignRequestId !== reviewed.requestId ||
+      scope.audience !== reviewed.campaignScope.audience ||
+      scope.durationHours !== reviewed.campaignScope.durationHours ||
+      scope.replies !== reviewed.campaignScope.replies ||
+      scope.notify !== reviewed.campaignScope.notify ||
+      Object.keys(scope).length !== 4
+    ) {
+      return invalid();
+    }
+  } else if (
+    decision.campaignScope !== undefined ||
+    (
+      reviewed.action === "grant" &&
+      (
+        decision.authorityKind === "campaign" ||
+        decision.campaignRequestId !== undefined
+      )
+    )
   ) {
     return invalid();
   }
