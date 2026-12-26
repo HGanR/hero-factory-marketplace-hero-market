@@ -79,6 +79,7 @@ const replacementGeneration =
   "22222222-2222-4222-8222-222222222222";
 
 const active = {
+  authorityKind: "legacy",
   authorityGeneration: previousGeneration,
   authorizedBy: 1,
   authorizedAfter: now - 60,
@@ -811,7 +812,7 @@ test("unconfirmed revocation prevents commit", async () => {
 
 test("malformed authorization readback prevents commit", async () => {
   const f = fixture({
-    updated: [{}]
+    updated: [{ authorityKind: "legacy",}]
   });
 
   await assert.rejects(
@@ -1954,4 +1955,124 @@ test("registered receipt cannot be modified after transaction readback", async (
   assert.equal(result.governanceCommitted, true);
   assert.equal(result.authorization.authorizedBy, 1);
   assert.equal(result.journal.status, "committed");
+});
+
+
+test("authority classification rejects unknown kind", async () => {
+  const f = fixture({
+    previous: [{
+      ...active,
+      authorityKind: "unknown"
+    }]
+  });
+
+  await assert.rejects(
+    f.run({
+      ...input,
+      action: "suspend",
+      durationHours: undefined
+    }),
+    /INVALID_AUTHORITY_KIND/
+  );
+
+  assert.equal(f.state.committed, false);
+  assert.equal(f.state.rolledBack, true);
+  assert.equal(f.calls.length, 2);
+});
+
+test("authority classification rejects missing kind", async () => {
+  const previous = { ...active };
+  delete previous.authorityKind;
+
+  const f = fixture({
+    previous: [previous]
+  });
+
+  await assert.rejects(
+    f.run({
+      ...input,
+      action: "suspend",
+      durationHours: undefined
+    }),
+    /INVALID_AUTHORITY_KIND/
+  );
+
+  assert.equal(f.state.committed, false);
+  assert.equal(f.state.rolledBack, true);
+  assert.equal(f.calls.length, 2);
+});
+
+test("campaign authority cannot enter legacy mutation path", async () => {
+  const f = fixture({
+    previous: [{
+      ...active,
+      authorityKind: "campaign"
+    }]
+  });
+
+  await assert.rejects(
+    f.run({
+      ...input,
+      action: "suspend",
+      durationHours: undefined
+    }),
+    /CAMPAIGN_EXECUTION_NOT_READY/
+  );
+
+  assert.equal(f.state.committed, false);
+  assert.equal(f.state.rolledBack, true);
+  assert.equal(f.calls.length, 2);
+});
+
+test("legacy grant explicitly persists authority classification", async () => {
+  const f = fixture();
+
+  const result = await f.run(input);
+
+  assert.equal(result.ok, true);
+  assert.equal(f.state.committed, true);
+  assert.match(f.calls[2].text, /authorityKind/);
+  assert.match(f.calls[2].text, /'legacy'/);
+  assert.match(f.calls[3].text, /authorityKind/);
+});
+
+test("substituted campaign classification prevents legacy commit", async () => {
+  const f = fixture({
+    updated: [{
+      ...active,
+      authorityKind: "campaign",
+      authorizedAfter: now,
+      expiresAfter: now + 86400
+    }]
+  });
+
+  await assert.rejects(
+    f.run(input),
+    /INVALID_AUTHORITY_KIND_READBACK/
+  );
+
+  assert.equal(f.state.committed, false);
+  assert.equal(f.state.rolledBack, true);
+});
+
+test("missing classification readback prevents legacy commit", async () => {
+  const updated = {
+    ...active,
+    authorizedAfter: now,
+    expiresAfter: now + 86400
+  };
+
+  delete updated.authorityKind;
+
+  const f = fixture({
+    updated: [updated]
+  });
+
+  await assert.rejects(
+    f.run(input),
+    /INVALID_AUTHORITY_KIND_READBACK/
+  );
+
+  assert.equal(f.state.committed, false);
+  assert.equal(f.state.rolledBack, true);
 });

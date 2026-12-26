@@ -339,6 +339,7 @@ async function executeGovernanceMutation(
           SELECT
             authorizedBy,
             authorityGeneration,
+            authorityKind,
             UNIX_TIMESTAMP(authorizedAt) AS authorizedAfter,
             UNIX_TIMESTAMP(expiresAt) AS expiresAfter,
             UNIX_TIMESTAMP(suspendedAt) AS suspendedAfter,
@@ -367,6 +368,7 @@ async function executeGovernanceMutation(
         const previous = rows[0] as {
           authorizedBy: unknown;
           authorityGeneration: unknown;
+          authorityKind: unknown;
           authorizedAfter: unknown;
           expiresAfter: unknown;
           suspendedAfter: unknown;
@@ -375,6 +377,19 @@ async function executeGovernanceMutation(
         } | undefined;
 
         if (previous) {
+          if (
+            previous.authorityKind !== "legacy" &&
+            previous.authorityKind !== "campaign"
+          ) {
+            reject("INVALID_AUTHORITY_KIND", 409);
+          }
+
+          // Campaign lifecycle integration is not yet enabled.
+          // Never downgrade campaign authority to legacy.
+          if (previous.authorityKind === "campaign") {
+            reject("CAMPAIGN_EXECUTION_NOT_READY", 409);
+          }
+
           if (
             !isSkipperAuthorityGeneration(
               previous.authorityGeneration
@@ -464,6 +479,7 @@ async function executeGovernanceMutation(
                 workflow,
                 authorizedBy,
                 authorityGeneration,
+                authorityKind,
                 authorizedAt,
                 expiresAt,
                 suspendedAt,
@@ -473,6 +489,7 @@ async function executeGovernanceMutation(
                 ${workflow},
                 ${adminUserId},
                 ${authorityGeneration},
+                'legacy',
                 UTC_TIMESTAMP(),
                 TIMESTAMPADD(
                   HOUR,
@@ -491,6 +508,7 @@ async function executeGovernanceMutation(
                 skipper_autonomous_correspondence_authorizations
               SET authorizedBy = ${adminUserId},
                   authorityGeneration = ${authorityGeneration},
+                  authorityKind = 'legacy',
                   authorizedAt = UTC_TIMESTAMP(),
                   expiresAt = TIMESTAMPADD(
                     HOUR,
@@ -569,6 +587,7 @@ async function executeGovernanceMutation(
           SELECT
             authorizedBy,
             authorityGeneration,
+            authorityKind,
             UNIX_TIMESTAMP(authorizedAt) AS authorizedAfter,
             UNIX_TIMESTAMP(expiresAt) AS expiresAfter,
             UNIX_TIMESTAMP(suspendedAt) AS suspendedAfter,
@@ -589,6 +608,7 @@ async function executeGovernanceMutation(
         const confirmed = updated[0] as {
           authorizedBy: unknown;
           authorityGeneration: unknown;
+          authorityKind: unknown;
           authorizedAfter: unknown;
           expiresAfter: unknown;
           suspendedAfter: unknown;
@@ -606,6 +626,10 @@ async function executeGovernanceMutation(
           )
         ) {
           reject("INVALID_AUTHORIZATION_READBACK", 409);
+        }
+
+        if (confirmed.authorityKind !== "legacy") {
+          reject("INVALID_AUTHORITY_KIND_READBACK", 409);
         }
 
         const owner = parseSkipperDatabaseInteger(confirmed.authorizedBy);
