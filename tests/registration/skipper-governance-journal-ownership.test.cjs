@@ -146,6 +146,18 @@ function fixture(options = {}) {
           : [[row], []];
       }
 
+      if (
+        /FROM skipper_campaign_scopes/i.test(query.text)
+      ) {
+        options.afterCampaign?.();
+
+        if (options.campaignStorageFailure) {
+          throw new Error("CAMPAIGN_STORAGE_FAILURE");
+        }
+
+        return options.campaign;
+      }
+
       throw new Error("UNEXPECTED_SQL");
     }
   };
@@ -477,4 +489,210 @@ test("caller mutation cannot substitute reviewed decision", async () => {
     result.requestFingerprint,
     fingerprint.createGovernanceFingerprint(input)
   );
+});
+
+
+const campaignRequest = Object.freeze({
+  ...input,
+  durationHours: 72,
+  campaignScope: Object.freeze({
+    audience: "pending_accounts",
+    durationHours: 72,
+    replies: true,
+    notify: true
+  })
+});
+
+const campaignFingerprint =
+  fingerprint.createGovernanceFingerprint(
+    campaignRequest
+  );
+
+const campaignRow = Object.freeze({
+  requestId: campaignRequest.requestId,
+  requestFingerprint: campaignFingerprint,
+  fingerprintVersion: 2,
+  adminUserId: 1,
+  audience: "pending_accounts",
+  durationHours: 72,
+  repliesEnabled: 1,
+  notificationsEnabled: 1
+});
+
+function campaignFixture(options = {}) {
+  return fixture({
+    ...options,
+    row: {
+      requestFingerprint: campaignFingerprint,
+      ...options.row
+    },
+    campaign: Object.hasOwn(options, "campaign")
+      ? options.campaign
+      : [[campaignRow], []]
+  });
+}
+
+test("exact campaign scope acquires locked ownership", async () => {
+  const f = campaignFixture();
+
+  const result = await f.run(campaignRequest);
+
+  assert.equal(result.requestFingerprint, campaignFingerprint);
+  assert.equal(result.status, "pending");
+  assert.equal(Object.isFrozen(result), true);
+  assert.equal(f.queries.length, 3);
+
+  assert.match(
+    f.queries[2].text,
+    /FROM skipper_campaign_scopes/i
+  );
+
+  assert.match(f.queries[2].text, /FOR UPDATE/i);
+
+  assert.deepEqual(
+    Array.from(f.queries[2].values),
+    [campaignRequest.requestId]
+  );
+});
+
+for (const [field, value] of [
+  ["requestId", "substituted"],
+  ["requestFingerprint", "0".repeat(64)],
+  ["fingerprintVersion", 1],
+  ["adminUserId", 2],
+  ["audience", "future_enrollments"],
+  ["durationHours", 73],
+  ["repliesEnabled", 0],
+  ["notificationsEnabled", 0],
+  ["durationHours", "072"],
+  ["repliesEnabled", true],
+  ["notificationsEnabled", null]
+]) {
+  test("campaign rejects substituted " + field + ": " + value, async () => {
+    const f = campaignFixture({
+      campaign: [[{
+        ...campaignRow,
+        [field]: value
+      }], []]
+    });
+
+    await assert.rejects(
+      f.run(campaignRequest),
+      /CAMPAIGN_SCOPE_MISMATCH/
+    );
+  });
+}
+
+test("canonical database decimals preserve campaign ownership", async () => {
+  const f = campaignFixture({
+    campaign: [[{
+      ...campaignRow,
+      fingerprintVersion: "2",
+      adminUserId: "1",
+      durationHours: "72",
+      repliesEnabled: "1",
+      notificationsEnabled: "1"
+    }], []]
+  });
+
+  const result = await f.run(campaignRequest);
+
+  assert.equal(result.status, "pending");
+});
+
+test("missing or ambiguous campaign records fail closed", async () => {
+  for (const campaign of [
+    undefined,
+    null,
+    [],
+    [[], []],
+    [[campaignRow, campaignRow], []]
+  ]) {
+    const f = campaignFixture({ campaign });
+
+    await assert.rejects(
+      f.run(campaignRequest),
+      /CAMPAIGN_SCOPE_UNAVAILABLE/
+    );
+  }
+});
+
+test("campaign storage failure denies ownership", async () => {
+  const f = campaignFixture({
+    campaignStorageFailure: true
+  });
+
+  await assert.rejects(
+    f.run(campaignRequest),
+    /CAMPAIGN_STORAGE_FAILURE/
+  );
+});
+
+test("campaign cancellation denies ownership", async () => {
+  const controller = new AbortController();
+
+  const f = campaignFixture({
+    afterCampaign() {
+      controller.abort();
+    }
+  });
+
+  await assert.rejects(
+    f.run(campaignRequest, controller.signal)
+  );
+
+  assert.equal(f.queries.length, 3);
+});
+
+test("caller mutation cannot substitute campaign permissions", async () => {
+  const mutable = {
+    ...campaignRequest,
+    campaignScope: {
+      ...campaignRequest.campaignScope
+    }
+  };
+
+  const f = campaignFixture({
+    afterJournal() {
+      mutable.campaignScope.replies = false;
+      mutable.campaignScope.notify = false;
+    }
+  });
+
+  const result = await f.run(mutable);
+
+  assert.equal(
+    result.requestFingerprint,
+    campaignFingerprint
+  );
+});
+
+test("legacy fingerprint cannot acquire campaign ownership", async () => {
+  const f = campaignFixture({
+    row: {
+      requestFingerprint:
+        fingerprint.createGovernanceFingerprint(input)
+    }
+  });
+
+  await assert.rejects(
+    f.run(campaignRequest),
+    /GOVERNANCE_REQUEST_MISMATCH/
+  );
+
+  assert.equal(f.queries.length, 2);
+});
+
+test("removing campaign scope cannot reuse V2 journal", async () => {
+  const f = campaignFixture();
+
+  await assert.rejects(
+    f.run({
+      ...campaignRequest,
+      campaignScope: undefined
+    }),
+    /GOVERNANCE_REQUEST_MISMATCH/
+  );
+
+  assert.equal(f.queries.length, 2);
 });

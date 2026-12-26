@@ -53,7 +53,14 @@ export async function lockPendingGovernanceRequest(
   }
 
   const reviewed = Object.freeze({
-    ...input
+    ...input,
+    ...(input.campaignScope !== undefined
+      ? {
+          campaignScope: Object.freeze({
+            ...input.campaignScope
+          })
+        }
+      : {})
   });
 
   const expectedFingerprint =
@@ -230,6 +237,69 @@ export async function lockPendingGovernanceRequest(
     throw new Error(
       "INVALID_JOURNAL_TIMESTAMP"
     );
+  }
+
+  signal?.throwIfAborted();
+
+  if (reviewed.campaignScope !== undefined) {
+    const scope = reviewed.campaignScope;
+
+    const campaignResult = await tx.execute(sql`
+      SELECT
+        requestId,
+        requestFingerprint,
+        fingerprintVersion,
+        adminUserId,
+        audience,
+        durationHours,
+        repliesEnabled,
+        notificationsEnabled
+      FROM skipper_campaign_scopes
+      WHERE requestId = ${reviewed.requestId}
+      LIMIT 2
+      FOR UPDATE
+    `);
+
+    signal?.throwIfAborted();
+
+    if (
+      !Array.isArray(campaignResult) ||
+      !Array.isArray(campaignResult[0]) ||
+      campaignResult[0].length !== 1
+    ) {
+      throw new Error("CAMPAIGN_SCOPE_UNAVAILABLE");
+    }
+
+    const campaign = campaignResult[0][0];
+
+    if (
+      !campaign ||
+      typeof campaign !== "object" ||
+      Array.isArray(campaign) ||
+      campaign.requestId !== reviewed.requestId ||
+      !matchesGovernanceFingerprint(
+        expectedFingerprint,
+        campaign.requestFingerprint
+      ) ||
+      parseSkipperDatabaseInteger(
+        campaign.fingerprintVersion
+      ) !== 2 ||
+      parseSkipperDatabaseInteger(
+        campaign.adminUserId
+      ) !== reviewed.adminUserId ||
+      campaign.audience !== scope.audience ||
+      parseSkipperDatabaseInteger(
+        campaign.durationHours
+      ) !== scope.durationHours ||
+      parseSkipperDatabaseInteger(
+        campaign.repliesEnabled
+      ) !== (scope.replies ? 1 : 0) ||
+      parseSkipperDatabaseInteger(
+        campaign.notificationsEnabled
+      ) !== (scope.notify ? 1 : 0)
+    ) {
+      throw new Error("CAMPAIGN_SCOPE_MISMATCH");
+    }
   }
 
   signal?.throwIfAborted();
