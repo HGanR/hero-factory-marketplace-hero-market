@@ -39,6 +39,15 @@ import {
   isSkipperCommercialProviderConfigured,
 } from "./skipper-commercial-ai-provider";
 
+import {
+  readSkipperCommercialExecutionMode,
+  runSkipperCampaignRegistrationStage,
+} from "./skipper-campaign-registration-stage";
+
+import {
+  campaignRegistrationEnabled,
+} from "./skipper-campaign-registration-claim";
+
 const EXECUTION_DEADLINE_MS = 180000;
 
 function executionEnabled(): boolean {
@@ -63,7 +72,21 @@ function executionEnabled(): boolean {
 export async function runSkipperCommercialExecution(
   parentSignal?: AbortSignal
 ) {
-  if (!executionEnabled()) {
+  const mode = readSkipperCommercialExecutionMode();
+
+  function selectedModeEnabled(): boolean {
+    return (
+      mode !== "blocked" &&
+      readSkipperCommercialExecutionMode() === mode &&
+      executionEnabled() &&
+      (
+        mode !== "campaign" ||
+        campaignRegistrationEnabled()
+      )
+    );
+  }
+
+  if (!selectedModeEnabled()) {
     return { status: "disabled" as const };
   }
 
@@ -86,13 +109,17 @@ export async function runSkipperCommercialExecution(
   async function assertOwnership() {
     signal.throwIfAborted();
 
-    if (!executionEnabled()) {
-      throw new Error("Commercial execution disabled.");
+    if (!selectedModeEnabled()) {
+      throw new Error("Commercial execution mode unavailable.");
     }
 
     await assertSkipperCommercialExecution(runId!, signal);
 
     signal.throwIfAborted();
+
+    if (!selectedModeEnabled()) {
+      throw new Error("Commercial execution mode changed.");
+    }
   }
 
   const result = await executeSkipperCommercialCycle({
@@ -105,6 +132,15 @@ export async function runSkipperCommercialExecution(
 
     synchronize: async syncSignal => {
       await assertOwnership();
+
+      if (mode === "campaign") {
+        // Campaign incoming synchronization is not yet connected.
+        // Do not access the legacy pilot mailbox or checkpoint.
+        return {
+          processed: 0,
+          nextPageToken: null,
+        };
+      }
 
       const pilotScope =
         await loadSkipperCommercialPilotScope(syncSignal);
@@ -139,6 +175,22 @@ export async function runSkipperCommercialExecution(
     registration: async workerSignal => {
       await assertOwnership();
 
+      if (mode === "campaign") {
+        const campaign =
+          await runSkipperCampaignRegistrationStage(
+            runId,
+            workerSignal
+          );
+
+        return {
+          sent: campaign.sent,
+          review:
+            campaign.status === "review"
+              ? Math.max(1, campaign.review)
+              : campaign.review,
+        };
+      }
+
       return deliverAutomaticSkipperRegistrationOutreach(
         workerSignal
       );
@@ -147,11 +199,32 @@ export async function runSkipperCommercialExecution(
     replies: async workerSignal => {
       await assertOwnership();
 
+      if (mode === "campaign") {
+        // Campaign reply execution is not yet connected.
+        // Never substitute the legacy pilot reply worker.
+        return {
+          sent: 0,
+          review: 0,
+          errors: 0,
+        };
+      }
+
       return runSkipperIncomingReplyWorker(
         workerSignal
       );
     },
   });
+
+  // Registration-only campaign cycles are not evidence
+  // of completed incoming synchronization or reply execution.
+  if (
+    mode === "campaign" &&
+    result.status === "completed"
+  ) {
+    result.status = "deferred";
+    result.outcomeCode =
+      "CAMPAIGN_CORRESPONDENCE_INTEGRATION_PENDING";
+  }
 
   // Finalization is independent of the parent cancellation.
   // Review outcomes retain ownership for reconciliation.
