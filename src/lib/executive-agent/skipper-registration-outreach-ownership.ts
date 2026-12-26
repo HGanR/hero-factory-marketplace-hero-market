@@ -110,6 +110,7 @@ export async function reviewOwnedSkipperRegistrationClaim(
       WHERE memberId = ${memberId}
         AND claimId = ${claimId}
         AND status = 'processing'
+        AND campaignRequestId IS NULL
     `)
   );
 
@@ -138,6 +139,7 @@ export async function finalizeOwnedSkipperRegistrationClaim(
         AND q.claimId = ${claimId}
         AND q.reservationId = ${reservationId}
         AND q.status = 'processing'
+        AND q.campaignRequestId IS NULL
         AND EXISTS (
           SELECT 1
           FROM email_notifications e
