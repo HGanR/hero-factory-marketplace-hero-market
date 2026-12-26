@@ -152,8 +152,9 @@ function reviewCandidates(
 /**
  * Dedicated campaign registration delivery worker.
  *
- * The caller supplies only persistent execution and
- * campaign identities, never recipients or message text.
+ * The caller supplies only persistent execution, campaign,
+ * selected authority generation and executive identities,
+ * never recipients or message text.
  *
  * Candidates originate from persisted campaign discovery.
  * Every recipient requires an execution-bound claim.
@@ -173,6 +174,8 @@ function reviewCandidates(
 export async function deliverSkipperCampaignRegistration(
   runId: string,
   campaignRequestId: string,
+  expectedAuthorityGeneration: string,
+  expectedAuthorizedBy: number,
   signal?: AbortSignal
 ): Promise<SkipperCampaignDeliverySummary> {
   signal?.throwIfAborted();
@@ -192,7 +195,15 @@ export async function deliverSkipperCampaignRegistration(
   if (
     !isSkipperAuthorityGeneration(runId) ||
     !isSkipperAuthorityGeneration(campaignRequestId) ||
-    runId === campaignRequestId
+    !isSkipperAuthorityGeneration(
+      expectedAuthorityGeneration
+    ) ||
+    runId === campaignRequestId ||
+    runId === expectedAuthorityGeneration ||
+    campaignRequestId === expectedAuthorityGeneration ||
+    !Number.isSafeInteger(expectedAuthorizedBy) ||
+    expectedAuthorizedBy <= 0 ||
+    expectedAuthorizedBy > 2147483647
   ) {
     throw new Error(
       "CAMPAIGN_DELIVERY_IDENTITY_INVALID"
@@ -202,6 +213,8 @@ export async function deliverSkipperCampaignRegistration(
   const discovered =
     await listSkipperCampaignCandidates(
       campaignRequestId,
+      expectedAuthorityGeneration,
+      expectedAuthorizedBy,
       signal
     );
 
@@ -229,6 +242,8 @@ export async function deliverSkipperCampaignRegistration(
         campaignRequestId,
         candidate.memberId,
         candidate.recipientEmail,
+        expectedAuthorityGeneration,
+        expectedAuthorizedBy,
         signal
       );
     } catch {
@@ -266,6 +281,8 @@ export async function deliverSkipperCampaignRegistration(
       if (
         claim.campaignRunId !== runId ||
         claim.campaignRequestId !== campaignRequestId ||
+        claim.authorityGeneration !== expectedAuthorityGeneration ||
+        claim.authorizedBy !== expectedAuthorizedBy ||
         claim.memberId !== candidate.memberId ||
         claim.recipientEmail !== candidate.recipientEmail
       ) {
@@ -279,15 +296,25 @@ export async function deliverSkipperCampaignRegistration(
           campaignRunId: runId,
           campaignRequestId,
           authorityGeneration:
-            claim.authorityGeneration,
+            expectedAuthorityGeneration,
           registrationClaimId: claim.claimId,
-          adminUserId: claim.authorizedBy,
+          adminUserId: expectedAuthorizedBy,
           approvalId: "standing-" + claim.claimId,
           memberId: candidate.memberId,
           recipientEmail: candidate.recipientEmail,
         });
 
-      if (!authority) {
+      if (
+        !authority ||
+        authority.campaignRunId !== runId ||
+        authority.campaignRequestId !== campaignRequestId ||
+        authority.authorityGeneration !== expectedAuthorityGeneration ||
+        authority.adminUserId !== expectedAuthorizedBy ||
+        authority.registrationClaimId !== claim.claimId ||
+        authority.approvalId !== "standing-" + claim.claimId ||
+        authority.memberId !== candidate.memberId ||
+        authority.recipientEmail !== candidate.recipientEmail
+      ) {
         throw new Error(
           "CAMPAIGN_DELIVERY_CLAIM_INVALID"
         );

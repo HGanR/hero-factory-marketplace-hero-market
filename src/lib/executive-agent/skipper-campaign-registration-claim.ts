@@ -55,6 +55,8 @@ export async function claimSkipperCampaignRegistration(
   campaignRequestId: string,
   memberId: number,
   recipientEmail: string,
+  expectedAuthorityGeneration: string,
+  expectedAuthorizedBy: number,
   signal?: AbortSignal
 ): Promise<SkipperCampaignClaim | null> {
   signal?.throwIfAborted();
@@ -64,6 +66,14 @@ export async function claimSkipperCampaignRegistration(
     !isSkipperAuthorityGeneration(runId) ||
     !isSkipperAuthorityGeneration(campaignRequestId) ||
     runId === campaignRequestId ||
+    !isSkipperAuthorityGeneration(
+      expectedAuthorityGeneration
+    ) ||
+    expectedAuthorityGeneration === runId ||
+    expectedAuthorityGeneration === campaignRequestId ||
+    !Number.isSafeInteger(expectedAuthorizedBy) ||
+    expectedAuthorizedBy <= 0 ||
+    expectedAuthorizedBy > 2147483647 ||
     !Number.isSafeInteger(memberId) ||
     memberId <= 0 ||
     typeof recipientEmail !== "string" ||
@@ -96,6 +106,16 @@ export async function claimSkipperCampaignRegistration(
     grant.authorizedBy > 2147483647 ||
     !campaignRegistrationEnabled()
   ) return null;
+
+  // Never substitute a different persisted campaign grant
+  // for the generation and executive selected by the
+  // current scheduler execution.
+  if (
+    grant.authorityGeneration !== expectedAuthorityGeneration ||
+    grant.authorizedBy !== expectedAuthorizedBy
+  ) {
+    throw new Error("CAMPAIGN_CLAIM_SELECTION_CHANGED");
+  }
 
   const claimId = randomUUID();
 
@@ -184,6 +204,10 @@ export async function claimSkipperCampaignRegistration(
 
         WHERE a.workflow = 'registration_outreach'
           AND a.authorityKind = 'campaign'
+
+          AND BINARY a.authorityGeneration =
+              BINARY ${expectedAuthorityGeneration}
+          AND a.authorizedBy = ${expectedAuthorizedBy}
 
           AND s.requestId = ${campaignRequestId}
           AND s.fingerprintVersion = 2

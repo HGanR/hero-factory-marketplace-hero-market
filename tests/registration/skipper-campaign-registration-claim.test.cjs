@@ -234,6 +234,12 @@ function fixture(options = {}) {
           requestId,
           memberId,
           recipient,
+          Object.hasOwn(options, "expectedGeneration")
+            ? options.expectedGeneration
+            : generation,
+          Object.hasOwn(options, "expectedAuthorizedBy")
+            ? options.expectedAuthorizedBy
+            : 1,
           signal
         );
     }
@@ -915,4 +921,131 @@ test("failed execution binding never returns claim receipt", async () => {
 
   assert.equal(await f.run(), null);
   assert.equal(f.calls.length, 1);
+});
+
+for (const value of [
+  undefined, null, "", false, 123, "invalid",
+  campaignRequestId, runId,
+  "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"
+]) {
+  test("invalid selected claim generation: " + String(value), async () => {
+    const f = fixture({ expectedGeneration: value });
+
+    assert.equal(await f.run(), null);
+    assert.equal(f.authorizationCalls.length, 0);
+    assert.equal(f.calls.length, 0);
+  });
+}
+
+for (const value of [
+  undefined, null, true, "1", 0, -1,
+  1.5, NaN, Infinity, 2147483648
+]) {
+  test("invalid selected claim executive: " + String(value), async () => {
+    const f = fixture({ expectedAuthorizedBy: value });
+
+    assert.equal(await f.run(), null);
+    assert.equal(f.authorizationCalls.length, 0);
+    assert.equal(f.calls.length, 0);
+  });
+}
+
+test("changed campaign generation cannot create a claim", async () => {
+  const f = fixture({
+    grant: {
+      ...grant,
+      authorityGeneration:
+        "44444444-4444-4444-8444-444444444444"
+    }
+  });
+
+  await assert.rejects(
+    () => f.run(),
+    /CAMPAIGN_CLAIM_SELECTION_CHANGED/
+  );
+
+  assert.equal(f.authorizationCalls.length, 1);
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.fenceCalls.length, 0);
+});
+
+test("changed executive cannot create a claim", async () => {
+  const f = fixture({
+    grant: {
+      ...grant,
+      authorizedBy: 2
+    }
+  });
+
+  await assert.rejects(
+    () => f.run(),
+    /CAMPAIGN_CLAIM_SELECTION_CHANGED/
+  );
+
+  assert.equal(f.authorizationCalls.length, 1);
+  assert.equal(f.calls.length, 0);
+});
+
+test("atomic claim pins selected generation and executive", async () => {
+  const f = fixture();
+  const result = await f.run();
+
+  assert.ok(result);
+  assert.equal(result.authorityGeneration, generation);
+  assert.equal(result.authorizedBy, 1);
+
+  const query = f.calls[0];
+
+  assert.match(
+    query.text,
+    /BINARY a\.authorityGeneration\s*=\s*BINARY \?/
+  );
+
+  assert.match(
+    query.text,
+    /a\.authorizedBy = \?/
+  );
+
+  assert.ok(query.values.includes(generation));
+  assert.ok(query.values.includes(1));
+});
+
+test("claim accepts a matching explicitly selected alternative grant", async () => {
+  const selectedGeneration =
+    "44444444-4444-4444-8444-444444444444";
+
+  const f = fixture({
+    expectedGeneration: selectedGeneration,
+    expectedAuthorizedBy: 2,
+    grant: {
+      ...grant,
+      authorityGeneration: selectedGeneration,
+      authorizedBy: 2
+    }
+  });
+
+  const result = await f.run();
+
+  assert.ok(result);
+  assert.equal(
+    result.authorityGeneration,
+    selectedGeneration
+  );
+
+  assert.equal(result.authorizedBy, 2);
+  assert.ok(f.calls[0].values.includes(selectedGeneration));
+  assert.ok(f.calls[0].values.includes(2));
+});
+
+test("unbound claim cannot use the previous argument contract", async () => {
+  const f = fixture();
+
+  const result =
+    await f.api.claimSkipperCampaignRegistration(
+      runId, campaignRequestId, 7, email
+    );
+
+  assert.equal(result, null);
+  assert.equal(f.authorizationCalls.length, 0);
+  assert.equal(f.calls.length, 0);
 });

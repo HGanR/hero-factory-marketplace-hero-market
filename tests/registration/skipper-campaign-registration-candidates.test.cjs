@@ -120,6 +120,12 @@ function fixture(options = {}) {
       return module.exports
         .listSkipperCampaignCandidates(
           requestId,
+          Object.hasOwn(options, "expectedGeneration")
+            ? options.expectedGeneration
+            : "11111111-1111-4111-8111-111111111111",
+          Object.hasOwn(options, "expectedAuthorizedBy")
+            ? options.expectedAuthorizedBy
+            : 1,
           signal
         );
     }
@@ -565,5 +571,67 @@ test("discovery never falls back to legacy authority", async () => {
   assert.doesNotMatch(
     f.calls[0].text,
     /e\.enrolledAt\s*>=\s*a\.authorizedAt/
+  );
+});
+
+for (const value of [
+  undefined, null, "", false, 123, "invalid",
+  campaignRequestId,
+  "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"
+]) {
+  test("invalid selected discovery generation: " + String(value), async () => {
+    const f = fixture({ expectedGeneration: value });
+
+    assert.equal((await f.run()).length, 0);
+    assert.equal(f.calls.length, 0);
+  });
+}
+
+for (const value of [
+  undefined, null, true, "1", 0, -1,
+  1.5, NaN, Infinity, 2147483648
+]) {
+  test("invalid selected discovery executive: " + String(value), async () => {
+    const f = fixture({ expectedAuthorizedBy: value });
+
+    assert.equal((await f.run()).length, 0);
+    assert.equal(f.calls.length, 0);
+  });
+}
+
+test("discovery SQL pins exact selected campaign generation and executive", async () => {
+  const selectedGeneration =
+    "11111111-1111-4111-8111-111111111111";
+
+  const f = fixture({
+    expectedGeneration: selectedGeneration,
+    expectedAuthorizedBy: 2
+  });
+
+  await f.run();
+
+  const query = f.calls[0];
+
+  assert.match(
+    query.text,
+    /BINARY a\.authorityGeneration\s*=\s*BINARY \?/
+  );
+
+  assert.match(query.text, /a\.authorizedBy = \?/);
+
+  assert.deepEqual(
+    query.values.slice(0, 3),
+    [campaignRequestId, selectedGeneration, 2]
+  );
+});
+
+test("discovery excludes previously execution-bound tasks", async () => {
+  const f = fixture();
+
+  await f.run();
+
+  assert.match(
+    f.calls[0].text,
+    /q\.campaignRunId IS NULL/
   );
 });

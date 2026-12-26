@@ -328,6 +328,12 @@ function fixture(options = {}) {
         .deliverSkipperCampaignRegistration(
           executionId,
           requestId,
+          Object.hasOwn(options, "expectedGeneration")
+            ? options.expectedGeneration
+            : authorityGeneration,
+          Object.hasOwn(options, "expectedAuthorizedBy")
+            ? options.expectedAuthorizedBy
+            : 1,
           signal
         );
     }
@@ -1015,12 +1021,12 @@ test("original signal reaches discovery, claim and coordinator", async () => {
   );
 
   assert.equal(
-    f.calls.discovery[0][1],
+    f.calls.discovery[0][3],
     controller.signal
   );
 
   assert.equal(
-    f.calls.claim[0][4],
+    f.calls.claim[0][6],
     controller.signal
   );
 
@@ -1053,5 +1059,163 @@ test("only one provider coordinator call site exists", () => {
       /await executeSkipperCampaignSingleTransmission\(/g
     ).length,
     1
+  );
+});
+
+for (const value of [
+  undefined, null, "", false, 123, "invalid",
+  runId, campaignRequestId,
+  "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"
+]) {
+  test("invalid delivery selection generation: " + String(value), async () => {
+    const f = fixture({ expectedGeneration: value });
+
+    await assert.rejects(
+      () => f.run(),
+      /CAMPAIGN_DELIVERY_IDENTITY_INVALID/
+    );
+
+    assert.equal(f.calls.discovery.length, 0);
+    assert.equal(f.calls.claim.length, 0);
+    assert.equal(f.calls.execute.length, 0);
+  });
+}
+
+for (const value of [
+  undefined, null, true, "1", 0, -1,
+  1.5, NaN, Infinity, 2147483648
+]) {
+  test("invalid delivery selection executive: " + String(value), async () => {
+    const f = fixture({ expectedAuthorizedBy: value });
+
+    await assert.rejects(
+      () => f.run(),
+      /CAMPAIGN_DELIVERY_IDENTITY_INVALID/
+    );
+
+    assert.equal(f.calls.discovery.length, 0);
+    assert.equal(f.calls.claim.length, 0);
+    assert.equal(f.calls.execute.length, 0);
+  });
+}
+
+test("selected authority is passed through discovery and claim", async () => {
+  const controller = new AbortController();
+  const f = fixture();
+
+  checkSummary(
+    await f.run(
+      runId,
+      campaignRequestId,
+      controller.signal
+    ),
+    3, 0, 1, 0
+  );
+
+  assert.deepEqual(f.calls.discovery[0], [
+    campaignRequestId,
+    authorityGeneration,
+    1,
+    controller.signal
+  ]);
+
+  assert.deepEqual(f.calls.claim[0], [
+    runId,
+    campaignRequestId,
+    first.memberId,
+    first.recipientEmail,
+    authorityGeneration,
+    1,
+    controller.signal
+  ]);
+});
+
+for (const patch of [
+  { authorityGeneration: otherId },
+  { authorizedBy: 2 }
+]) {
+  test("changed claim authority requires review: " + JSON.stringify(patch), async () => {
+    const f = fixture({
+      claim: {
+        ...claimFor(),
+        ...patch
+      }
+    });
+
+    checkSummary(
+      await f.run(),
+      3, 0, 0, 1
+    );
+
+    assert.equal(f.calls.claim.length, 1);
+    assert.equal(f.calls.normalize.length, 0);
+    assert.equal(f.calls.execute.length, 0);
+  });
+}
+
+const exactAuthority = Object.freeze({
+  campaignRunId: runId,
+  campaignRequestId,
+  authorityGeneration,
+  registrationClaimId: claimId,
+  adminUserId: 1,
+  approvalId: "standing-" + claimId,
+  memberId: first.memberId,
+  recipientEmail: first.recipientEmail
+});
+
+for (const patch of [
+  { campaignRunId: otherId },
+  { campaignRequestId: otherId },
+  { authorityGeneration: otherId },
+  { registrationClaimId: otherId },
+  { adminUserId: 2 },
+  { approvalId: "standing-" + otherId },
+  { memberId: second.memberId },
+  { recipientEmail: second.recipientEmail }
+]) {
+  test("substituted normalized authority prevents transmission: " + JSON.stringify(patch), async () => {
+    const f = fixture({
+      normalized: {
+        ...exactAuthority,
+        ...patch
+      }
+    });
+
+    checkSummary(
+      await f.run(),
+      3, 0, 0, 1
+    );
+
+    assert.equal(f.calls.claim.length, 1);
+    assert.equal(f.calls.normalize.length, 1);
+    assert.equal(f.calls.execute.length, 0);
+  });
+}
+
+test("matching alternative selected grant can complete worker", async () => {
+  const f = fixture({
+    expectedGeneration: otherId,
+    expectedAuthorizedBy: 2,
+    claim: {
+      ...claimFor(),
+      authorityGeneration: otherId,
+      authorizedBy: 2
+    }
+  });
+
+  checkSummary(
+    await f.run(),
+    3, 0, 1, 0
+  );
+
+  assert.equal(
+    f.calls.execute[0][0].authorityGeneration,
+    otherId
+  );
+
+  assert.equal(
+    f.calls.execute[0][0].adminUserId,
+    2
   );
 });

@@ -33,13 +33,22 @@ export type SkipperCampaignCandidate = Readonly<{
  */
 export async function listSkipperCampaignCandidates(
   campaignRequestId: string,
+  expectedAuthorityGeneration: string,
+  expectedAuthorizedBy: number,
   signal?: AbortSignal
 ): Promise<readonly SkipperCampaignCandidate[]> {
   signal?.throwIfAborted();
 
   if (
     !campaignRegistrationEnabled() ||
-    !isSkipperAuthorityGeneration(campaignRequestId)
+    !isSkipperAuthorityGeneration(campaignRequestId) ||
+    !isSkipperAuthorityGeneration(
+      expectedAuthorityGeneration
+    ) ||
+    expectedAuthorityGeneration === campaignRequestId ||
+    !Number.isSafeInteger(expectedAuthorizedBy) ||
+    expectedAuthorizedBy <= 0 ||
+    expectedAuthorizedBy > 2147483647
   ) return Object.freeze([]);
 
   const adminUsername =
@@ -100,6 +109,10 @@ SELECT DISTINCT
           AND a.authorityKind = 'campaign'
 
           AND s.requestId = ${campaignRequestId}
+          AND BINARY a.authorityGeneration =
+              BINARY ${expectedAuthorityGeneration}
+          AND a.authorizedBy = ${expectedAuthorizedBy}
+          AND q.campaignRunId IS NULL
           AND s.fingerprintVersion = 2
           AND s.audience = 'pending_accounts'
           AND s.adminUserId = a.authorizedBy
