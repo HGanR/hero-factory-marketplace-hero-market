@@ -2,6 +2,10 @@ import "server-only";
 
 import { sql } from "drizzle-orm";
 
+import {
+  recognizedLegacyMetadata,
+} from "./skipper-legacy-incoming-reply-origin";
+
 type OriginTransaction = {
   execute(
     query: ReturnType<typeof sql>
@@ -96,34 +100,7 @@ export async function inspectSkipperLegacyCampaignOrigin(
           END
         ) = BINARY ${providerThreadId}
         AND NOT (
-          COALESCE(
-            CASE
-              WHEN JSON_VALID(metadata)
-              THEN (
-                BINARY JSON_UNQUOTE(
-                  JSON_EXTRACT(
-                    metadata,
-                    '$.authorizationMode'
-                  )
-                ) IN (
-                  'standing_registration',
-                  'individual_approval',
-                  'standing_incoming_reply'
-                )
-                AND JSON_CONTAINS_PATH(
-                  metadata,
-                  'one',
-                  '$.campaignRequestId',
-                  '$.authorityGeneration',
-                  '$.campaignRunId',
-                  '$.campaignMetadataVersion',
-                  '$.transmissionAttemptId'
-                ) = 0
-              )
-              ELSE 0
-            END,
-            0
-          ) = 1
+          ${recognizedLegacyMetadata(sql`metadata`)}
         )
       LIMIT 1
       FOR UPDATE

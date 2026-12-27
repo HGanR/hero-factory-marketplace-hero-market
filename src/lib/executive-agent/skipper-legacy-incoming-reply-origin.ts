@@ -9,7 +9,7 @@ import { sql, type SQL } from "drizzle-orm";
  * Missing, malformed or campaign-specific metadata
  * cannot establish legacy authority.
  */
-function recognizedLegacyMetadata(metadata: SQL): SQL {
+export function recognizedLegacyMetadata(metadata: SQL): SQL {
   return sql`
     COALESCE(
       CASE

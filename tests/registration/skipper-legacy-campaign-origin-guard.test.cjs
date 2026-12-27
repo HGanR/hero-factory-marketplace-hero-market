@@ -8,11 +8,57 @@ const filename =
   "src/lib/executive-agent/skipper-legacy-campaign-origin-guard.ts";
 
 function sql(strings, ...values) {
-  return {
-    text: strings.join("?"),
-    values,
-  };
+  let text = strings[0];
+  const parameters = [];
+
+  for (let index = 0; index < values.length; index++) {
+    const value = values[index];
+
+    if (
+      value &&
+      typeof value === "object" &&
+      typeof value.text === "string" &&
+      Array.isArray(value.values)
+    ) {
+      text += value.text;
+      parameters.push(...value.values);
+    } else {
+      text += "?";
+      parameters.push(value);
+    }
+
+    text += strings[index + 1];
+  }
+
+  return { text, values: parameters };
 }
+
+const originFilename =
+  "src/lib/executive-agent/skipper-legacy-incoming-reply-origin.ts";
+
+const originModule = { exports: {} };
+
+const originCompiled = ts.transpileModule(
+  fs.readFileSync(originFilename, "utf8"),
+  {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.CommonJS,
+    },
+  }
+).outputText;
+
+vm.runInNewContext(originCompiled, {
+  module: originModule,
+  exports: originModule.exports,
+
+  require(name) {
+    if (name === "server-only") return {};
+    if (name === "drizzle-orm") return { sql };
+
+    throw new Error("Unexpected dependency: " + name);
+  },
+}, { filename: originFilename });
 
 const compiled = ts.transpileModule(
   fs.readFileSync(filename, "utf8"),
@@ -33,6 +79,13 @@ vm.runInNewContext(compiled, {
   require(name) {
     if (name === "server-only") return {};
     if (name === "drizzle-orm") return { sql };
+
+    if (
+      name === "./skipper-legacy-incoming-reply-origin"
+    ) {
+      return originModule.exports;
+    }
+
 
     throw new Error("Unexpected dependency: " + name);
   },
