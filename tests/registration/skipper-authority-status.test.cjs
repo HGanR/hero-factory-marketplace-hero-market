@@ -172,6 +172,16 @@ function fixture(options = {}) {
         );
       }
 
+      if (name === "./skipper-campaign-queue-preparation") {
+        return {
+          async prepareSkipperCampaignQueue() {
+            throw new Error(
+              "Authority status must never prepare campaign queues."
+            );
+          }
+        };
+      }
+
       if (name === "./skipper-commercial-db") {
         return {
           async withSkipperCommercialDb(run, signal) {

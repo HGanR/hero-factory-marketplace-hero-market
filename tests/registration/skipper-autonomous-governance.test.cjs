@@ -448,6 +448,29 @@ function fixture(options = {}) {
         );
       }
 
+      if (name === "./skipper-campaign-queue-preparation") {
+        return {
+          async prepareSkipperCampaignQueue(
+            tx, requestId, authorityGeneration, signal
+          ) {
+            signal?.throwIfAborted();
+
+            if (options.prepareCampaignQueue) {
+              return options.prepareCampaignQueue(
+                tx, requestId, authorityGeneration, signal
+              );
+            }
+
+            return Object.freeze({
+              requestId,
+              authorityGeneration,
+              recipientCount: 0,
+              preparedCount: 0
+            });
+          }
+        };
+      }
+
       if (name === "./skipper-commercial-db") {
         return {
           withSkipperCommercialDb: async run => {
@@ -2486,3 +2509,226 @@ for (const action of ["suspend", "revoke"]) {
     assert.equal(f.state.committed, true);
   });
 }
+
+// CAMPAIGN_QUEUE_ACTIVATION_TESTS
+
+function queueReceipt(requestId, authorityGeneration, count = 12) {
+  return Object.freeze({
+    requestId,
+    authorityGeneration,
+    recipientCount: count,
+    preparedCount: count
+  });
+}
+
+function assertQueueRollback(f) {
+  assert.equal(f.state.committed, false);
+  assert.equal(f.state.rolledBack, true);
+
+  assert.equal(
+    f.calls.some(query =>
+      /INSERT INTO executive_agent_audit_logs/.test(query.text)
+    ),
+    false
+  );
+}
+
+for (const count of [0, 12]) {
+  test(`campaign prepares ${count} recipients before commit`, async () => {
+    let invocations = 0;
+
+    const f = fixture({
+      env: campaignEnabledEnv,
+
+      async prepareCampaignQueue(tx, requestId, generation) {
+        invocations++;
+
+        assert.equal(typeof tx.execute, "function");
+        assert.equal(requestId, enabledCampaignRequest.requestId);
+        assert.equal(generation, replacementGeneration);
+        assert.equal(f.state.committed, false);
+
+        assert.ok(f.calls.some(query =>
+          /INSERT INTO skipper_campaign_authority_bindings/
+            .test(query.text)
+        ));
+
+        assert.equal(
+          f.calls.some(query =>
+            /INSERT INTO executive_agent_audit_logs/.test(query.text)
+          ),
+          false
+        );
+
+        return queueReceipt(requestId, generation, count);
+      }
+    });
+
+    const result = await f.runRegistered(enabledCampaignRequest);
+
+    assert.equal(result.ok, true);
+    assert.equal(invocations, 1);
+    assert.equal(f.state.committed, true);
+
+    assert.ok(f.calls.some(query =>
+      /INSERT INTO executive_agent_audit_logs/.test(query.text)
+    ));
+  });
+}
+
+test("campaign queue preparation failure rolls back authorization", async () => {
+  let invocations = 0;
+
+  const f = fixture({
+    env: campaignEnabledEnv,
+
+    async prepareCampaignQueue() {
+      invocations++;
+      throw new Error("TEST_CAMPAIGN_QUEUE_FAILURE");
+    }
+  });
+
+  await assert.rejects(
+    f.runRegistered(enabledCampaignRequest)
+  );
+
+  assert.equal(invocations, 1);
+  assertQueueRollback(f);
+});
+
+const invalidQueueReceipts = [
+  ["missing receipt", () => null],
+  ["undefined receipt", () => undefined],
+  ["incorrect request", r => ({
+    ...r,
+    requestId: "wrong"
+  })],
+  ["incorrect generation", r => ({
+    ...r,
+    authorityGeneration: "wrong"
+  })],
+  ["negative count", r => ({
+    ...r,
+    recipientCount: -1,
+    preparedCount: -1
+  })],
+  ["fractional count", r => ({
+    ...r,
+    recipientCount: 1.5,
+    preparedCount: 1.5
+  })],
+  ["nonfinite count", r => ({
+    ...r,
+    recipientCount: Infinity,
+    preparedCount: Infinity
+  })],
+  ["unsafe integer count", r => ({
+    ...r,
+    recipientCount: Number.MAX_SAFE_INTEGER + 1,
+    preparedCount: Number.MAX_SAFE_INTEGER + 1
+  })],
+  ["string recipient count", r => ({
+    ...r,
+    recipientCount: "12"
+  })],
+  ["string prepared count", r => ({
+    ...r,
+    preparedCount: "12"
+  })],
+  ["incomplete preparation", r => ({
+    ...r,
+    preparedCount: 11
+  })],
+  ["excess preparation", r => ({
+    ...r,
+    preparedCount: 13
+  })]
+];
+
+for (const [description, alter] of invalidQueueReceipts) {
+  test(`campaign rejects ${description}`, async () => {
+    const f = fixture({
+      env: campaignEnabledEnv,
+
+      async prepareCampaignQueue(tx, requestId, generation) {
+        return alter(queueReceipt(requestId, generation));
+      }
+    });
+
+    await assert.rejects(
+      f.runRegistered(enabledCampaignRequest),
+      /CAMPAIGN_QUEUE_PREPARATION_UNCONFIRMED/
+    );
+
+    assertQueueRollback(f);
+  });
+}
+
+test("disabled campaign never prepares recipient queue", async () => {
+  let invocations = 0;
+
+  const f = fixture({
+    async prepareCampaignQueue() {
+      invocations++;
+      throw new Error("Unexpected queue preparation.");
+    }
+  });
+
+  await assert.rejects(
+    f.runRegistered(enabledCampaignRequest),
+    /CAMPAIGN_EXECUTION_NOT_READY/
+  );
+
+  assert.equal(invocations, 0);
+  assert.equal(f.state.committed, false);
+});
+
+test("legacy registered grant never prepares campaign queue", async () => {
+  let invocations = 0;
+
+  const f = fixture({
+    async prepareCampaignQueue() {
+      invocations++;
+      throw new Error("Unexpected queue preparation.");
+    }
+  });
+
+  const legacyRequest = {
+    ...input,
+    requestId: enabledCampaignRequest.requestId
+  };
+
+  const result = await f.runRegistered(legacyRequest);
+
+  assert.equal(result.ok, true);
+  assert.equal(invocations, 0);
+  assert.equal(f.state.committed, true);
+});
+
+test("cancellation during queue preparation prevents commit", async () => {
+  const controller = new AbortController();
+
+  let cancellationObserved = false;
+
+  const f = fixture({
+    env: campaignEnabledEnv,
+
+    async prepareCampaignQueue(tx, requestId, generation, signal) {
+      controller.abort();
+
+      cancellationObserved = signal?.aborted === true;
+
+      return queueReceipt(requestId, generation);
+    }
+  });
+
+  await assert.rejects(
+    f.runRegistered(
+      enabledCampaignRequest,
+      controller.signal
+    )
+  );
+
+  assert.equal(cancellationObserved, true);
+  assertQueueRollback(f);
+});

@@ -19,6 +19,10 @@ import {
   carrySkipperCampaignGeneration
 } from "./skipper-campaign-authority-binding";
 
+import {
+  prepareSkipperCampaignQueue
+} from "./skipper-campaign-queue-preparation";
+
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 
@@ -815,6 +819,29 @@ async function executeGovernanceMutation(
             authorityGeneration,
             signal
           );
+
+          signal?.throwIfAborted();
+
+          const queuePreparation =
+            await prepareSkipperCampaignQueue(
+              tx,
+              journalOwnership.requestId,
+              authorityGeneration,
+              signal
+            );
+
+          signal?.throwIfAborted();
+
+          if (
+            !queuePreparation ||
+            queuePreparation.requestId !== journalOwnership.requestId ||
+            queuePreparation.authorityGeneration !== authorityGeneration ||
+            !Number.isSafeInteger(queuePreparation.recipientCount) ||
+            queuePreparation.recipientCount < 0 ||
+            queuePreparation.preparedCount !== queuePreparation.recipientCount
+          ) {
+            reject("CAMPAIGN_QUEUE_PREPARATION_UNCONFIRMED", 409);
+          }
 
           campaignRequestId = journalOwnership.requestId;
 
