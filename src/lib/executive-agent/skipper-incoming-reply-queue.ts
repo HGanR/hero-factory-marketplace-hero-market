@@ -161,6 +161,25 @@ export async function claimSkipperIncomingReply(
       return null;
     }
 
+    // Reciprocal campaign exclusion under the shared
+    // member lock. Never bypass an unresolved claim,
+    // even when campaign execution is disabled.
+    const [campaignActive] = await tx.execute(sql`
+      SELECT incomingId
+      FROM skipper_campaign_reply_queue
+      WHERE memberId = ${target.memberId}
+        AND status IN ('processing', 'review')
+      LIMIT 1
+      FOR UPDATE
+    `);
+
+    if (
+      !Array.isArray(campaignActive) ||
+      campaignActive.length !== 0
+    ) {
+      return null;
+    }
+
     const [result] = await tx.execute(sql`
       UPDATE skipper_incoming_reply_queue q
       INNER JOIN skipper_incoming_correspondence i

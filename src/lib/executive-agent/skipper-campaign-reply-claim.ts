@@ -157,9 +157,85 @@ claimLockedSkipperCampaignReply(
     return null;
   }
 
-  // Recipient verification already locks the member
-  // and campaign authority rows in this transaction.
-  // Block other processing or unresolved review entries.
+  // Explicitly acquire the same member serialization
+  // boundary used by the existing legacy reply worker.
+  const [members] = await transaction.execute(sql`
+    SELECT id
+    FROM marketplace_users
+    WHERE id = ${recipient.memberId}
+    LIMIT 2
+    FOR UPDATE
+  `);
+
+  assertCurrent();
+
+  if (
+    !Array.isArray(members) ||
+    members.length > 1
+  ) {
+    throw new Error(
+      "CAMPAIGN_REPLY_MEMBER_LOCK_INVALID"
+    );
+  }
+
+  if (members.length === 0) return null;
+
+  const member = members[0];
+
+  if (
+    !member ||
+    typeof member !== "object" ||
+    Array.isArray(member)
+  ) {
+    throw new Error(
+      "CAMPAIGN_REPLY_MEMBER_LOCK_INVALID"
+    );
+  }
+
+  const memberIdentity =
+    Object.getOwnPropertyDescriptor(member, "id");
+
+  if (
+    !memberIdentity ||
+    !Object.prototype.hasOwnProperty.call(
+      memberIdentity, "value"
+    ) ||
+    (
+      memberIdentity.value !== recipient.memberId &&
+      memberIdentity.value !== String(recipient.memberId)
+    )
+  ) {
+    throw new Error(
+      "CAMPAIGN_REPLY_MEMBER_LOCK_INVALID"
+    );
+  }
+
+  // Never acquire campaign reply ownership while
+  // legacy processing or unresolved review exists.
+  const [legacyActive] = await transaction.execute(sql`
+    SELECT incomingId
+    FROM skipper_incoming_reply_queue
+    WHERE memberId = ${recipient.memberId}
+      AND status IN ('processing', 'review')
+    LIMIT 1
+    FOR UPDATE
+  `);
+
+  assertCurrent();
+
+  if (
+    !Array.isArray(legacyActive) ||
+    legacyActive.length > 1
+  ) {
+    throw new Error(
+      "CAMPAIGN_REPLY_LEGACY_STATE_INVALID"
+    );
+  }
+
+  if (legacyActive.length !== 0) return null;
+
+  // Block other campaign processing or unresolved
+  // review entries under the same member lock.
 
   const [active] = await transaction.execute(sql`
     SELECT incomingId

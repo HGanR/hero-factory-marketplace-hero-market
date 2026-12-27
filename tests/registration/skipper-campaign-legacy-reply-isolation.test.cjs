@@ -404,6 +404,7 @@ test("legacy claim repeats origin guard in atomic mutation", async () => {
     [target],
     [{ id: 7 }],
     [],
+    [],
     { affectedRows: 1 }
   ]);
 
@@ -415,13 +416,13 @@ test("legacy claim repeats origin guard in atomic mutation", async () => {
     /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
   );
 
-  assert.equal(f.queries.length, 4);
+  assert.equal(f.queries.length, 5);
 
   assertGuard(f.queries[0]);
-  assertGuard(f.queries[3]);
+  assertGuard(f.queries[4]);
 
   assert.match(
-    f.queries[3].text,
+    f.queries[4].text,
     /SET q\.status = 'processing'/
   );
 });
@@ -431,6 +432,7 @@ test("rejected atomic mutation cannot return a claim", async () => {
     [target],
     [{ id: 7 }],
     [],
+    [],
     { affectedRows: 0 }
   ]);
 
@@ -439,7 +441,7 @@ test("rejected atomic mutation cannot return a claim", async () => {
     null
   );
 
-  assertGuard(f.queries[3]);
+  assertGuard(f.queries[4]);
 });
 
 test("existing active reply still prevents another claim", async () => {
@@ -673,5 +675,167 @@ test("origin guard has no database mutation or provider capability", () => {
   assert.doesNotMatch(
     source,
     /fetch\(|withSkipperCommercialDb\(|INSERT INTO|UPDATE skipper_|DELETE FROM/
+  );
+});
+
+
+test("legacy claim checks campaign queue under member lock", async () => {
+  const f = fixture([
+    [target],
+    [{ id: 7 }],
+    [],
+    [],
+    { affectedRows: 1 }
+  ]);
+
+  assert.ok(
+    await f.api.claimSkipperIncomingReply(incomingId)
+  );
+
+  assert.equal(f.queries.length, 5);
+
+  assert.match(
+    f.queries[1].text,
+    /FROM marketplace_users/
+  );
+
+  assert.match(
+    f.queries[2].text,
+    /FROM skipper_incoming_reply_queue/
+  );
+
+  assert.match(
+    f.queries[3].text,
+    /FROM skipper_campaign_reply_queue/
+  );
+
+  for (const index of [1, 2, 3]) {
+    assert.match(
+      f.queries[index].text,
+      /FOR UPDATE/
+    );
+  }
+
+  assert.match(
+    f.queries[3].text,
+    /status IN \('processing', 'review'\)/
+  );
+
+  assert.deepEqual(
+    f.queries[3].values,
+    [7]
+  );
+
+  assert.match(
+    f.queries[4].text,
+    /UPDATE skipper_incoming_reply_queue/
+  );
+
+  assertGuard(f.queries[4]);
+});
+
+for (const status of ["processing", "review"]) {
+  test(
+    "legacy claim blocked by campaign " + status,
+    async () => {
+      const f = fixture([
+        [target],
+        [{ id: 7 }],
+        [],
+        [{ incomingId, status }]
+      ]);
+
+      assert.equal(
+        await f.api.claimSkipperIncomingReply(incomingId),
+        null
+      );
+
+      assert.equal(f.queries.length, 4);
+
+      assert.ok(
+        f.queries.every(
+          q => !/UPDATE skipper_/.test(q.text)
+        )
+      );
+    }
+  );
+}
+
+for (const malformed of [
+  null,
+  undefined,
+  {},
+  "invalid",
+  1
+]) {
+  test(
+    "malformed campaign queue result fails closed: " +
+      String(malformed),
+    async () => {
+      const f = fixture([
+        [target],
+        [{ id: 7 }],
+        [],
+        malformed
+      ]);
+
+      assert.equal(
+        await f.api.claimSkipperIncomingReply(incomingId),
+        null
+      );
+
+      assert.equal(f.queries.length, 4);
+    }
+  );
+}
+
+test("missing campaign queue fails closed without retry", async () => {
+  const f = fixture([
+    [target],
+    [{ id: 7 }],
+    [],
+    new Error("Campaign queue unavailable")
+  ]);
+
+  await assert.rejects(
+    () => f.api.claimSkipperIncomingReply(incomingId),
+    /Campaign queue unavailable/
+  );
+
+  assert.equal(f.queries.length, 4);
+
+  assert.deepEqual(
+    f.events,
+    ["begin", "reject"]
+  );
+});
+
+test("legacy campaign exclusion is independent of campaign flags", () => {
+  const source = read(
+    "skipper-incoming-reply-queue.ts"
+  );
+
+  const start = source.indexOf(
+    "export async function claimSkipperIncomingReply("
+  );
+
+  const end = source.indexOf(
+    "UPDATE skipper_incoming_reply_queue",
+    start
+  );
+
+  assert.ok(start >= 0);
+  assert.ok(end > start);
+
+  const boundary = source.slice(start, end);
+
+  assert.match(
+    boundary,
+    /FROM skipper_campaign_reply_queue/
+  );
+
+  assert.doesNotMatch(
+    boundary,
+    /process\.env\.SKIPPER_CAMPAIGN_/
   );
 });

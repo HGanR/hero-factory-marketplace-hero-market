@@ -124,12 +124,34 @@ function harness(options = {}) {
 
   const transaction = {
     async execute(query) {
-      const stage = /^\s*UPDATE\b/i.test(query.text)
-        ? "update"
-        : "active";
+      let stage;
+
+      if (/^\s*UPDATE skipper_campaign_reply_queue\b/i.test(query.text)) {
+        stage = "update";
+      } else if (query.text.includes("FROM marketplace_users")) {
+        stage = "member";
+      } else if (query.text.includes("FROM skipper_incoming_reply_queue")) {
+        stage = "legacy";
+      } else if (query.text.includes("FROM skipper_campaign_reply_queue")) {
+        stage = "active";
+      } else {
+        throw new Error("UNEXPECTED_SQL: " + query.text);
+      }
 
       calls.push({ stage, query });
       boundary(stage);
+
+      if (stage === "member") {
+        return options.memberResult
+          ? options.memberResult()
+          : [[{ id: 101 }], []];
+      }
+
+      if (stage === "legacy") {
+        return options.legacyResult
+          ? options.legacyResult()
+          : [[], []];
+      }
 
       if (stage === "active") {
         return options.activeResult
@@ -295,7 +317,14 @@ test("valid claim returns restricted uncommitted evidence", async () => {
 
   assert.deepEqual(
     h.calls.map(call => call.stage),
-    ["recipient", "reconciliation", "active", "update"]
+    [
+      "recipient",
+      "reconciliation",
+      "member",
+      "legacy",
+      "active",
+      "update"
+    ]
   );
 });
 
@@ -597,6 +626,8 @@ test("mutation outcome accessor is never invoked", async () => {
 for (const stage of [
   "recipient",
   "reconciliation",
+  "member",
+  "legacy",
   "active",
   "update",
 ]) {
@@ -746,3 +777,161 @@ test("mutation is bound to exact queued message", async () => {
     /INSERT INTO|DELETE FROM|contentEncrypted/i
   );
 });
+
+
+test("shared member lock precedes both queue inspections", async () => {
+  const h = harness();
+
+  assert.ok(await h.run());
+
+  const queries = h.calls
+    .filter(c => c.query)
+    .map(c => c.query);
+
+  assert.equal(queries.length, 4);
+
+  assert.match(
+    queries[0].text,
+    /FROM marketplace_users/
+  );
+
+  assert.match(
+    queries[1].text,
+    /FROM skipper_incoming_reply_queue/
+  );
+
+  assert.match(
+    queries[2].text,
+    /FROM skipper_campaign_reply_queue/
+  );
+
+  for (const query of queries.slice(0, 3)) {
+    assert.match(query.text, /FOR UPDATE/);
+    assert.ok(query.values.includes(101));
+  }
+
+  for (const query of queries.slice(1, 3)) {
+    assert.match(
+      query.text,
+      /status IN \('processing', 'review'\)/
+    );
+  }
+
+  assert.match(
+    queries[3].text,
+    /UPDATE skipper_campaign_reply_queue/
+  );
+});
+
+test("missing member prevents campaign claim", async () => {
+  const h = harness({
+    memberResult: () => [[], []]
+  });
+
+  assert.equal(await h.run(), null);
+
+  assert.deepEqual(
+    h.calls.map(c => c.stage),
+    ["recipient", "reconciliation", "member"]
+  );
+});
+
+test("canonical numeric string member identity accepted", async () => {
+  const h = harness({
+    memberResult: () => [[{ id: "101" }], []]
+  });
+
+  assert.ok(await h.run());
+});
+
+for (const [label, rows] of [
+  ["null", null],
+  ["undefined", undefined],
+  ["object", {}],
+  ["string", "invalid"],
+  ["multiple members", [{ id: 101 }, { id: 101 }]],
+  ["null member", [null]],
+  ["array member", [[]]],
+  ["missing identity", [{}]],
+  ["different member", [{ id: 102 }]],
+  ["noncanonical identity", [{ id: "0101" }]],
+  ["inherited identity", [Object.create({ id: 101 })]]
+]) {
+  test("invalid member lock rejected: " + label, async () => {
+    const h = harness({
+      memberResult: () => [rows, []]
+    });
+
+    await assert.rejects(
+      h.run(),
+      /CAMPAIGN_REPLY_MEMBER_LOCK_INVALID/
+    );
+
+    assert.equal(
+      h.calls.some(c => c.stage === "update"),
+      false
+    );
+  });
+}
+
+test("member identity accessor is never invoked", async () => {
+  let invoked = false;
+
+  const h = harness({
+    memberResult: () => [[{
+      get id() {
+        invoked = true;
+        return 101;
+      }
+    }], []]
+  });
+
+  await assert.rejects(
+    h.run(),
+    /CAMPAIGN_REPLY_MEMBER_LOCK_INVALID/
+  );
+
+  assert.equal(invoked, false);
+});
+
+for (const status of ["processing", "review"]) {
+  test("campaign claim blocked by legacy " + status, async () => {
+    const h = harness({
+      legacyResult: () => [[{
+        incomingId: "legacy-message",
+        status
+      }], []]
+    });
+
+    assert.equal(await h.run(), null);
+
+    assert.deepEqual(
+      h.calls.map(c => c.stage),
+      ["recipient", "reconciliation", "member", "legacy"]
+    );
+  });
+}
+
+for (const [label, rows] of [
+  ["null", null],
+  ["undefined", undefined],
+  ["object", {}],
+  ["string", "invalid"],
+  ["multiple rows", [{}, {}]]
+]) {
+  test("invalid legacy queue state rejected: " + label, async () => {
+    const h = harness({
+      legacyResult: () => [rows, []]
+    });
+
+    await assert.rejects(
+      h.run(),
+      /CAMPAIGN_REPLY_LEGACY_STATE_INVALID/
+    );
+
+    assert.equal(
+      h.calls.some(c => c.stage === "update"),
+      false
+    );
+  });
+}
