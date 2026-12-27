@@ -1,0 +1,109 @@
+# Campaign schema validation — staged, not a release
+
+Target: the intended isolated TiDB cluster and schema `skipper_validation`.
+The branch has automatic Vercel deployments disabled. This package is offline:
+it neither connects to a database nor runs DDL, DML, scheduling, or any provider.
+
+## Why this exists
+
+The executive reported completing earlier TiDB foundation migrations. Subsequent
+metadata results displayed workforce and autonomous correspondence foundations in
+`skipper_validation`, and other Skipper tables in `hero-market`. A campaign-prefix
+query returned an empty result in both reported contexts. This establishes only
+that the querying accounts did not see those campaign-prefix tables, not that
+every cluster or account lacks them. The shared incoming-message ownership table
+does not have the campaign prefix. Do not replay any earlier migration.
+
+## One inventory, then select only missing stages
+
+Use [skipper-campaign-validation-inventory.sql](skipper-campaign-validation-inventory.sql)
+as the consolidated **read-only** metadata inventory when validation resumes.
+It is generated from the pinned plan. It lists expected foundation and campaign
+objects even if they are not visible; includes actual column definitions, ordered
+indexes and constraint names for visible objects; and identifies the selected
+database and authenticated account. It never selects participant or email data.
+The foundation list is a minimum identified from the campaign and workforce code,
+not proof that all runtime dependencies or privileges are ready.
+
+With the database administrator, verify the intended cluster, schema, account
+visibility and privileges. For each present object compare its actual
+`SHOW CREATE TABLE` to the checked-in source, including check expressions,
+nullability, lengths, defaults, collations and index order. A visible name alone
+is not evidence of a compatible schema. If an object is incompatible, stop and
+review a specific repair, not a destructive rebuild. If some but not all objects
+of a stage exist, reconcile the partial stage explicitly. Never run a DDL stage
+again simply because a later statement failed; TiDB DDL is not a single atomic
+transaction across the package.
+
+If foundations are missing, obtain the applicable canonical migrations, confirm
+their shape in isolation, and do not copy production records into validation.
+The campaign stages are intentionally separate from any numbered automatic
+migration. Do not use `npm run db:migrate` for this package.
+
+## Offline plan and review
+
+```sh
+node scripts/skipper-campaign-migration-plan.cjs --manifest
+node scripts/skipper-campaign-migration-plan.cjs --inventory
+node scripts/skipper-campaign-migration-plan.cjs --preview scope recipient-completion
+```
+
+The last command is only an example of generating review text; it does not
+approve or execute SQL. Pass only stage IDs that an administrator confirmed
+are completely absent and approves for the isolated schema. The program checks
+every selected file against its pinned SHA-256, orders selected stages, requires
+explicit stage IDs, rejects unknown or duplicate selections, and qualifies
+every table target to `skipper_validation`. There is no execute switch, no
+database connection, and no alternate schema switch. It removes CREATE TABLE
+IF NOT EXISTS from emitted review DDL so an unexpected existing table generates
+an error instead of hiding a mismatch. If a stage is partial, review individual
+missing DDL against canonical sources instead. Even the qualified preview must
+not be pasted into the wrong cluster or used without approval.
+
+| Stage ID | Objects in original staged contract |
+| --- | --- |
+| scope | scopes, authority bindings, recipients |
+| authority-classification | authorityKind column, named CHECK on autonomous authorizations |
+| recipient-completion | recipient snapshots |
+| queue-ownership | campaignRequestId column and campaign/status/dueAt index |
+| execution-binding | campaignRunId column and campaign run/status index |
+| transmission-attempt | transmission attempts |
+| recovery-journal | recovery journal |
+| message-ownership | shared incoming message ownership |
+| incoming-correspondence | incoming correspondence |
+| incoming-checkpoints | incoming scan checkpoints |
+| reply-queue | reply queue |
+
+All eleven original staged files remain unchanged. The plan covers ten table
+creations and three alteration stages (four ALTER TABLE and two CREATE INDEX
+statements). It does not install the foundations, seed any records, grant
+authority, promote a preview or activate a worker.
+
+## Specialist delegation: V3 is not ready
+
+The existing scope table has a V2-only CHECK. The parser and fingerprint
+recognize optional specialist consultation, but the journal insertion rejects V3
+and multiple authority, selection, reply, recovery and governance readers require
+fingerprintVersion = 2. The new dispatcher boundary prevents a combined user
+instruction from silently degrading to a V2 outreach-only authorization.
+No specialist authority is granted by this package.
+
+Before releasing V3, implement a persisted permission with a V2-compatible
+default and version-consistent constraints; update registration, confirmation,
+readback, ownership, status, selection, recovery and specialist execution evidence
+together. Verify V2 fingerprints and historical records remain unchanged and
+V3 cannot gain permission through missing, malformed or inherited fields. For
+an existing V2 table, inspect its actual CHECK name and definition before
+choosing a TiDB-compatible additive transition; for a fresh validation schema,
+review the final V2/V3 definition before installing. Do not install V2 blindly
+just to immediately migrate it again. No V3 DDL or operational worker is enabled here.
+
+## Validation and release gates
+
+Offline tests prove the deterministic reviewed manifest, read-only inventory,
+schema-qualified preview and command no-partial-authorization behavior.
+They cannot establish TiDB compatibility, effective privileges, real
+transaction behavior, Gmail integration or production readiness. Preserve the
+existing provider transmission and campaign governance locks, and keep
+automated deployment, scheduler activation and real sending disabled until explicit
+release authorization.
