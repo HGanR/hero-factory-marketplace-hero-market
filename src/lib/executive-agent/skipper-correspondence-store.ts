@@ -9,6 +9,9 @@ import {
 
 import { createHash } from "node:crypto";
 import {
+  acquireSkipperIncomingMessageOwnership,
+} from "./skipper-incoming-message-ownership";
+import {
   acquireSkipperSyncReservation,
   assertSkipperSyncReservation,
   releaseSkipperSyncReservation,
@@ -64,6 +67,30 @@ async function persistSkipperIncomingMessage(
   ) {
     throw new Error("SKIPPER correspondence synchronization disabled.");
   }
+
+  const ownershipEnabled =
+    process.env.SKIPPER_INCOMING_MESSAGE_OWNERSHIP_ENABLED === "true";
+
+  const assertOwnershipMode = () => {
+    signal.throwIfAborted();
+
+    if (
+      ownershipEnabled !== (
+        process.env.SKIPPER_INCOMING_MESSAGE_OWNERSHIP_ENABLED === "true"
+      )
+    ) {
+      throw new Error("SKIPPER incoming ownership mode changed.");
+    }
+
+    if (
+      process.env.SKIPPER_CAMPAIGN_MESSAGE_PERSISTENCE_ENABLED === "true" &&
+      !ownershipEnabled
+    ) {
+      throw new Error("SKIPPER shared incoming ownership required.");
+    }
+  };
+
+  assertOwnershipMode();
 
   const config = getSkipperGoogleConfig();
 
@@ -191,6 +218,37 @@ async function persistSkipperIncomingMessage(
         throw new Error("SKIPPER correspondence synchronization disabled.");
       }
 
+      assertOwnershipMode();
+
+      if (ownershipEnabled) {
+        const ownership = await acquireSkipperIncomingMessageOwnership(
+          db,
+          {
+            mailboxKey: reservation.mailboxKey,
+            agentId: message.agentId,
+            providerMessageId: message.gmailMessageId,
+            providerThreadId: message.gmailThreadId,
+            ownerKind: "legacy",
+            ownerRecordId: id,
+            campaignRequestId: null,
+          },
+          signal
+        );
+
+        if (
+          ownership.ownershipConfirmedInTransaction !== true ||
+          ownership.commitConfirmed !== false ||
+          ownership.replyAuthorized !== false ||
+          ownership.notificationAuthorized !== false ||
+          ownership.transmissionAuthorized !== false ||
+          ownership.ownershipReleaseAllowed !== false
+        ) {
+          throw new Error("SKIPPER incoming ownership unconfirmed.");
+        }
+      }
+
+      assertOwnershipMode();
+
       const result = await db.execute(sql`
         INSERT INTO skipper_incoming_correspondence (
           id,
@@ -248,6 +306,7 @@ async function persistSkipperIncomingMessage(
         WHERE id = ${id}
           AND agentId = ${message.agentId}
           AND gmailMessageId = ${message.gmailMessageId}
+          AND BINARY gmailThreadId = ${message.gmailThreadId}
         LIMIT 1
       `);
 
@@ -261,6 +320,8 @@ async function persistSkipperIncomingMessage(
       ) {
         throw new Error("SKIPPER correspondence persistence not confirmed.");
       }
+
+      assertOwnershipMode();
 
       // Honor explicit opt-out requests independently of
       // commercial generation and automatic transmission.
@@ -342,6 +403,7 @@ async function persistSkipperIncomingMessage(
         throw new Error("SKIPPER correspondence synchronization disabled.");
       }
 
+      assertOwnershipMode();
     });
   });
 }
