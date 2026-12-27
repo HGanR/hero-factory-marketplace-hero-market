@@ -96,6 +96,10 @@ CREATE TABLE skipper_campaign_incoming_correspondence (
     receivedAtMs
   ),
 
+  KEY idx_skipper_campaign_incoming_run (
+    incomingRunId
+  ),
+
   KEY idx_skipper_campaign_incoming_reservation (
     outboundReservationId
   ),
