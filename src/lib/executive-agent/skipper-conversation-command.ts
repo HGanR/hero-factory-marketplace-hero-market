@@ -6,7 +6,7 @@
 export type SkipperConversationCommand =
   | { kind: "status" }
   | { kind: "clarify"; answer: string; audience?: "pending_accounts" }
-  | { kind: "grant"; audience: "pending_accounts" | "future_enrollments"; durationHours: number; replies: boolean; notify: boolean }
+  | { kind: "grant"; audience: "pending_accounts" | "future_enrollments"; durationHours: number; replies: boolean; notify: boolean; specialistConsultation?: true }
   | { kind: "control"; action: "suspend" | "revoke"; workflows: readonly ("registration_outreach" | "incoming_reply")[] };
 
 const correspondence = /\b(?:outreach|reach[ -]?out|correspondence|emails?|incoming repl(?:y|ies)|registration(?:s)?|pending accounts?|registered participants?)\b/;
@@ -74,8 +74,13 @@ export function parseSkipperConversationCommand(input: string): SkipperConversat
       !/^(?:please )?(?:i authorize you|i am authorizing you|i'm authorizing you|i hereby authorize you|i grant you authority) to (?:conduct outreach to|contact) (?:newly enrolled registrations|future enrollments|new enrollments|newly enrolled participants) for (?:the next )?(?:\d{1,4}|seventy[ -]two)\s*(?:hours?|hrs?|days?)[.!]?$/.test(text)) {
     return { kind: "clarify", answer: "For a new-registration-only grant, state the audience and duration without additional permissions. No authority has changed." };
   }
+  // Recognize only explicit, bounded internal consultation instructions.
+  // This is proposal metadata, never operational authority.
+  const consultation = audience === "pending_accounts" &&
+    /(?:^|[.;,]\s*|\band\s+)(?:consult|communicate with) (?:the )?(?:appropriate )?authorized (?:specialist )?agents within our system\b/.test(text);
   return {
     kind: "grant", audience, durationHours,
+    ...(consultation ? { specialistConsultation: true as const } : {}),
     replies: /\b(?:respond|responses?|replies|reply|continue (?:the )?conversation|correspondence)\b/.test(text),
     notify: /\b(?:notify|notification|alert|inform|let me know)\b/.test(text)
   };
