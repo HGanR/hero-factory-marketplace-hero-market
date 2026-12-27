@@ -8,6 +8,10 @@ import {
 } from "./skipper-correspondence-suppression";
 
 import { createHash } from "node:crypto";
+
+import {
+  inspectSkipperLegacyCampaignOrigin,
+} from "./skipper-legacy-campaign-origin-guard";
 import {
   acquireSkipperIncomingMessageOwnership,
 } from "./skipper-incoming-message-ownership";
@@ -59,7 +63,7 @@ async function persistSkipperIncomingMessage(
   message: SkipperIncomingMessage,
   reservation: SkipperSyncReservation,
   signal: AbortSignal
-): Promise<void> {
+): Promise<boolean> {
   signal.throwIfAborted();
 
   if (
@@ -128,8 +132,8 @@ async function persistSkipperIncomingMessage(
     message.senderHeader
   );
 
-  await withSkipperCorrespondenceDb(signal, async isolated => {
-    await isolated.transaction(async db => {
+  return await withSkipperCorrespondenceDb(signal, async isolated => {
+    return await isolated.transaction(async db => {
       const members = sender
         ? await db.select({
             id: marketplaceUsers.id,
@@ -221,6 +225,43 @@ async function persistSkipperIncomingMessage(
       assertOwnershipMode();
 
       if (ownershipEnabled) {
+        const origin = await inspectSkipperLegacyCampaignOrigin(
+          db,
+          message.gmailThreadId,
+          signal
+        );
+
+        assertOwnershipMode();
+
+        if (
+          !Object.isFrozen(origin) ||
+          origin.providerThreadId !== message.gmailThreadId ||
+          origin.checkedInTransaction !== true ||
+          origin.commitConfirmed !== false ||
+          origin.ownershipAuthorized !== false ||
+          origin.persistenceAuthorized !== false ||
+          origin.replyAuthorized !== false ||
+          origin.notificationAuthorized !== false ||
+          origin.transmissionAuthorized !== false ||
+          origin.ownershipReleaseAllowed !== false ||
+          (
+            origin.disposition !== "campaign_or_ambiguous" &&
+            origin.disposition !== "no_campaign_origin_found"
+          )
+        ) {
+          throw new Error("SKIPPER legacy campaign origin unconfirmed.");
+        }
+
+        if (
+          process.env.SKIPPER_CORRESPONDENCE_SYNC_ENABLED !== "true"
+        ) {
+          throw new Error("SKIPPER correspondence synchronization disabled.");
+        }
+
+        if (origin.disposition === "campaign_or_ambiguous") {
+          return false;
+        }
+
         const ownership = await acquireSkipperIncomingMessageOwnership(
           db,
           {
@@ -404,6 +445,8 @@ async function persistSkipperIncomingMessage(
       }
 
       assertOwnershipMode();
+
+      return true;
     });
   });
 }
@@ -465,13 +508,15 @@ export async function syncSkipperCorrespondencePage(
 
       signal.throwIfAborted();
 
-      await persistSkipperIncomingMessage(
+      const persisted = await persistSkipperIncomingMessage(
         message,
         reservation,
         signal
       );
 
-      processed++;
+      if (persisted === true) {
+        processed++;
+      }
     }
 
     signal.throwIfAborted();

@@ -250,6 +250,47 @@ function harness(options = {}) {
       },
     },
 
+    "./skipper-legacy-campaign-origin-guard": {
+      async inspectSkipperLegacyCampaignOrigin(
+        transaction,
+        providerThreadId,
+        signal
+      ) {
+        assert.equal(transaction, db);
+        assert.equal(signal, controller.signal);
+        assert.equal(
+          providerThreadId,
+          message.gmailThreadId
+        );
+
+        checkpoint("origin");
+
+        if (options.originFailure) {
+          throw new Error(
+            "LEGACY_CAMPAIGN_ORIGIN_UNCONFIRMED"
+          );
+        }
+
+        const receipt = {
+          providerThreadId,
+          disposition: "no_campaign_origin_found",
+          checkedInTransaction: true,
+          commitConfirmed: false,
+          ownershipAuthorized: false,
+          persistenceAuthorized: false,
+          replyAuthorized: false,
+          notificationAuthorized: false,
+          transmissionAuthorized: false,
+          ownershipReleaseAllowed: false,
+          ...options.originReceipt,
+        };
+
+        return options.mutableOriginReceipt
+          ? receipt
+          : Object.freeze(receipt);
+      },
+    },
+
     "./skipper-incoming-message-ownership": {
       async acquireSkipperIncomingMessageOwnership(
         transaction,
@@ -334,6 +375,7 @@ test("legacy ownership executes inside fenced transaction",
       "encrypt",
       "begin",
       "fence",
+      "origin",
       "ownership",
       "insert",
       "confirm",
@@ -641,5 +683,255 @@ test("plaintext subject and body are excluded from insertion",
 
     assert.ok(!query.values.includes(message.subject));
     assert.ok(!query.values.includes(message.bodyText));
+  }
+);
+
+function assertNoLegacyWrite(h) {
+  assert.ok(!h.events.includes("ownership"));
+  assert.ok(!h.events.includes("insert"));
+  assert.ok(!h.events.includes("confirm"));
+
+  assert.equal(
+    h.queries.some(query =>
+      /INSERT INTO skipper_incoming_correspondence/i
+        .test(query.text)
+    ),
+    false
+  );
+
+  assert.equal(
+    h.queries.some(query =>
+      /INSERT INTO skipper_correspondence_preferences/i
+        .test(query.text)
+    ),
+    false
+  );
+}
+
+test("ordinary legacy origin returns committed persistence",
+  async () => {
+    const h = harness();
+
+    assert.equal(await h.persist(), true);
+
+    assert.ok(h.events.includes("origin"));
+    assert.ok(h.events.includes("ownership"));
+    assert.ok(h.events.includes("insert"));
+    assert.ok(h.events.includes("commit"));
+  }
+);
+
+test("campaign origin is excluded without legacy ownership",
+  async () => {
+    const h = harness({
+      originReceipt: {
+        disposition: "campaign_or_ambiguous",
+      },
+    });
+
+    assert.equal(await h.persist(), false);
+
+    assert.deepEqual(h.events, [
+      "reservation",
+      "encrypt",
+      "begin",
+      "fence",
+      "origin",
+      "commit",
+    ]);
+
+    assertNoLegacyWrite(h);
+  }
+);
+
+test("ambiguous campaign origin never enters legacy storage",
+  async () => {
+    const h = harness({
+      originReceipt: {
+        disposition: "campaign_or_ambiguous",
+      },
+    });
+
+    assert.equal(await h.persist(), false);
+
+    assertNoLegacyWrite(h);
+    assert.ok(!h.events.includes("rollback"));
+  }
+);
+
+test("origin lookup failure aborts the transaction",
+  async () => {
+    const h = harness({
+      originFailure: true,
+    });
+
+    await assert.rejects(
+      h.persist(),
+      /LEGACY_CAMPAIGN_ORIGIN_UNCONFIRMED/
+    );
+
+    assertNoLegacyWrite(h);
+    assert.ok(h.events.includes("rollback"));
+    assert.ok(!h.events.includes("commit"));
+  }
+);
+
+test("mutable origin receipt is rejected",
+  async () => {
+    const h = harness({
+      mutableOriginReceipt: true,
+    });
+
+    await assert.rejects(
+      h.persist(),
+      /legacy campaign origin unconfirmed/
+    );
+
+    assertNoLegacyWrite(h);
+    assert.ok(h.events.includes("rollback"));
+  }
+);
+
+for (const [field, value] of [
+  ["providerThreadId", "SubstitutedThread"],
+  ["disposition", "unknown"],
+  ["checkedInTransaction", false],
+  ["commitConfirmed", true],
+  ["ownershipAuthorized", true],
+  ["persistenceAuthorized", true],
+  ["replyAuthorized", true],
+  ["notificationAuthorized", true],
+  ["transmissionAuthorized", true],
+  ["ownershipReleaseAllowed", true],
+]) {
+  test(`reject invalid origin receipt: ${field}`,
+    async () => {
+      const h = harness({
+        originReceipt: {
+          [field]: value,
+        },
+      });
+
+      await assert.rejects(
+        h.persist(),
+        /legacy campaign origin unconfirmed/
+      );
+
+      assertNoLegacyWrite(h);
+      assert.ok(h.events.includes("rollback"));
+      assert.ok(!h.events.includes("commit"));
+    }
+  );
+}
+
+test("cancellation during origin inspection aborts persistence",
+  async () => {
+    const h = harness({
+      checkpoint(name, state) {
+        if (name === "origin") {
+          state.controller.abort();
+        }
+      },
+    });
+
+    await assert.rejects(h.persist());
+
+    assertNoLegacyWrite(h);
+    assert.ok(h.events.includes("rollback"));
+    assert.ok(!h.events.includes("commit"));
+  }
+);
+
+test("ownership mode change during origin inspection aborts",
+  async () => {
+    const h = harness({
+      checkpoint(name, state) {
+        if (name === "origin") {
+          state.env[OWNERSHIP] = "false";
+        }
+      },
+    });
+
+    await assert.rejects(
+      h.persist(),
+      /ownership mode changed/
+    );
+
+    assertNoLegacyWrite(h);
+    assert.ok(h.events.includes("rollback"));
+  }
+);
+
+test("sync disablement during origin inspection aborts",
+  async () => {
+    const h = harness({
+      checkpoint(name, state) {
+        if (name === "origin") {
+          state.env[SYNC] = "false";
+        }
+      },
+    });
+
+    await assert.rejects(
+      h.persist(),
+      /disabled/
+    );
+
+    assertNoLegacyWrite(h);
+    assert.ok(h.events.includes("rollback"));
+  }
+);
+
+test("disabled shared ownership preserves ordinary persistence",
+  async () => {
+    const h = harness({
+      env: {
+        [OWNERSHIP]: "false",
+      },
+    });
+
+    assert.equal(await h.persist(), true);
+
+    assert.ok(!h.events.includes("origin"));
+    assert.ok(!h.events.includes("ownership"));
+    assert.ok(h.events.includes("insert"));
+    assert.ok(h.events.includes("commit"));
+  }
+);
+
+test("failed mailbox fence prevents origin inspection",
+  async () => {
+    const h = harness({
+      fenceRows: 0,
+    });
+
+    await assert.rejects(
+      h.persist(),
+      /transaction fence rejected/
+    );
+
+    assert.ok(!h.events.includes("origin"));
+    assertNoLegacyWrite(h);
+    assert.ok(h.events.includes("rollback"));
+  }
+);
+
+test("blocked disposition cannot override invalid authority",
+  async () => {
+    const h = harness({
+      originReceipt: {
+        disposition: "campaign_or_ambiguous",
+        persistenceAuthorized: true,
+      },
+    });
+
+    await assert.rejects(
+      h.persist(),
+      /legacy campaign origin unconfirmed/
+    );
+
+    assertNoLegacyWrite(h);
+    assert.ok(h.events.includes("rollback"));
+    assert.ok(!h.events.includes("commit"));
   }
 );
