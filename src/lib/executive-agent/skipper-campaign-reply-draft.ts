@@ -4,7 +4,7 @@ import { consultSkipperCampaignSpecialist, revalidateSkipperCampaignSpecialistAd
 import { recoverSkipperCampaignReplyContent } from "./skipper-campaign-reply-content-recovery";
 import { generateSkipperCommercialReplyDraft } from "./skipper-commercial-reply-draft";
 import { invokeSkipperCommercialAi, isSkipperCommercialProviderConfigured } from "./skipper-commercial-ai-provider";
-import { requestsSkipperCorrespondenceSuppression } from "./skipper-correspondence-suppression";
+import { requestsSkipperCampaignReplySuppression } from "./skipper-correspondence-suppression";
 import { createSkipperCampaignReplyMailboxGuard } from "./skipper-campaign-reply-mailbox";
 
 type Claim = Parameters<typeof recoverSkipperCampaignReplyContent>[0];
@@ -55,7 +55,7 @@ export async function draftSkipperCampaignReply(claim: Claim, parentSignal?: Abo
       message.authenticatedDecryptionConfirmed !== true || message.untrustedContent !== true) return reject();
   const restricted = Object.freeze({replyAuthorized:false as const,transmissionAuthorized:false as const,
     notificationAuthorized:false as const,delegationAuthorized:false as const,automaticRetryAllowed:false as const});
-  if (requestsSkipperCorrespondenceSuppression(message.subject + "\n" + message.bodyText)) {
+  if (requestsSkipperCampaignReplySuppression(message.subject,message.bodyText)) {
     return Object.freeze({status:"suppression_required" as const,claimId:claim.claimId,
       incomingId:claim.incomingId,...restricted});
   }

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { recoverSkipperCampaignReplyContent } from "./skipper-campaign-reply-content-recovery";
 import { createSkipperCampaignReplyMailboxGuard } from "./skipper-campaign-reply-mailbox";
 import { invokeSkipperCommercialAi, isSkipperCommercialProviderConfigured } from "./skipper-commercial-ai-provider";
-import { requestsSkipperCorrespondenceSuppression } from "./skipper-correspondence-suppression";
+import { requestsSkipperCampaignReplySuppression } from "./skipper-correspondence-suppression";
 import { classifyCampaignSpecialistTopic, selectCampaignSpecialistProfile, type CampaignSpecialistTopic } from "./workforce/workforce-campaign-specialist-profile";
 
 type Claim = Parameters<typeof recoverSkipperCampaignReplyContent>[0];
@@ -44,7 +44,7 @@ function identity(claim: Claim, recovered: Recovered) {
       !/^[a-f0-9]{64}$/.test(recovered.authorityFingerprint) ||
       recovered.draftAuthorized !== false || recovered.transmissionAuthorized !== false ||
       recovered.content.authenticatedDecryptionConfirmed !== true || recovered.content.untrustedContent !== true ||
-      requestsSkipperCorrespondenceSuppression(recovered.content.subject+"\n"+recovered.content.bodyText)) return reject();
+      requestsSkipperCampaignReplySuppression(recovered.content.subject,recovered.content.bodyText)) return reject();
   return classifyCampaignSpecialistTopic(recovered.content.subject,recovered.content.bodyText);
 }
 

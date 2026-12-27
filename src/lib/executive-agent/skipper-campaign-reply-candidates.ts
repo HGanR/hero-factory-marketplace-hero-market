@@ -237,6 +237,22 @@ inspectLockedSkipperCampaignReplyCandidates(
       AND UTC_TIMESTAMP(6) <
           FROM_UNIXTIME(${scope.expiresAt})
 
+      -- Exclude suppressed or missing contact preferences before the
+      -- bounded page. Recipient/consent verification still occurs under
+      -- the claim transaction; this is only a discovery prefilter.
+      AND EXISTS (
+        SELECT 1
+        FROM skipper_campaign_recipients r
+        INNER JOIN skipper_correspondence_preferences p
+          ON p.memberId = r.memberId
+          AND BINARY p.recipientEmail = BINARY r.recipientEmail
+        WHERE BINARY r.requestId = BINARY i.campaignRequestId
+          AND r.memberId = i.memberId
+          AND p.suppressedAt IS NULL
+          AND p.consentRecordedAt IS NOT NULL
+          AND p.consentRecordedAt <= UTC_TIMESTAMP()
+      )
+
       AND NOT EXISTS (
         SELECT 1
         FROM skipper_campaign_reply_queue q

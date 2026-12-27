@@ -177,7 +177,7 @@ function consultationHarness(o={}) {
       assert.doesNotMatch(JSON.stringify(messages),/client@example\.test|12345678|Private customer text|5a1f2026|synthetic-key|aaaaaaaaaa/);
       if(o.providerFailure)throw Error("PROVIDER_FAILURE");return Object.hasOwn(o,"advisory")?o.advisory:"General approved role guidance";
     }},
-    "./skipper-correspondence-suppression":{requestsSkipperCorrespondenceSuppression:()=>!!o.optOut},
+    "./skipper-correspondence-suppression":{requestsSkipperCampaignReplySuppression:()=>!!o.optOut},
     "./workforce/workforce-campaign-specialist-profile":{classifyCampaignSpecialistTopic:()=> "trust_education",
       async selectCampaignSpecialistProfile(owner,topic,s){boundary("select"+(++select));assert.equal(owner,1);assert.equal(topic,"trust_education");assert.ok(s);if(o.noProfile)throw Error("NO_SPECIALIST");return select===1?profile:Object.freeze({...profile,...(select>=3?o.changedAfterInference:o.changedProfile)});}},
   },env);

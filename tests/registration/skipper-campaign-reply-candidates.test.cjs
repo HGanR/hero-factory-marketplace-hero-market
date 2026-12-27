@@ -942,3 +942,19 @@ for (const stage of ["scope", "reconciliation", "selection"]) {
     });
   }
 }
+
+test("suppressed or missing preferences cannot consume the bounded candidate page",async()=>{
+  const h=harness();
+  await h.run();
+  const query=h.calls.find(c=>c.stage==="selection").query.text;
+  for(const condition of [
+    "FROM skipper_campaign_recipients r",
+    "INNER JOIN skipper_correspondence_preferences p",
+    "p.memberId = r.memberId",
+    "BINARY p.recipientEmail = BINARY r.recipientEmail",
+    "BINARY r.requestId = BINARY i.campaignRequestId",
+    "r.memberId = i.memberId",
+    "p.suppressedAt IS NULL",
+    "p.consentRecordedAt IS NOT NULL",
+  ])assert.ok(query.indexOf(condition)>=0&&query.indexOf(condition)<query.indexOf("LIMIT 11"),condition);
+});

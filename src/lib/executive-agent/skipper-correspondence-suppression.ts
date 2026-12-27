@@ -31,6 +31,14 @@ export function requestsSkipperCorrespondenceSuppression(
   ].some(pattern => pattern.test(text));
 }
 
+/** Screen the independent subject and body as well as their combination.
+ * A short standalone STOP must not be hidden by a nonempty subject. */
+export function requestsSkipperCampaignReplySuppression(subject: string, body: string): boolean {
+  return requestsSkipperCorrespondenceSuppression(subject) ||
+    requestsSkipperCorrespondenceSuppression(body) ||
+    requestsSkipperCorrespondenceSuppression(subject + "\n" + body);
+}
+
 export async function suppressSkipperCorrespondence(
   memberId: number,
   recipientEmail: string
