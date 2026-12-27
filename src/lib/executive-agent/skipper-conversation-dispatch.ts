@@ -82,6 +82,18 @@ export async function dispatchSkipperConversationCommand(
 ): Promise<ConversationOutcome> {
   if (command.kind === "clarify") return { status: "clarify", answer: command.answer + (command.audience === "pending_accounts" ? " " + await describeCounts(deps.readCounts) : "") };
 
+  // V3 consultation permission is recognized, but cannot yet be persisted.
+  // Never downgrade a combined executive instruction to a V2 campaign grant.
+  // Reject malformed/inherited consultation metadata as well as true.
+  if (command.kind === "grant" && "specialistConsultation" in command) {
+    return {
+      status: dryRun || !deps.liveGovernance ? "preview" : "blocked",
+      answer: "I understood the request for internal specialist consultation alongside outreach. " +
+        "The consultation permission is not yet connected to persisted campaign authority. " +
+        "No partial authorization was recorded and no email was sent."
+    };
+  }
+
   // Pending-account preflight is read-only even in preview/dry-run.
   // No registration or execution is permitted in preview/dry-run.
   if (command.kind !== "status" && (dryRun || !deps.liveGovernance)) {
