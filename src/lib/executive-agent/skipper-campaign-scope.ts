@@ -27,6 +27,7 @@ export type SkipperCampaignScope = {
   durationHours: number;
   replies: boolean;
   notify: boolean;
+  specialistConsultation?: boolean;
 };
 
 export function validateSkipperCampaignScope(
@@ -40,5 +41,7 @@ export function validateSkipperCampaignScope(
   return isSkipperCampaignAudience(scope.audience) &&
     isSkipperCampaignDuration(scope.durationHours) &&
     typeof scope.replies === "boolean" &&
-    typeof scope.notify === "boolean";
+    typeof scope.notify === "boolean" &&
+    (!Object.prototype.hasOwnProperty.call(scope, "specialistConsultation") ||
+      typeof Object.getOwnPropertyDescriptor(scope, "specialistConsultation")?.value === "boolean");
 }
