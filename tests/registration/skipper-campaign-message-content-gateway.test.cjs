@@ -70,6 +70,11 @@ function load(code, dependencies = {}, globals = {}) {
     },
     require(name) {
       if (name === "server-only") return {};
+      if (name === "node:crypto") {
+        return {
+          createHash: require("node:crypto").createHash,
+        };
+      }
 
       if (
         Object.prototype.hasOwnProperty.call(
@@ -1110,3 +1115,69 @@ test("external attachment body cannot trigger another provider request", async (
   assert.equal(await h.run(), null);
   assert.equal(h.requests.length, 2);
 });
+
+test("content gateway rejects subject substitution",
+  async () => {
+    const h = harness({
+      fetch(state, url) {
+        const format = url.searchParams.get("format");
+
+        if (format === "metadata") {
+          return response(messagePayload());
+        }
+
+        assert.equal(format, "full");
+
+        const payload = contentPayload();
+
+        payload.payload.headers =
+          payload.payload.headers.map(header =>
+            header.name.toLowerCase() === "subject"
+              ? {
+                  ...header,
+                  value: "Substituted subject",
+                }
+              : header
+          );
+
+        return response(payload);
+      },
+    });
+
+    const result = await h.run();
+
+    assert.equal(result, null);
+    assert.equal(h.requests.length, 2);
+  }
+);
+
+test("content gateway accepts matching subject digest",
+  async () => {
+    const h = harness();
+
+    const result = await h.run();
+
+    assert.ok(result);
+
+    const expected = require("node:crypto")
+      .createHash("sha256")
+      .update(
+        JSON.stringify([
+          "skipper-campaign-message-subject-v1",
+          "Private test subject",
+        ]),
+        "utf8"
+      )
+      .digest("hex");
+
+    assert.equal(
+      result.identity.subjectDigest,
+      expected
+    );
+
+    assert.equal(result.untrustedContent, true);
+    assert.equal(result.replyAuthorized, false);
+    assert.equal(result.notificationAuthorized, false);
+    assert.equal(result.transmissionAuthorized, false);
+  }
+);

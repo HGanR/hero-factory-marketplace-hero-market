@@ -67,6 +67,11 @@ function load(code, dependencies = {}, globals = {}) {
     },
     require(name) {
       if (name === "server-only") return {};
+      if (name === "node:crypto") {
+        return {
+          createHash: require("node:crypto").createHash,
+        };
+      }
 
       if (
         Object.prototype.hasOwnProperty.call(
@@ -1293,3 +1298,39 @@ test("source has no transmission or unrestricted content capability", () => {
     /messages\/send|method: "POST"|format", "full"|format", "raw"|getValidGoogleAccessToken/
   );
 });
+
+test("header gateway returns digest without plaintext subject",
+  async () => {
+    const h = harness();
+
+    const result = await h.run();
+
+    assert.ok(result);
+    assert.ok(Object.isFrozen(result.identity));
+
+    const expected = require("node:crypto")
+      .createHash("sha256")
+      .update(
+        JSON.stringify([
+          "skipper-campaign-message-subject-v1",
+          "Private test subject",
+        ]),
+        "utf8"
+      )
+      .digest("hex");
+
+    assert.equal(
+      result.identity.subjectDigest,
+      expected
+    );
+
+    assert.ok(
+      !JSON.stringify(result).includes(
+        "Private test subject"
+      )
+    );
+
+    assert.equal(result.replyAuthorized, false);
+    assert.equal(result.transmissionAuthorized, false);
+  }
+);

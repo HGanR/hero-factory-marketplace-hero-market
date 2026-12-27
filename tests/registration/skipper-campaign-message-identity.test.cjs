@@ -27,6 +27,11 @@ function load(file, dependencies = {}) {
     exports: module.exports,
     require(name) {
       if (name === "server-only") return {};
+      if (name === "node:crypto") {
+        return {
+          createHash: require("node:crypto").createHash,
+        };
+      }
 
       if (
         Object.prototype.hasOwnProperty.call(
@@ -843,5 +848,179 @@ test("source excludes operational capabilities", () => {
   assert.doesNotMatch(
     source,
     /fetch\(|gmail\.googleapis|getValidSkipperGoogleAccessToken|withSkipperCorrespondenceDb|messages\/send|process\.env/
+  );
+});
+
+test("subject digest uses canonical versioned namespace", () => {
+  const input = message();
+
+  const subject = input.payload.headers.find(
+    header => header.name.toLowerCase() === "subject"
+  ).value;
+
+  const result = inspect(input);
+
+  assert.ok(result);
+
+  const expected = require("node:crypto")
+    .createHash("sha256")
+    .update(
+      JSON.stringify([
+        "skipper-campaign-message-subject-v1",
+        subject,
+      ]),
+      "utf8"
+    )
+    .digest("hex");
+
+  assert.equal(result.subjectDigest, expected);
+  assert.match(result.subjectDigest, /^[a-f0-9]{64}$/);
+});
+
+test("identical subjects produce identical digests", () => {
+  const first = inspect(message());
+  const second = inspect(message());
+
+  assert.ok(first);
+  assert.ok(second);
+
+  assert.equal(
+    first.subjectDigest,
+    second.subjectDigest
+  );
+});
+
+test("substituted subject changes identity digest", () => {
+  const first = inspect(message());
+
+  const changed = message();
+
+  changed.payload.headers = replaceHeader(
+    "Subject",
+    "Substituted correspondence subject"
+  );
+
+  const second = inspect(changed);
+
+  assert.ok(first);
+  assert.ok(second);
+
+  assert.notEqual(
+    first.subjectDigest,
+    second.subjectDigest
+  );
+
+  assert.equal(
+    first.providerMessageId,
+    second.providerMessageId
+  );
+
+  assert.equal(
+    first.providerThreadId,
+    second.providerThreadId
+  );
+});
+
+test("subject whitespace is bound without normalization", () => {
+  const first = message();
+  const second = message();
+
+  first.payload.headers = replaceHeader(
+    "Subject", "Account inquiry"
+  );
+
+  second.payload.headers = replaceHeader(
+    "Subject", "Account inquiry "
+  );
+
+  const a = inspect(first);
+  const b = inspect(second);
+
+  assert.ok(a);
+  assert.ok(b);
+
+  assert.notEqual(a.subjectDigest, b.subjectDigest);
+});
+
+test("subject case is bound without normalization", () => {
+  const first = message();
+  const second = message();
+
+  first.payload.headers = replaceHeader(
+    "Subject", "Account Inquiry"
+  );
+
+  second.payload.headers = replaceHeader(
+    "Subject", "account inquiry"
+  );
+
+  const a = inspect(first);
+  const b = inspect(second);
+
+  assert.ok(a);
+  assert.ok(b);
+
+  assert.notEqual(a.subjectDigest, b.subjectDigest);
+});
+
+test("unicode subject is bound using canonical UTF-8", () => {
+  const input = message();
+
+  const subject = "Account inquiry — café";
+
+  input.payload.headers = replaceHeader(
+    "Subject", subject
+  );
+
+  const result = inspect(input);
+
+  assert.ok(result);
+
+  const expected = require("node:crypto")
+    .createHash("sha256")
+    .update(
+      JSON.stringify([
+        "skipper-campaign-message-subject-v1",
+        subject,
+      ]),
+      "utf8"
+    )
+    .digest("hex");
+
+  assert.equal(result.subjectDigest, expected);
+});
+
+test("subject digest does not expose plaintext subject", () => {
+  const input = message();
+
+  const subject =
+    "Private synthetic correspondence subject";
+
+  input.payload.headers = replaceHeader(
+    "Subject", subject
+  );
+
+  const result = inspect(input);
+
+  assert.ok(result);
+  assert.ok(Object.isFrozen(result));
+
+  assert.equal(
+    Object.prototype.hasOwnProperty.call(
+      result, "subject"
+    ),
+    false
+  );
+
+  assert.ok(
+    !JSON.stringify(result).includes(subject)
+  );
+
+  assert.equal(result.replyAuthorized, false);
+  assert.equal(result.notificationAuthorized, false);
+  assert.equal(result.transmissionAuthorized, false);
+  assert.equal(
+    result.cryptographicAuthenticationVerified,
+    false
   );
 });
