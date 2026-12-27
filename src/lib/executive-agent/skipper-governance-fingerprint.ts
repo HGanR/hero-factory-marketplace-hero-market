@@ -149,13 +149,16 @@ export function createGovernanceFingerprint(
        campaignScope.audience !== "future_enrollments") ||
       campaignScope.durationHours !== durationHours ||
       typeof campaignScope.replies !== "boolean" ||
-      typeof campaignScope.notify !== "boolean"
+      typeof campaignScope.notify !== "boolean" ||
+      (Object.prototype.hasOwnProperty.call(campaignScope, "specialistConsultation") &&
+       typeof Object.getOwnPropertyDescriptor(campaignScope, "specialistConsultation")?.value !== "boolean")
     ) {
       throw new Error("INVALID_CAMPAIGN_SCOPE");
     }
 
+    const consultation = Object.getOwnPropertyDescriptor(campaignScope, "specialistConsultation");
     const canonicalV2 = JSON.stringify([
-      "skipper-governance-request-v2",
+      consultation ? "skipper-governance-request-v3" : "skipper-governance-request-v2",
       requestId,
       adminUserId,
       workflow,
@@ -166,7 +169,8 @@ export function createGovernanceFingerprint(
       durationHours,
       campaignScope.audience,
       campaignScope.replies,
-      campaignScope.notify
+      campaignScope.notify,
+      ...(consultation ? [consultation.value] : [])
     ]);
 
     return createHash("sha256")
