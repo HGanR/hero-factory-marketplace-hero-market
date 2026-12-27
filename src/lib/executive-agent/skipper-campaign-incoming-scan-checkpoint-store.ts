@@ -2272,3 +2272,533 @@ recordSkipperCampaignIncomingScanProgress(
     return progressReject();
   }
 }
+
+export type CampaignIncomingScanCompletionReceipt =
+  Readonly<{
+    status: "complete";
+    campaignRunId: string;
+    checkpoint: CampaignIncomingScanCheckpoint;
+    scanCompleted: true;
+    commitConfirmed: true;
+  } & typeof RESTRICTED>;
+
+type CompletionSelection =
+  Awaited<ReturnType<
+    typeof import(
+      "./skipper-campaign-conversation-selection"
+    ).selectSkipperCampaignConversationPage
+  >>;
+
+type CompletionEvidence =
+  Readonly<{
+    checkpoint: CampaignIncomingScanCheckpoint;
+    expiresAt: number;
+    scanCompletedInTransaction: true;
+    commitConfirmed: false;
+  }>;
+
+function rejectCompletion(): never {
+  throw new Error(
+    "CAMPAIGN_INCOMING_SCAN_COMPLETION_UNCONFIRMED"
+  );
+}
+
+/**
+ * Complete a durable incoming campaign scan only
+ * after independently confirming conversation
+ * exhaustion under current scheduler ownership.
+ *
+ * Partial conversations, unresolved attempts and
+ * unconfirmed content cannot complete a scan.
+ *
+ * No provider access, correspondence mutation,
+ * automatic retry or scheduler ownership release.
+ */
+export async function completeSkipperCampaignIncomingScan(
+  claim: CampaignIncomingScanClaimReceipt,
+  selection: CompletionSelection,
+  parentSignal?: AbortSignal
+): Promise<CampaignIncomingScanCompletionReceipt> {
+  parentSignal?.throwIfAborted();
+
+  if (
+    !immutableDataRecord(claim) ||
+    claim.status !== "claimed" ||
+    claim.commitConfirmed !== true ||
+    typeof claim.campaignRunId !== "string" ||
+    !UUID.test(claim.campaignRunId) ||
+    !exactImmutableRecord(claim, {
+      status: "claimed",
+      campaignRunId: claim.campaignRunId,
+      checkpoint: claim.checkpoint,
+      continuation: claim.continuation,
+      commitConfirmed: true,
+      ...RESTRICTED,
+    })
+  ) return rejectCompletion();
+
+  const runId = claim.campaignRunId;
+
+  const previous =
+    normalizeSkipperCampaignIncomingScanCheckpoint(
+      claim.checkpoint
+    );
+
+  if (
+    !previous ||
+    !exactImmutableRecord(
+      claim.checkpoint,
+      previous
+    ) ||
+    previous.scanState !== "running" ||
+    previous.activeRunId !== runId ||
+    previous.lastRunId !== runId ||
+    previous.checkpointVersion >=
+      Number.MAX_SAFE_INTEGER ||
+    previous.attemptReservationId !== null ||
+    previous.attemptThreadId !== null ||
+    previous.continuationReservationId !== null ||
+    previous.continuationThreadId !== null ||
+    previous.afterProviderMessageId !== null ||
+    previous.afterInternalDateMs !== null ||
+    previous.contentNotConfirmedCount !== 0 ||
+    previous.outcomeCode !== null ||
+    previous.scanCompletedAtUs !== null
+  ) return rejectCompletion();
+
+  const continuation =
+    deriveSkipperCampaignIncomingScanContinuation(
+      previous,
+      runId
+    );
+
+  if (
+    !continuation ||
+    continuation.candidateCursor !== null ||
+    !exactScanContinuation(
+      claim.continuation,
+      continuation
+    )
+  ) return rejectCompletion();
+
+  if (
+    !immutableDataRecord(selection) ||
+    !exactImmutableRecord(selection, {
+      campaignRunId: runId,
+      page: selection.page,
+      commitConfirmed: true,
+      selectionOnly: true,
+      mailboxReadAuthorized: false,
+      replyAuthorized: false,
+      notificationAuthorized: false,
+      transmissionAuthorized: false,
+      ownershipReleaseAllowed: false,
+    })
+  ) return rejectCompletion();
+
+  const page = selection.page;
+
+  if (
+    !immutableDataRecord(page) ||
+    page.status !== "selected" ||
+    !immutableDataArray(page.threads) ||
+    page.threads.length !== 0 ||
+    page.nextCursor !== null ||
+    !immutableDataRecord(page.scope) ||
+    !exactImmutableRecord(page, {
+      status: "selected",
+      scope: page.scope,
+      threads: page.threads,
+      nextCursor: null,
+      mailboxReadAuthorized: false,
+      replyAuthorized: false,
+      notificationAuthorized: false,
+      transmissionAuthorized: false,
+    })
+  ) return rejectCompletion();
+
+  const selectedScope = page.scope;
+
+  if (
+    selectedScope.status !== "selected" ||
+    selectedScope.campaignRunId !== runId ||
+    selectedScope.stage !== "incoming_sync" ||
+    selectedScope.campaignRequestId !==
+      previous.campaignRequestId ||
+    selectedScope.authorityGeneration !==
+      previous.authorityGeneration ||
+    selectedScope.authorizedBy !==
+      previous.authorizedBy ||
+    selectedScope.scopeVerified !== true ||
+    selectedScope.schedulerLockedInTransaction
+      !== true ||
+    selectedScope.incomingReadAuthorized !== false ||
+    selectedScope.commitConfirmed !== false ||
+    !denied(selectedScope) ||
+    typeof selectedScope.repliesEnabled !== "boolean" ||
+    typeof selectedScope.notificationsEnabled !== "boolean" ||
+    !Number.isSafeInteger(
+      selectedScope.authorizedAfter
+    ) ||
+    selectedScope.authorizedAfter <= 0 ||
+    !Number.isSafeInteger(selectedScope.expiresAt) ||
+    selectedScope.expiresAt <=
+      selectedScope.authorizedAfter
+  ) return rejectCompletion();
+
+  try {
+    if (!enabled()) return rejectCompletion();
+
+    const adminUsername =
+      (process.env.ADMIN_USERNAME ?? "").trim();
+
+    if (!adminUsername) return rejectCompletion();
+
+    const config = configuration();
+
+    if (
+      normalizeCorrespondenceAddress(config.mailbox)
+        !== config.mailbox ||
+      !/^[A-Za-z0-9_.:-]{1,191}$/.test(
+        config.agentId
+      )
+    ) return rejectCompletion();
+
+    const mailboxKey = createHash("sha256")
+      .update(config.mailbox, "utf8")
+      .digest("hex");
+
+    if (
+      mailboxKey !== previous.mailboxKey ||
+      config.agentId !== previous.agentId
+    ) return rejectCompletion();
+
+    const deadline = AbortSignal.timeout(DEADLINE_MS);
+
+    const signal = parentSignal
+      ? AbortSignal.any([parentSignal, deadline])
+      : deadline;
+
+    function assertCurrent(): void {
+      signal.throwIfAborted();
+
+      const now = Math.floor(Date.now() / 1000);
+
+      if (
+        !enabled() ||
+        (process.env.ADMIN_USERNAME ?? "").trim()
+          !== adminUsername ||
+        !sameConfiguration(configuration(), config) ||
+        selectedScope.authorizedAfter > now ||
+        selectedScope.expiresAt <= now
+      ) rejectCompletion();
+    }
+
+    const observed: {
+      evidence?: CompletionEvidence;
+    } = {};
+
+    assertCurrent();
+
+    const committed = await withSkipperCommercialDb(
+      db => db.transaction(async transaction => {
+        assertCurrent();
+
+        const fence =
+          await inspectLockedSkipperCampaignIncomingExecutionFence(
+            transaction,
+            runId,
+            "incoming_sync",
+            signal
+          );
+
+        assertCurrent();
+
+        if (
+          !fence ||
+          !immutableDataRecord(fence) ||
+          fence.runId !== runId ||
+          fence.stage !== "incoming_sync" ||
+          fence.ownershipVerified !== true ||
+          fence.schedulerLockedInTransaction !== true ||
+          fence.incomingReadAuthorized !== false ||
+          fence.recoveryAuthorized !== false ||
+          fence.commitConfirmed !== false ||
+          !denied(fence)
+        ) return rejectCompletion();
+
+        const scope =
+          await inspectLockedSkipperCampaignIncomingScope(
+            transaction,
+            runId,
+            "incoming_sync",
+            signal
+          );
+
+        assertCurrent();
+
+        if (
+          !scope ||
+          scope.status !== "selected" ||
+          !exactImmutableRecord(
+            scope,
+            selectedScope
+          )
+        ) return rejectCompletion();
+
+        const otherHolds =
+          await transaction.execute(sql`
+            SELECT 1 AS blocked
+
+            FROM skipper_campaign_incoming_scan_checkpoints
+
+            WHERE scanState IN ('running', 'review')
+
+              AND NOT (
+                campaignRequestId =
+                  ${previous.campaignRequestId}
+
+                AND authorityGeneration =
+                  ${previous.authorityGeneration}
+              )
+
+            LIMIT 1
+            FOR UPDATE
+          `);
+
+        assertCurrent();
+
+        if (
+          resultRows(otherHolds).length !== 0
+        ) return rejectCompletion();
+
+        const locked = await readLockedCheckpoint(
+          transaction,
+          previous.campaignRequestId,
+          previous.authorityGeneration,
+          signal
+        );
+
+        assertCurrent();
+
+        if (
+          !locked ||
+          !exactImmutableRecord(
+            locked,
+            previous
+          )
+        ) return rejectCompletion();
+
+        const lockedContinuation =
+          deriveSkipperCampaignIncomingScanContinuation(
+            locked,
+            runId
+          );
+
+        if (
+          !lockedContinuation ||
+          lockedContinuation.candidateCursor !== null ||
+          !exactScanContinuation(
+            lockedContinuation,
+            continuation
+          )
+        ) return rejectCompletion();
+
+        // Never trust an earlier empty selection
+        // without independently reproducing it.
+        const freshPage =
+          await inspectLockedSkipperCampaignConversationThreads(
+            transaction,
+            runId,
+            lockedContinuation.conversationCursor,
+            signal
+          );
+
+        assertCurrent();
+
+        if (
+          !immutableDataRecord(freshPage) ||
+          freshPage.status !== "selected" ||
+          !exactImmutableRecord(
+            freshPage.scope,
+            scope
+          ) ||
+          !immutableDataArray(
+            freshPage.threads
+          ) ||
+          freshPage.threads.length !== 0 ||
+          !exactImmutableRecord(freshPage, {
+            status: "selected",
+            scope: freshPage.scope,
+            threads: freshPage.threads,
+            nextCursor: null,
+            mailboxReadAuthorized: false,
+            replyAuthorized: false,
+            notificationAuthorized: false,
+            transmissionAuthorized: false,
+          })
+        ) return rejectCompletion();
+
+        // This run has no durable conversation attempt.
+        // Any associated persistence is inconsistent.
+        const unexpectedPersistence =
+          await transaction.execute(sql`
+            SELECT 1 AS blocked
+
+            FROM skipper_campaign_incoming_correspondence
+
+            WHERE incomingRunId = ${runId}
+
+            LIMIT 1
+            FOR UPDATE
+          `);
+
+        assertCurrent();
+
+        if (
+          resultRows(unexpectedPersistence).length !== 0
+        ) return rejectCompletion();
+
+        const version =
+          previous.checkpointVersion + 1;
+
+        const expected: StableCheckpoint = {
+          ...stableFields(previous),
+          scanState: "complete",
+          checkpointVersion: version,
+          activeRunId: null,
+          outcomeCode: "SCAN_COMPLETE",
+        };
+
+        const mutation =
+          await transaction.execute(sql`
+            UPDATE skipper_campaign_incoming_scan_checkpoints
+
+            SET scanState = 'complete',
+                checkpointVersion = ${version},
+                activeRunId = NULL,
+                outcomeCode = 'SCAN_COMPLETE',
+                scanCompletedAt = UTC_TIMESTAMP(6),
+                updatedAt = UTC_TIMESTAMP(6)
+
+            WHERE campaignRequestId =
+                ${previous.campaignRequestId}
+
+              AND authorityGeneration =
+                ${previous.authorityGeneration}
+
+              AND scanId = ${previous.scanId}
+
+              AND checkpointVersion =
+                ${previous.checkpointVersion}
+
+              AND lastRunId = ${runId}
+
+              AND activeRunId = ${runId}
+
+              AND mailboxKey = ${mailboxKey}
+
+              AND agentId = ${config.agentId}
+
+              AND authorizedBy =
+                ${previous.authorizedBy}
+
+              AND scanState = 'running'
+
+              AND conversationAfterReservationId
+                <=> ${previous.conversationAfterReservationId}
+
+              AND continuationReservationId IS NULL
+
+              AND continuationThreadId IS NULL
+
+              AND afterProviderMessageId IS NULL
+
+              AND afterInternalDateMs IS NULL
+
+              AND attemptReservationId IS NULL
+
+              AND attemptThreadId IS NULL
+
+              AND contentNotConfirmedCount = 0
+
+              AND outcomeCode IS NULL
+
+              AND scanCompletedAt IS NULL
+          `);
+
+        assertCurrent();
+
+        if (!affectedOne(mutation)) {
+          return rejectCompletion();
+        }
+
+        const confirmed =
+          await readLockedCheckpoint(
+            transaction,
+            previous.campaignRequestId,
+            previous.authorityGeneration,
+            signal
+          );
+
+        assertCurrent();
+
+        if (
+          !confirmed ||
+          !exactFields(confirmed, expected) ||
+          confirmed.scanStartedAtUs !==
+            previous.scanStartedAtUs ||
+          confirmed.scanCompletedAtUs === null ||
+          confirmed.scanCompletedAtUs <
+            previous.updatedAtUs ||
+          confirmed.updatedAtUs <
+            confirmed.scanCompletedAtUs ||
+          deriveSkipperCampaignIncomingScanContinuation(
+            confirmed,
+            runId
+          ) !== null
+        ) return rejectCompletion();
+
+        const evidence: CompletionEvidence =
+          Object.freeze({
+            checkpoint: confirmed,
+            expiresAt: scope.expiresAt,
+            scanCompletedInTransaction: true,
+            commitConfirmed: false,
+          });
+
+        assertCurrent();
+
+        observed.evidence = evidence;
+
+        return evidence;
+      }),
+      signal
+    );
+
+    assertCurrent();
+
+    if (
+      !observed.evidence ||
+      committed !== observed.evidence ||
+      committed.scanCompletedInTransaction !== true ||
+      committed.commitConfirmed !== false ||
+      committed.expiresAt <=
+        Math.floor(Date.now() / 1000)
+    ) return rejectCompletion();
+
+    return Object.freeze({
+      status: "complete" as const,
+      campaignRunId: runId,
+      checkpoint: committed.checkpoint,
+      scanCompleted: true as const,
+      commitConfirmed: true as const,
+      ...RESTRICTED,
+    });
+
+  } catch {
+    // A commit may already have occurred.
+    // Do not retry or release scheduler ownership.
+    return rejectCompletion();
+  }
+}
