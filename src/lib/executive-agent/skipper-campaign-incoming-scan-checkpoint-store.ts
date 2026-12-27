@@ -36,6 +36,18 @@ import type {
 } from "./skipper-campaign-conversation-selection";
 
 import {
+  planSkipperCampaignIncomingScanProgress,
+} from "./skipper-campaign-incoming-scan-progress-policy";
+
+import {
+  inspectLockedSkipperCampaignIncomingScanPersistenceEvidence,
+} from "./skipper-campaign-incoming-scan-persistence-evidence";
+
+import type {
+  CampaignIncomingThreadProcessingReceipt,
+} from "./skipper-campaign-incoming-thread-processing";
+
+import {
   normalizeSkipperCampaignIncomingScanCheckpoint,
   deriveSkipperCampaignIncomingScanContinuation,
   type CampaignIncomingScanCheckpoint,
@@ -1552,5 +1564,711 @@ markSkipperCampaignIncomingScanAttempt(
     // A commit may already exist. Never overwrite,
     // clear or retry an uncertain attempt.
     return attemptReject();
+  }
+}
+
+type ProgressEvidence = Readonly<{
+  status: "ready" | "review";
+  campaignRunId: string;
+  checkpoint: CampaignIncomingScanCheckpoint;
+
+  examinedDelta: number;
+  excludedDelta: number;
+  contentNotConfirmedDelta: number;
+  persistedDelta: 0 | 1;
+
+  persistedEvidenceVerified: true;
+  progressRecordedInTransaction: true;
+
+  scanCompleted: false;
+  commitConfirmed: false;
+
+  expiresAt: number;
+} & typeof RESTRICTED>;
+
+export type CampaignIncomingScanProgressReceipt =
+  Readonly<{
+    status: "ready" | "review";
+    campaignRunId: string;
+    checkpoint: CampaignIncomingScanCheckpoint;
+
+    examinedDelta: number;
+    excludedDelta: number;
+    contentNotConfirmedDelta: number;
+    persistedDelta: 0 | 1;
+
+    persistedEvidenceVerified: true;
+    progressRecorded: true;
+
+    scanCompleted: false;
+    commitConfirmed: true;
+  } & typeof RESTRICTED>;
+
+function progressReject(): never {
+  throw new Error(
+    "CAMPAIGN_INCOMING_SCAN_PROGRESS_UNCONFIRMED"
+  );
+}
+
+/**
+ * Record one bounded conversation outcome.
+ *
+ * Revalidates scheduler ownership, current scope,
+ * the exact attempt checkpoint, locked conversation
+ * association and independent persistence evidence.
+ *
+ * Confirmed progress can clear a checkpoint attempt.
+ * Unconfirmed content retains the attempt in review.
+ *
+ * No provider calls, independent message persistence,
+ * scan completion, scheduler ownership release or retry.
+ */
+export async function
+recordSkipperCampaignIncomingScanProgress(
+  attempt: CampaignIncomingScanAttemptReceipt,
+  selection: CommittedCampaignConversationSelection,
+  processing: CampaignIncomingThreadProcessingReceipt,
+  parentSignal?: AbortSignal
+): Promise<CampaignIncomingScanProgressReceipt> {
+  parentSignal?.throwIfAborted();
+
+  try {
+    if (!enabled()) return progressReject();
+
+    const plan =
+      planSkipperCampaignIncomingScanProgress(
+        attempt,
+        processing
+      );
+
+    if (
+      !plan ||
+      !immutableDataRecord(plan) ||
+      plan.progressPlanOnly !== true ||
+      plan.persistedEvidenceVerified !== false ||
+      plan.commitConfirmed !== false ||
+      plan.mailboxReadAuthorized !== false ||
+      plan.persistenceAuthorized !== false ||
+      plan.automaticRetryAllowed !== false ||
+      !denied(plan) ||
+      (
+        plan.disposition !== "ready" &&
+        plan.disposition !== "review"
+      )
+    ) return progressReject();
+
+    const runId = plan.campaignRunId;
+
+    const before = plan.before;
+    const expected = plan.expected;
+
+    if (
+      !UUID.test(runId) ||
+      !immutableDataRecord(before) ||
+      !immutableDataRecord(expected) ||
+      before.scanState !== "running" ||
+      before.lastRunId !== runId ||
+      before.activeRunId !== runId ||
+      before.attemptReservationId === null ||
+      before.attemptThreadId === null ||
+      before.contentNotConfirmedCount !== 0 ||
+      expected.scanState !== plan.disposition ||
+      expected.scanId !== before.scanId ||
+      expected.campaignRequestId !==
+        before.campaignRequestId ||
+      expected.authorityGeneration !==
+        before.authorityGeneration ||
+      expected.lastRunId !== runId ||
+      expected.checkpointVersion !==
+        before.checkpointVersion + 1 ||
+      expected.scanCompletedAtUs !== null ||
+      expected.scanStartedAtUs !== before.scanStartedAtUs ||
+      (
+        plan.persistedDelta !== 0 &&
+        plan.persistedDelta !== 1
+      )
+    ) return progressReject();
+
+    if (
+      plan.disposition === "ready"
+        ? (
+            expected.activeRunId !== null ||
+            expected.attemptReservationId !== null ||
+            expected.attemptThreadId !== null ||
+            expected.contentNotConfirmedCount !== 0 ||
+            plan.contentNotConfirmedDelta !== 0
+          )
+        : (
+            expected.activeRunId !== runId ||
+            expected.attemptReservationId !==
+              before.attemptReservationId ||
+            expected.attemptThreadId !==
+              before.attemptThreadId ||
+            expected.contentNotConfirmedCount <= 0 ||
+            plan.contentNotConfirmedDelta <= 0
+          )
+    ) return progressReject();
+
+    if (
+      !immutableDataRecord(selection) ||
+      selection.campaignRunId !== runId ||
+      selection.commitConfirmed !== true ||
+      selection.selectionOnly !== true ||
+      selection.mailboxReadAuthorized !== false ||
+      !denied(selection) ||
+      !immutableDataRecord(selection.page) ||
+      selection.page.status !== "selected"
+    ) return progressReject();
+
+    const selected = selection.page;
+
+    if (
+      !immutableDataRecord(selected.scope) ||
+      !immutableDataArray(selected.threads) ||
+      selected.threads.length < 1 ||
+      selected.threads.length > 10 ||
+      selected.mailboxReadAuthorized !== false ||
+      selected.replyAuthorized !== false ||
+      selected.notificationAuthorized !== false ||
+      selected.transmissionAuthorized !== false ||
+      selected.scope.campaignRunId !== runId ||
+      selected.scope.campaignRequestId !==
+        before.campaignRequestId ||
+      selected.scope.authorityGeneration !==
+        before.authorityGeneration ||
+      selected.scope.authorizedBy !== before.authorizedBy
+    ) return progressReject();
+
+    const adminUsername =
+      (process.env.ADMIN_USERNAME ?? "").trim();
+
+    if (!adminUsername) return progressReject();
+
+    const config = configuration();
+
+    if (
+      normalizeCorrespondenceAddress(config.mailbox)
+        !== config.mailbox ||
+      !/^[A-Za-z0-9_.:-]{1,191}$/.test(config.agentId)
+    ) return progressReject();
+
+    const mailboxKey = createHash("sha256")
+      .update(config.mailbox, "utf8")
+      .digest("hex");
+
+    if (
+      before.mailboxKey !== mailboxKey ||
+      before.agentId !== config.agentId
+    ) return progressReject();
+
+    const deadline = AbortSignal.timeout(DEADLINE_MS);
+
+    const signal = parentSignal
+      ? AbortSignal.any([parentSignal, deadline])
+      : deadline;
+
+    function assertCurrent(): void {
+      signal.throwIfAborted();
+
+      if (
+        !enabled() ||
+        (process.env.ADMIN_USERNAME ?? "").trim()
+          !== adminUsername ||
+        !sameConfiguration(configuration(), config)
+      ) progressReject();
+    }
+
+    const observed: {
+      evidence?: ProgressEvidence;
+    } = {};
+
+    assertCurrent();
+
+    const committed = await withSkipperCommercialDb(
+      db => db.transaction(async transaction => {
+        assertCurrent();
+
+        const fence =
+          await inspectLockedSkipperCampaignIncomingExecutionFence(
+            transaction,
+            runId,
+            "incoming_sync",
+            signal
+          );
+
+        assertCurrent();
+
+        if (
+          !fence ||
+          !immutableDataRecord(fence) ||
+          fence.runId !== runId ||
+          fence.stage !== "incoming_sync" ||
+          fence.ownershipVerified !== true ||
+          fence.schedulerLockedInTransaction !== true ||
+          fence.incomingReadAuthorized !== false ||
+          fence.recoveryAuthorized !== false ||
+          fence.commitConfirmed !== false ||
+          !denied(fence)
+        ) return progressReject();
+
+        const scope =
+          await inspectLockedSkipperCampaignIncomingScope(
+            transaction,
+            runId,
+            "incoming_sync",
+            signal
+          );
+
+        assertCurrent();
+
+        if (
+          !scope ||
+          !immutableDataRecord(scope) ||
+          scope.status !== "selected" ||
+          scope.stage !== "incoming_sync" ||
+          scope.campaignRunId !== runId ||
+          scope.campaignRequestId !==
+            before.campaignRequestId ||
+          scope.authorityGeneration !==
+            before.authorityGeneration ||
+          scope.authorizedBy !== before.authorizedBy ||
+          scope.scopeVerified !== true ||
+          scope.schedulerLockedInTransaction !== true ||
+          scope.incomingReadAuthorized !== false ||
+          scope.commitConfirmed !== false ||
+          !denied(scope) ||
+          !Number.isSafeInteger(scope.authorizedAfter) ||
+          scope.authorizedAfter <= 0 ||
+          !Number.isSafeInteger(scope.expiresAt) ||
+          scope.expiresAt <= scope.authorizedAfter ||
+          !exactImmutableRecord(selected.scope, scope)
+        ) return progressReject();
+
+        function assertScopeCurrent(): void {
+          assertCurrent();
+
+          const now = Math.floor(Date.now() / 1000);
+
+          if (
+            scope.status !== "selected" ||
+            scope.authorizedAfter > now ||
+            scope.expiresAt <= now
+          ) progressReject();
+        }
+
+        assertScopeCurrent();
+
+        const holds = await transaction.execute(sql`
+          SELECT 1 AS blocked
+
+          FROM skipper_campaign_incoming_scan_checkpoints
+
+          WHERE scanState IN ('running', 'review')
+
+            AND NOT (
+              campaignRequestId =
+                ${scope.campaignRequestId}
+
+              AND authorityGeneration =
+                ${scope.authorityGeneration}
+            )
+
+          LIMIT 1
+          FOR UPDATE
+        `);
+
+        assertScopeCurrent();
+
+        if (resultRows(holds).length !== 0) {
+          return progressReject();
+        }
+
+        const previous = await readLockedCheckpoint(
+          transaction,
+          scope.campaignRequestId,
+          scope.authorityGeneration,
+          signal
+        );
+
+        assertScopeCurrent();
+
+        if (
+          !previous ||
+          !exactImmutableRecord(previous, before) ||
+          previous.scanState !== "running" ||
+          previous.activeRunId !== runId ||
+          previous.lastRunId !== runId ||
+          previous.attemptReservationId !==
+            attempt.reservationId ||
+          previous.attemptThreadId !==
+            attempt.providerThreadId ||
+          previous.contentNotConfirmedCount !== 0
+        ) return progressReject();
+
+        // The same conversation must remain eligible.
+        // No fallback to a different conversation.
+        const fresh =
+          await inspectLockedSkipperCampaignConversationThreads(
+            transaction,
+            runId,
+            attempt.conversationCursor,
+            signal
+          );
+
+        assertScopeCurrent();
+
+        if (
+          !fresh ||
+          !immutableDataRecord(fresh) ||
+          fresh.status !== "selected" ||
+          !exactImmutableRecord(fresh.scope, scope) ||
+          fresh.mailboxReadAuthorized !== false ||
+          fresh.replyAuthorized !== false ||
+          fresh.notificationAuthorized !== false ||
+          fresh.transmissionAuthorized !== false ||
+          !immutableDataArray(fresh.threads) ||
+          fresh.threads.length < 1 ||
+          fresh.threads.length > 10 ||
+          fresh.threads.length !== selected.threads.length ||
+          !exactOptionalRecord(
+            selected.nextCursor,
+            fresh.nextCursor
+          )
+        ) return progressReject();
+
+        let lastReservation =
+          before.conversationAfterReservationId ?? "";
+
+        const memberIds = new Set<number>();
+        const providerThreads = new Set<string>();
+
+        for (
+          let index = 0;
+          index < fresh.threads.length;
+          index++
+        ) {
+          const candidate = fresh.threads[index];
+
+          if (
+            !immutableDataRecord(candidate) ||
+            !exactImmutableRecord(
+              selected.threads[index],
+              candidate
+            ) ||
+            candidate.campaignRequestId !==
+              scope.campaignRequestId ||
+            candidate.authorityGeneration !==
+              scope.authorityGeneration ||
+            candidate.authorizedBy !== scope.authorizedBy ||
+            typeof candidate.reservationId !== "string" ||
+            !ATTEMPT_RESERVATION.test(
+              candidate.reservationId
+            ) ||
+            candidate.reservationId <= lastReservation ||
+            typeof candidate.providerThreadId !== "string" ||
+            !ATTEMPT_PROVIDER_THREAD.test(
+              candidate.providerThreadId
+            ) ||
+            !Number.isSafeInteger(candidate.memberId) ||
+            candidate.memberId <= 0 ||
+            memberIds.has(candidate.memberId) ||
+            providerThreads.has(candidate.providerThreadId)
+          ) return progressReject();
+
+          lastReservation = candidate.reservationId;
+
+          memberIds.add(candidate.memberId);
+          providerThreads.add(candidate.providerThreadId);
+        }
+
+        if (
+          fresh.nextCursor !== null &&
+          (
+            !immutableDataRecord(fresh.nextCursor) ||
+            fresh.threads.length !== 10 ||
+            fresh.nextCursor.campaignRequestId !==
+              scope.campaignRequestId ||
+            fresh.nextCursor.authorityGeneration !==
+              scope.authorityGeneration ||
+            fresh.nextCursor.afterReservationId !==
+              lastReservation
+          )
+        ) return progressReject();
+
+        const thread = fresh.threads[0];
+
+        if (
+          thread.reservationId !==
+            previous.attemptReservationId ||
+          thread.providerThreadId !==
+            previous.attemptThreadId
+        ) return progressReject();
+
+        assertScopeCurrent();
+
+        // Never trust the processor's persistence flag
+        // without independently checking persisted rows
+        // and exclusive message ownership.
+        const persistence =
+          await inspectLockedSkipperCampaignIncomingScanPersistenceEvidence(
+            transaction,
+            attempt,
+            processing,
+            scope,
+            thread,
+            signal
+          );
+
+        assertScopeCurrent();
+
+        if (
+          !persistence ||
+          !immutableDataRecord(persistence) ||
+          persistence.evidenceCheckedInTransaction !== true ||
+          persistence.persistedEvidenceVerified !== true ||
+          persistence.commitConfirmed !== false ||
+          persistence.mailboxReadAuthorized !== false ||
+          persistence.persistenceAuthorized !== false ||
+          persistence.automaticRetryAllowed !== false ||
+          !denied(persistence) ||
+          persistence.campaignRunId !== runId ||
+          persistence.campaignRequestId !==
+            before.campaignRequestId ||
+          persistence.authorityGeneration !==
+            before.authorityGeneration ||
+          persistence.scanId !== before.scanId ||
+          persistence.checkpointVersion !==
+            before.checkpointVersion ||
+          persistence.reservationId !==
+            before.attemptReservationId ||
+          persistence.providerThreadId !==
+            before.attemptThreadId ||
+          persistence.persistedCount !==
+            plan.persistedDelta ||
+          persistence.persistedRecordId !==
+            plan.persistedRecordId
+        ) return progressReject();
+
+        if (plan.persistedDelta === 0) {
+          if (
+            persistence.persistedRecordId !== null ||
+            persistence.providerMessageId !== null ||
+            persistence.receivedAtMs !== null
+          ) return progressReject();
+
+        } else {
+          if (
+            typeof persistence.providerMessageId !== "string" ||
+            !ATTEMPT_PROVIDER_THREAD.test(
+              persistence.providerMessageId
+            ) ||
+            typeof persistence.receivedAtMs !== "number" ||
+            !Number.isSafeInteger(
+              persistence.receivedAtMs
+            ) ||
+            persistence.receivedAtMs <=
+              thread.providerAcceptedAtMs ||
+            persistence.receivedAtMs > Date.now() ||
+            persistence.receivedAtMs >=
+              scope.expiresAt * 1000 ||
+            (
+              plan.persistedProviderMessageId !== null &&
+              (
+                persistence.providerMessageId !==
+                  plan.persistedProviderMessageId ||
+
+                persistence.receivedAtMs !==
+                  plan.persistedReceivedAtMs
+              )
+            )
+          ) return progressReject();
+        }
+
+        assertScopeCurrent();
+
+        // Advance only the exactly verified attempt.
+        // Review outcomes retain their run and marker.
+        const mutation = await transaction.execute(sql`
+          UPDATE skipper_campaign_incoming_scan_checkpoints
+
+          SET scanState = ${expected.scanState},
+
+              checkpointVersion =
+                ${expected.checkpointVersion},
+
+              activeRunId =
+                ${expected.activeRunId},
+
+              conversationAfterReservationId =
+                ${expected.conversationAfterReservationId},
+
+              continuationReservationId =
+                ${expected.continuationReservationId},
+
+              continuationThreadId =
+                ${expected.continuationThreadId},
+
+              afterProviderMessageId =
+                ${expected.afterProviderMessageId},
+
+              afterInternalDateMs =
+                ${expected.afterInternalDateMs},
+
+              attemptReservationId =
+                ${expected.attemptReservationId},
+
+              attemptThreadId =
+                ${expected.attemptThreadId},
+
+              completedThreadCount =
+                ${expected.completedThreadCount},
+
+              examinedCount =
+                ${expected.examinedCount},
+
+              excludedCount =
+                ${expected.excludedCount},
+
+              contentNotConfirmedCount =
+                ${expected.contentNotConfirmedCount},
+
+              persistedCount =
+                ${expected.persistedCount},
+
+              outcomeCode =
+                ${expected.outcomeCode},
+
+              updatedAt = UTC_TIMESTAMP(6)
+
+          WHERE campaignRequestId =
+              ${before.campaignRequestId}
+
+            AND authorityGeneration =
+              ${before.authorityGeneration}
+
+            AND scanId = ${before.scanId}
+
+            AND checkpointVersion =
+              ${before.checkpointVersion}
+
+            AND activeRunId = ${runId}
+            AND lastRunId = ${runId}
+
+            AND mailboxKey = ${mailboxKey}
+            AND agentId = ${config.agentId}
+            AND authorizedBy = ${scope.authorizedBy}
+
+            AND scanState = 'running'
+
+            AND attemptReservationId =
+              ${before.attemptReservationId}
+
+            AND attemptThreadId =
+              ${before.attemptThreadId}
+
+            AND contentNotConfirmedCount = 0
+            AND outcomeCode IS NULL
+            AND scanCompletedAt IS NULL
+        `);
+
+        assertScopeCurrent();
+
+        if (!affectedOne(mutation)) {
+          return progressReject();
+        }
+
+        const confirmed = await readLockedCheckpoint(
+          transaction,
+          scope.campaignRequestId,
+          scope.authorityGeneration,
+          signal
+        );
+
+        assertScopeCurrent();
+
+        if (
+          !confirmed ||
+          !exactFields(
+            confirmed,
+            stableFields(expected)
+          ) ||
+          confirmed.scanStartedAtUs !==
+            previous.scanStartedAtUs ||
+          confirmed.scanCompletedAtUs !== null ||
+          confirmed.updatedAtUs <
+            previous.updatedAtUs ||
+          deriveSkipperCampaignIncomingScanContinuation(
+            confirmed,
+            runId
+          ) !== null
+        ) return progressReject();
+
+        const evidence: ProgressEvidence =
+          Object.freeze({
+            status: plan.disposition,
+            campaignRunId: runId,
+            checkpoint: confirmed,
+
+            examinedDelta: plan.examinedDelta,
+            excludedDelta: plan.excludedDelta,
+            contentNotConfirmedDelta:
+              plan.contentNotConfirmedDelta,
+            persistedDelta: plan.persistedDelta,
+
+            persistedEvidenceVerified: true as const,
+            progressRecordedInTransaction: true as const,
+
+            scanCompleted: false as const,
+            commitConfirmed: false as const,
+
+            expiresAt: scope.expiresAt,
+
+            ...RESTRICTED,
+          });
+
+        assertScopeCurrent();
+
+        observed.evidence = evidence;
+
+        return evidence;
+      }),
+
+      signal
+    );
+
+    assertCurrent();
+
+    if (
+      !observed.evidence ||
+      committed !== observed.evidence ||
+      committed.expiresAt <=
+        Math.floor(Date.now() / 1000)
+    ) return progressReject();
+
+    return Object.freeze({
+      status: committed.status,
+      campaignRunId: runId,
+      checkpoint: committed.checkpoint,
+
+      examinedDelta: committed.examinedDelta,
+      excludedDelta: committed.excludedDelta,
+      contentNotConfirmedDelta:
+        committed.contentNotConfirmedDelta,
+      persistedDelta: committed.persistedDelta,
+
+      persistedEvidenceVerified: true as const,
+      progressRecorded: true as const,
+
+      scanCompleted: false as const,
+      commitConfirmed: true as const,
+
+      ...RESTRICTED,
+    });
+
+  } catch {
+    // Unknown outcomes may already have committed.
+    // Never retry, reset, release ownership or
+    // manufacture a successful progress receipt.
+    return progressReject();
   }
 }

@@ -123,6 +123,30 @@ const normalizer = load(
   compile("skipper-correspondence-identity")
 );
 
+const progressPolicy = load(
+  compile("skipper-campaign-incoming-scan-progress-policy"),
+  {
+    "./skipper-campaign-incoming-scan-checkpoint-policy":
+      policy,
+  }
+);
+
+const progressOwnership = load(
+  compile("skipper-incoming-message-ownership"),
+  {
+    "node:crypto": crypto,
+    "drizzle-orm": {
+      sql() {
+        throw new Error("Unexpected ownership mutation");
+      },
+    },
+  }
+);
+
+const progressEvidenceCode = compile(
+  "skipper-campaign-incoming-scan-persistence-evidence"
+);
+
 const storeCode = compile(
   "skipper-campaign-incoming-scan-checkpoint-store"
 );
@@ -309,6 +333,34 @@ function harness(options = {}) {
     async execute(query) {
       state.queries.push(query);
 
+      if (
+        /FROM\s+skipper_campaign_incoming_correspondence\b/i
+          .test(query.text)
+      ) {
+        event("correspondence");
+
+        return [
+          own(options, "evidenceRows")
+            ? options.evidenceRows
+            : [],
+          [],
+        ];
+      }
+
+      if (
+        /FROM\s+skipper_incoming_message_ownership\b/i
+          .test(query.text)
+      ) {
+        event("message-ownership");
+
+        return [
+          own(options, "evidenceOwners")
+            ? options.evidenceOwners
+            : [],
+          [],
+        ];
+      }
+
       if (/\bAS\s+blocked\b/i.test(query.text)) {
         event("holds");
 
@@ -349,7 +401,10 @@ function harness(options = {}) {
       ) {
         const previous = state.row;
 
-        const kind = /SET\s+attemptReservationId\s*=/i
+        const kind = /SET\s+scanState\s*=\s*\?/i
+          .test(query.text)
+          ? "progress"
+          : /SET\s+attemptReservationId\s*=/i
           .test(query.text)
           ? "attempt"
           : /^\s*INSERT INTO\b/i.test(query.text)
@@ -362,7 +417,36 @@ function harness(options = {}) {
 
         state.mutations.push({ kind, ...query });
 
-        if (kind === "attempt") {
+        if (kind === "progress") {
+          const v = query.values;
+
+          state.row = {
+            ...previous,
+
+            scanState: v[0],
+            checkpointVersion: v[1],
+            activeRunId: v[2],
+
+            conversationAfterReservationId: v[3],
+            continuationReservationId: v[4],
+            continuationThreadId: v[5],
+            afterProviderMessageId: v[6],
+            afterInternalDateMs: v[7],
+
+            attemptReservationId: v[8],
+            attemptThreadId: v[9],
+
+            completedThreadCount: v[10],
+            examinedCount: v[11],
+            excludedCount: v[12],
+            contentNotConfirmedCount: v[13],
+            persistedCount: v[14],
+
+            outcomeCode: v[15],
+            updatedAtUs: NOW_US,
+          };
+
+        } else if (kind === "attempt") {
           state.row = {
             ...previous,
             attemptReservationId: query.values[0],
@@ -405,9 +489,40 @@ function harness(options = {}) {
     },
   };
 
+  const progressEvidence = load(
+    progressEvidenceCode,
+    {
+      "drizzle-orm": { sql },
+
+      "./skipper-campaign-registration-claim": {
+        campaignRegistrationEnabled() {
+          return state.registrationEnabled;
+        },
+      },
+
+      "./skipper-incoming-message-ownership":
+        progressOwnership,
+
+      "./skipper-campaign-incoming-scan-progress-policy":
+        progressPolicy,
+    },
+    {
+      process: { env },
+
+      Date: class extends Date {
+        static now() {
+          return state.now;
+        }
+      },
+    }
+  );
+
   const {
     claimSkipperCampaignIncomingScan: claim,
     markSkipperCampaignIncomingScanAttempt: markAttempt,
+
+    recordSkipperCampaignIncomingScanProgress:
+      recordProgress,
   } =
     load(
       storeCode,
@@ -462,6 +577,29 @@ function harness(options = {}) {
             }
 
             return options.freshPage;
+          },
+        },
+
+        "./skipper-campaign-incoming-scan-progress-policy":
+          progressPolicy,
+
+        "./skipper-campaign-incoming-scan-persistence-evidence": {
+          async inspectLockedSkipperCampaignIncomingScanPersistenceEvidence(
+            ...args
+          ) {
+            event("evidence");
+
+            assert.equal(args[0], transaction);
+
+            const result =
+              await progressEvidence
+                .inspectLockedSkipperCampaignIncomingScanPersistenceEvidence(
+                  ...args
+                );
+
+            return options.evidenceTransform
+              ? options.evidenceTransform(result)
+              : result;
           },
         },
 
@@ -564,6 +702,15 @@ function harness(options = {}) {
       return markAttempt(
         receipt,
         selection,
+        controller.signal
+      );
+    },
+
+    record(receipt, selection, processing) {
+      return recordProgress(
+        receipt,
+        selection,
+        processing,
         controller.signal
       );
     },
@@ -2524,6 +2671,1199 @@ test("attempt receipt excludes credentials and correspondence", async () => {
     MAILBOX,
     "member@example.test",
     "outbound101",
+  ]) {
+    assert.ok(!serialized.includes(value));
+  }
+});
+
+const PROGRESS_MESSAGE = "incoming110";
+
+const PROGRESS_ID =
+  progressOwnership.deriveSkipperCampaignIncomingId(
+    MAILBOX_KEY,
+    PROGRESS_MESSAGE
+  );
+
+function recordedAttempt(previous = fresh(), overrides = {}) {
+  const continuation =
+    policy.deriveSkipperCampaignIncomingScanContinuation(
+      previous,
+      RUN
+    );
+
+  assert.ok(continuation);
+
+  const reservationId =
+    previous.continuationReservationId || RES_A;
+
+  const providerThreadId =
+    previous.continuationThreadId || "thread101";
+
+  const checkpoint =
+    policy.normalizeSkipperCampaignIncomingScanCheckpoint({
+      ...previous,
+
+      checkpointVersion:
+        previous.checkpointVersion + 1,
+
+      attemptReservationId:
+        reservationId,
+
+      attemptThreadId:
+        providerThreadId,
+
+      updatedAtUs: NOW_US,
+    });
+
+  assert.ok(checkpoint);
+
+  return Object.freeze({
+    status: "attempt_recorded",
+    campaignRunId: RUN,
+    checkpoint,
+    reservationId,
+    providerThreadId,
+
+    conversationCursor:
+      continuation.conversationCursor,
+
+    candidateCursor:
+      continuation.candidateCursor,
+
+    attemptRecorded: true,
+    commitConfirmed: true,
+
+    ...Object.fromEntries(
+      DENIED.map(field => [field, false])
+    ),
+
+    ...overrides,
+  });
+}
+
+function progressCursor(overrides = {}) {
+  return Object.freeze({
+    campaignRunId: RUN,
+    campaignRequestId: REQUEST,
+    authorityGeneration: GENERATION,
+
+    reservationId: RES_A,
+    providerThreadId: "thread101",
+
+    afterProviderMessageId: PROGRESS_MESSAGE,
+    afterInternalDateMs: NOW_MS - 1000,
+
+    ...overrides,
+  });
+}
+
+function progressResult(overrides = {}) {
+  return Object.freeze({
+    campaignRunId: RUN,
+    campaignRequestId: REQUEST,
+    authorityGeneration: GENERATION,
+    reservationId: RES_A,
+
+    status: "complete",
+
+    discovered: 0,
+    examined: 0,
+    excluded: 0,
+    contentNotConfirmed: 0,
+    persisted: 0,
+    remaining: 0,
+
+    persistedRecordId: null,
+    nextCursor: null,
+
+    discoveryConfirmed: true,
+    persistenceCommitConfirmed: false,
+
+    replyAuthorized: false,
+    notificationAuthorized: false,
+    transmissionAuthorized: false,
+    ownershipReleaseAllowed: false,
+    automaticRetryAllowed: false,
+
+    ...overrides,
+  });
+}
+
+function progressBounded(overrides = {}) {
+  return progressResult({
+    status: "bounded",
+    discovered: 6,
+    examined: 5,
+    excluded: 5,
+    remaining: 1,
+    nextCursor: progressCursor(),
+    ...overrides,
+  });
+}
+
+function progressPersisted(overrides = {}) {
+  return progressResult({
+    discovered: 1,
+    examined: 1,
+    persisted: 1,
+    persistedRecordId: PROGRESS_ID,
+    persistenceCommitConfirmed: true,
+    ...overrides,
+  });
+}
+
+function storedProgressRecord(receipt, selected, overrides = {}) {
+  const first = selected.page.threads[0];
+
+  return {
+    id: PROGRESS_ID,
+
+    mailboxKey: MAILBOX_KEY,
+    agentId: AGENT,
+
+    campaignRequestId: REQUEST,
+    authorityGeneration: GENERATION,
+    incomingRunId: RUN,
+
+    outboundReservationId: receipt.reservationId,
+    registrationAttemptId: first.registrationAttemptId,
+
+    authorizedBy: 7,
+    memberId: first.memberId,
+
+    providerMessageId: PROGRESS_MESSAGE,
+    providerThreadId: receipt.providerThreadId,
+
+    originalProviderMessageId:
+      first.providerMessageId,
+
+    receivedAtMs: NOW_MS - 1000,
+
+    providerAcceptedAtMs:
+      first.providerAcceptedAtMs,
+
+    encryptionBindingVersion: 1,
+    contentVersion: 1,
+    senderAddressMatched: 1,
+    cryptographicAuthenticationVerified: 0,
+    untrustedContent: 1,
+    encryptedContentPresent: 1,
+
+    createdAtUs: NOW_US + 2000,
+    observedAtUs: NOW_US + 3000,
+
+    ...overrides,
+  };
+}
+
+function storedProgressOwner(overrides = {}) {
+  return {
+    mailboxKey: MAILBOX_KEY,
+    agentId: AGENT,
+
+    providerMessageId: PROGRESS_MESSAGE,
+    providerThreadId: "thread101",
+
+    ownerKind: "campaign",
+    ownerRecordId: PROGRESS_ID,
+    campaignRequestId: REQUEST,
+    ownershipVersion: 1,
+
+    acquiredAtUs: NOW_US + 1000,
+    observedAtUs: NOW_US + 4000,
+
+    ...overrides,
+  };
+}
+
+function progressHarness(options = {}) {
+  const defaultReceipt = recordedAttempt();
+
+  const receipt = own(options, "attempt")
+    ? options.attempt
+    : defaultReceipt;
+
+  const usableReceipt = receipt || defaultReceipt;
+
+  const selection = own(options, "selection")
+    ? options.selection
+    : attemptSelection([
+        attemptThread({
+          reservationId:
+            usableReceipt.reservationId,
+
+          providerThreadId:
+            usableReceipt.providerThreadId,
+        }),
+      ]);
+
+  const result = own(options, "processing")
+    ? options.processing
+    : progressResult();
+
+  const previous = own(options, "previous")
+    ? options.previous
+    : usableReceipt.checkpoint;
+
+  const evidenceRows = own(options, "evidenceRows")
+    ? options.evidenceRows
+    : result?.persisted === 1
+      ? [storedProgressRecord(usableReceipt, selection)]
+      : [];
+
+  const evidenceOwners = own(options, "evidenceOwners")
+    ? options.evidenceOwners
+    : [storedProgressOwner()];
+
+  const h = harness({
+    ...options,
+
+    previous,
+
+    freshPage: own(options, "freshPage")
+      ? options.freshPage
+      : selection?.page,
+
+    evidenceRows,
+    evidenceOwners,
+  });
+
+  return {
+    ...h,
+    receipt,
+    selection,
+    processing: result,
+
+    runProgress() {
+      return h.record(
+        receipt,
+        selection,
+        result
+      );
+    },
+  };
+}
+
+function assertProgress(result, status) {
+  assert.equal(result.status, status);
+  assert.equal(result.campaignRunId, RUN);
+  assert.equal(result.progressRecorded, true);
+  assert.equal(result.persistedEvidenceVerified, true);
+  assert.equal(result.commitConfirmed, true);
+  assert.equal(result.scanCompleted, false);
+
+  assertDenied(result);
+
+  assert.ok(Object.isFrozen(result.checkpoint));
+
+  assert.equal(
+    result.checkpoint.scanState,
+    status
+  );
+
+  assert.equal(
+    policy.deriveSkipperCampaignIncomingScanContinuation(
+      result.checkpoint,
+      RUN
+    ),
+    null
+  );
+}
+
+test("complete conversation records durable ready progress", async () => {
+  const h = progressHarness();
+
+  const result = await h.runProgress();
+
+  assertProgress(result, "ready");
+
+  assert.equal(result.checkpoint.checkpointVersion, 3);
+  assert.equal(result.checkpoint.activeRunId, null);
+  assert.equal(result.checkpoint.attemptReservationId, null);
+  assert.equal(result.checkpoint.attemptThreadId, null);
+  assert.equal(result.checkpoint.completedThreadCount, 1);
+
+  assert.equal(
+    result.checkpoint.conversationAfterReservationId,
+    RES_A
+  );
+
+  assert.deepEqual(h.state.events, [
+    "open",
+    "begin",
+    "fence",
+    "scope",
+    "holds",
+    "read",
+    "conversation",
+    "evidence",
+    "correspondence",
+    "progress",
+    "readback",
+    "commit",
+  ]);
+
+  assert.equal(h.state.mutations.length, 1);
+  assert.equal(h.state.mutations[0].kind, "progress");
+});
+
+test("transactional progress SQL binds the exact attempt", async () => {
+  const h = progressHarness();
+
+  await h.runProgress();
+
+  const mutation = h.state.mutations[0];
+
+  assert.deepEqual(mutation.values, [
+    "ready",
+    3,
+    null,
+
+    RES_A,
+    null,
+    null,
+    null,
+    null,
+
+    null,
+    null,
+
+    1,
+    0,
+    0,
+    0,
+    0,
+
+    "SCAN_THREAD_COMPLETE",
+
+    REQUEST,
+    GENERATION,
+    NEW_SCAN,
+    2,
+
+    RUN,
+    RUN,
+
+    MAILBOX_KEY,
+    AGENT,
+    7,
+
+    RES_A,
+    "thread101",
+  ]);
+
+  assert.match(
+    mutation.text,
+    /scanState\s*=\s*'running'/i
+  );
+
+  assert.match(
+    mutation.text,
+    /attemptReservationId\s*=\s*\?/i
+  );
+
+  assert.match(
+    mutation.text,
+    /attemptThreadId\s*=\s*\?/i
+  );
+});
+
+test("bounded progress preserves partial thread continuation", async () => {
+  const h = progressHarness({
+    processing: progressBounded(),
+  });
+
+  const result = await h.runProgress();
+
+  assertProgress(result, "ready");
+
+  assert.equal(result.checkpoint.examinedCount, 5);
+  assert.equal(result.checkpoint.excludedCount, 5);
+  assert.equal(result.checkpoint.completedThreadCount, 0);
+  assert.equal(result.checkpoint.attemptReservationId, null);
+
+  assert.equal(
+    result.checkpoint.continuationReservationId,
+    RES_A
+  );
+
+  assert.equal(
+    result.checkpoint.afterProviderMessageId,
+    PROGRESS_MESSAGE
+  );
+});
+
+test("confirmed persistence requires actual ownership evidence", async () => {
+  const h = progressHarness({
+    processing: progressPersisted(),
+  });
+
+  const result = await h.runProgress();
+
+  assertProgress(result, "ready");
+
+  assert.equal(result.persistedDelta, 1);
+  assert.equal(result.checkpoint.persistedCount, 1);
+
+  assert.ok(
+    h.state.events.indexOf("correspondence") <
+      h.state.events.indexOf("message-ownership")
+  );
+
+  assert.ok(
+    h.state.events.indexOf("message-ownership") <
+      h.state.events.indexOf("progress")
+  );
+});
+
+test("bounded confirmed persistence records exact cursor", async () => {
+  const h = progressHarness({
+    processing: progressPersisted({
+      status: "bounded",
+      discovered: 2,
+      remaining: 1,
+      nextCursor: progressCursor(),
+    }),
+  });
+
+  const result = await h.runProgress();
+
+  assertProgress(result, "ready");
+
+  assert.equal(result.persistedDelta, 1);
+
+  assert.equal(
+    result.checkpoint.afterProviderMessageId,
+    PROGRESS_MESSAGE
+  );
+
+  assert.equal(
+    result.checkpoint.afterInternalDateMs,
+    NOW_MS - 1000
+  );
+});
+
+test("unconfirmed content records review without clearing attempt", async () => {
+  const h = progressHarness({
+    processing: progressResult({
+      discovered: 1,
+      examined: 1,
+      contentNotConfirmed: 1,
+    }),
+  });
+
+  const result = await h.runProgress();
+
+  assertProgress(result, "review");
+
+  assert.equal(result.checkpoint.activeRunId, RUN);
+  assert.equal(result.checkpoint.attemptReservationId, RES_A);
+  assert.equal(result.checkpoint.attemptThreadId, "thread101");
+  assert.equal(result.checkpoint.contentNotConfirmedCount, 1);
+  assert.equal(result.checkpoint.completedThreadCount, 0);
+
+  assert.equal(
+    result.checkpoint.conversationAfterReservationId,
+    null
+  );
+
+  assert.equal(h.state.mutations[0].values[0], "review");
+  assert.equal(h.state.mutations[0].values[2], RUN);
+});
+
+test("review retains verified persistence accounting", async () => {
+  const h = progressHarness({
+    processing: progressPersisted({
+      discovered: 2,
+      examined: 2,
+      contentNotConfirmed: 1,
+    }),
+  });
+
+  const result = await h.runProgress();
+
+  assertProgress(result, "review");
+
+  assert.equal(result.persistedDelta, 1);
+  assert.equal(result.checkpoint.persistedCount, 1);
+  assert.equal(result.checkpoint.contentNotConfirmedCount, 1);
+  assert.equal(result.checkpoint.attemptReservationId, RES_A);
+});
+
+test("resumed progress preserves and increments original counters", async () => {
+  const receipt = recordedAttempt(
+    activeContinuation()
+  );
+
+  const h = progressHarness({
+    attempt: receipt,
+
+    processing: progressResult({
+      reservationId: RES_B,
+      discovered: 6,
+      examined: 1,
+      excluded: 1,
+    }),
+  });
+
+  const result = await h.runProgress();
+
+  assertProgress(result, "ready");
+
+  assert.equal(result.checkpoint.examinedCount, 6);
+  assert.equal(result.checkpoint.excludedCount, 5);
+  assert.equal(result.checkpoint.persistedCount, 1);
+  assert.equal(result.checkpoint.completedThreadCount, 2);
+
+  assert.equal(
+    result.checkpoint.conversationAfterReservationId,
+    RES_B
+  );
+
+  assert.equal(
+    result.checkpoint.continuationReservationId,
+    null
+  );
+});
+
+test("resumed review does not advance existing cursor", async () => {
+  const receipt = recordedAttempt(
+    activeContinuation()
+  );
+
+  const h = progressHarness({
+    attempt: receipt,
+
+    processing: progressResult({
+      reservationId: RES_B,
+      discovered: 6,
+      examined: 1,
+      contentNotConfirmed: 1,
+    }),
+  });
+
+  const result = await h.runProgress();
+
+  assertProgress(result, "review");
+
+  assert.equal(result.checkpoint.activeRunId, RUN);
+  assert.equal(result.checkpoint.attemptReservationId, RES_B);
+
+  assert.equal(
+    result.checkpoint.afterProviderMessageId,
+    "incoming105"
+  );
+});
+
+test("actual attempt marker and progress writer interoperate", async () => {
+  const acquiring = attemptHarness();
+
+  const receipt = await acquiring.runAttempt();
+
+  const h = progressHarness({
+    attempt: receipt,
+    selection: acquiring.selection,
+  });
+
+  const result = await h.runProgress();
+
+  assertProgress(result, "ready");
+
+  assert.equal(
+    result.checkpoint.checkpointVersion,
+    receipt.checkpoint.checkpointVersion + 1
+  );
+});
+
+test("completed progress cannot be recorded twice", async () => {
+  const first = progressHarness();
+
+  const result = await first.runProgress();
+
+  const h = progressHarness({
+    attempt: first.receipt,
+    previous: result.checkpoint,
+  });
+
+  await assert.rejects(() => h.runProgress());
+
+  assert.equal(h.state.mutations.length, 0);
+  assert.equal(h.state.row.scanState, "ready");
+});
+
+for (const value of [
+  null,
+  undefined,
+  false,
+  {},
+  [],
+]) {
+  test("unknown processor outcome cannot clear marker", async () => {
+    const h = progressHarness({
+      processing: value,
+    });
+
+    await assert.rejects(() => h.runProgress());
+
+    assert.equal(h.state.events.length, 0);
+
+    assert.equal(
+      h.state.row.attemptReservationId,
+      RES_A
+    );
+  });
+}
+
+for (const overrides of [
+  { checkpointVersion: 3 },
+  { activeRunId: OLD_RUN, lastRunId: OLD_RUN },
+  { attemptReservationId: RES_B },
+  { attemptThreadId: "changed-thread" },
+  { authorizedBy: 8 },
+  { agentId: "changed-agent" },
+  { mailboxKey: "a".repeat(64) },
+  { updatedAtUs: NOW_US + 1 },
+  { scanState: "review", outcomeCode: "REVIEW_REQUIRED" },
+]) {
+  test("stale or changed attempt fails before mutation", async () => {
+    const receipt = recordedAttempt();
+
+    const h = progressHarness({
+      attempt: receipt,
+
+      previous: {
+        ...receipt.checkpoint,
+        ...overrides,
+      },
+    });
+
+    await assert.rejects(() => h.runProgress());
+
+    assert.equal(h.state.mutations.length, 0);
+  });
+}
+
+test("missing checkpoint fails closed", async () => {
+  const h = progressHarness({
+    previous: null,
+  });
+
+  await assert.rejects(() => h.runProgress());
+
+  assert.equal(h.state.mutations.length, 0);
+});
+
+for (const [field, value] of [
+  ["commitConfirmed", false],
+  ["selectionOnly", false],
+  ["campaignRunId", OLD_RUN],
+  ["mailboxReadAuthorized", true],
+  ["replyAuthorized", true],
+  ["notificationAuthorized", true],
+  ["transmissionAuthorized", true],
+  ["ownershipReleaseAllowed", true],
+]) {
+  test(`progress rejects selection receipt: ${field}`, async () => {
+    const h = progressHarness({
+      selection: attemptSelection(
+        [attemptThread()],
+        {},
+        { [field]: value }
+      ),
+    });
+
+    await assert.rejects(() => h.runProgress());
+
+    assert.equal(h.state.mutations.length, 0);
+  });
+}
+
+for (const freshPage of [
+  null,
+  {},
+  attemptSelection([]).page,
+
+  attemptSelection([
+    attemptThread({
+      reservationId: RES_B,
+    }),
+  ]).page,
+
+  attemptSelection([
+    attemptThread({
+      providerThreadId: "changed-thread",
+    }),
+  ]).page,
+
+  attemptSelection([
+    attemptThread({
+      providerMessageId: "changed-outbound",
+    }),
+  ]).page,
+]) {
+  test("changed locked conversation prevents progress", async () => {
+    const h = progressHarness({ freshPage });
+
+    await assert.rejects(() => h.runProgress());
+
+    assert.equal(h.state.mutations.length, 0);
+
+    assert.equal(
+      h.state.row.attemptReservationId,
+      RES_A
+    );
+  });
+}
+
+test("other unresolved checkpoint prevents progress", async () => {
+  const h = progressHarness({
+    holds: [{ blocked: 1 }],
+  });
+
+  await assert.rejects(() => h.runProgress());
+
+  assert.equal(h.state.mutations.length, 0);
+});
+
+test("missing persisted record blocks checkpoint progress", async () => {
+  const h = progressHarness({
+    processing: progressPersisted(),
+    evidenceRows: [],
+  });
+
+  await assert.rejects(() => h.runProgress());
+
+  assert.equal(h.state.mutations.length, 0);
+  assert.equal(h.state.row.attemptReservationId, RES_A);
+});
+
+test("missing message ownership blocks checkpoint progress", async () => {
+  const h = progressHarness({
+    processing: progressPersisted(),
+    evidenceOwners: [],
+  });
+
+  await assert.rejects(() => h.runProgress());
+
+  assert.equal(h.state.mutations.length, 0);
+});
+
+test("unexpected persistence blocks zero-count progress", async () => {
+  const receipt = recordedAttempt();
+
+  const h = progressHarness({
+    attempt: receipt,
+
+    evidenceRows: [
+      storedProgressRecord(
+        receipt,
+        attemptSelection()
+      ),
+    ],
+  });
+
+  await assert.rejects(() => h.runProgress());
+
+  assert.equal(h.state.mutations.length, 0);
+});
+
+test("legacy ownership cannot confirm campaign progress", async () => {
+  const h = progressHarness({
+    processing: progressPersisted(),
+
+    evidenceOwners: [
+      storedProgressOwner({
+        ownerKind: "legacy",
+      }),
+    ],
+  });
+
+  await assert.rejects(() => h.runProgress());
+
+  assert.equal(h.state.mutations.length, 0);
+});
+
+for (const [field, value] of [
+  ["evidenceCheckedInTransaction", false],
+  ["persistedEvidenceVerified", false],
+  ["commitConfirmed", true],
+  ["mailboxReadAuthorized", true],
+  ["persistenceAuthorized", true],
+  ["replyAuthorized", true],
+  ["notificationAuthorized", true],
+  ["transmissionAuthorized", true],
+  ["ownershipReleaseAllowed", true],
+  ["automaticRetryAllowed", true],
+  ["campaignRunId", OLD_RUN],
+  ["campaignRequestId", OLD_RUN],
+  ["authorityGeneration", OLD_RUN],
+  ["scanId", OLD_SCAN],
+  ["checkpointVersion", 3],
+  ["reservationId", RES_B],
+  ["providerThreadId", "changed-thread"],
+  ["persistedCount", 1],
+  ["persistedRecordId", PROGRESS_ID],
+  ["providerMessageId", PROGRESS_MESSAGE],
+  ["receivedAtMs", NOW_MS - 1000],
+]) {
+  test(`substituted independent evidence rejected: ${field}`, async () => {
+    const h = progressHarness({
+      evidenceTransform(evidence) {
+        return Object.freeze({
+          ...evidence,
+          [field]: value,
+        });
+      },
+    });
+
+    await assert.rejects(() => h.runProgress());
+
+    assert.equal(h.state.mutations.length, 0);
+  });
+}
+
+for (const affectedRows of [
+  undefined,
+  null,
+  false,
+  true,
+  0,
+  2,
+  -1,
+  "1",
+  1.5,
+  NaN,
+  Infinity,
+]) {
+  test(`invalid progress mutation outcome: ${String(affectedRows)}`,
+    async () => {
+      const h = progressHarness({
+        affectedRows,
+      });
+
+      await assert.rejects(() => h.runProgress());
+
+      assert.equal(h.state.rolledBack, true);
+      assert.equal(h.state.committed, false);
+
+      assert.equal(
+        h.state.row.attemptReservationId,
+        RES_A
+      );
+
+      assert.equal(h.state.row.scanState, "running");
+    }
+  );
+}
+
+for (const [field, value] of [
+  ["scanState", "running"],
+  ["checkpointVersion", 2],
+  ["activeRunId", RUN],
+  ["lastRunId", OLD_RUN],
+  ["scanId", OLD_SCAN],
+  ["campaignRequestId", OLD_RUN],
+  ["authorityGeneration", OLD_RUN],
+  ["mailboxKey", "a".repeat(64)],
+  ["agentId", "changed-agent"],
+  ["authorizedBy", 8],
+  ["attemptReservationId", RES_A],
+  ["attemptThreadId", "thread101"],
+  ["completedThreadCount", 0],
+  ["examinedCount", 1],
+  ["excludedCount", 1],
+  ["persistedCount", 1],
+  ["contentNotConfirmedCount", 1],
+  ["conversationAfterReservationId", RES_B],
+  ["outcomeCode", "UNEXPECTED"],
+  ["scanCompletedAtUs", NOW_US],
+  ["scanStartedAtUs", NOW_US - 1],
+]) {
+  test(`reject progress readback substitution: ${field}`, async () => {
+    const h = progressHarness({
+      readback(rows) {
+        return [{
+          ...rows[0],
+          [field]: value,
+        }];
+      },
+    });
+
+    await assert.rejects(() => h.runProgress());
+
+    assert.equal(h.state.committed, false);
+    assert.equal(h.state.rolledBack, true);
+    assert.equal(h.state.row.attemptReservationId, RES_A);
+  });
+}
+
+test("review readback cannot conceal unresolved content", async () => {
+  const h = progressHarness({
+    processing: progressResult({
+      discovered: 1,
+      examined: 1,
+      contentNotConfirmed: 1,
+    }),
+
+    readback(rows) {
+      return [{
+        ...rows[0],
+        scanState: "ready",
+        activeRunId: null,
+        attemptReservationId: null,
+        attemptThreadId: null,
+
+        contentNotConfirmedCount: 0,
+        examinedCount: 0,
+      }];
+    },
+  });
+
+  await assert.rejects(() => h.runProgress());
+
+  assert.equal(h.state.rolledBack, true);
+  assert.equal(h.state.row.attemptReservationId, RES_A);
+});
+
+test("canonical driver numeric strings confirm progress", async () => {
+  const h = progressHarness({
+    readback(rows) {
+      return rows.map(row =>
+        Object.fromEntries(
+          Object.entries(row).map(
+            ([key, value]) => [
+              key,
+              typeof value === "number"
+                ? String(value)
+                : value,
+            ]
+          )
+        )
+      );
+    },
+  });
+
+  assertProgress(
+    await h.runProgress(),
+    "ready"
+  );
+});
+
+test("pre-cancelled progress does not access storage", async () => {
+  const h = progressHarness();
+
+  h.controller.abort();
+
+  await assert.rejects(() => h.runProgress());
+
+  assert.equal(h.state.events.length, 0);
+});
+
+for (const boundary of [
+  "fence",
+  "scope",
+  "holds",
+  "read",
+  "conversation",
+  "evidence",
+  "correspondence",
+  "message-ownership",
+  "progress",
+  "readback",
+]) {
+  test(`progress cancellation at ${boundary}`, async () => {
+    const h = progressHarness({
+      processing: progressPersisted(),
+      abortAt: boundary,
+    });
+
+    await assert.rejects(() => h.runProgress());
+
+    assert.equal(h.state.committed, false);
+
+    assert.equal(
+      h.state.row.attemptReservationId,
+      RES_A
+    );
+  });
+
+  test(`progress storage failure at ${boundary}`, async () => {
+    const h = progressHarness({
+      processing: progressPersisted(),
+      failAt: boundary,
+    });
+
+    await assert.rejects(() => h.runProgress());
+
+    assert.equal(h.state.committed, false);
+
+    assert.equal(
+      h.state.events.filter(
+        name => name === boundary
+      ).length,
+      1
+    );
+
+    assert.ok(h.state.mutations.length <= 1);
+  });
+}
+
+for (const flag of FLAGS) {
+  test(`disabled progress interlock: ${flag}`, async () => {
+    const h = progressHarness({
+      env: { [flag]: "false" },
+    });
+
+    await assert.rejects(() => h.runProgress());
+
+    assert.equal(h.state.events.length, 0);
+  });
+}
+
+for (const boundary of [
+  "evidence",
+  "progress",
+  "readback",
+]) {
+  test(`progress flag drift at ${boundary}`, async () => {
+    const h = progressHarness({
+      onEvent(name, context) {
+        if (name === boundary) {
+          context.env[
+            "SKIPPER_CAMPAIGN_INCOMING_SCAN_CHECKPOINT_ENABLED"
+          ] = "false";
+        }
+      },
+    });
+
+    await assert.rejects(() => h.runProgress());
+
+    assert.equal(h.state.committed, false);
+  });
+}
+
+test("mailbox configuration drift blocks progress", async () => {
+  const h = progressHarness({
+    onEvent(name, context) {
+      if (name === "evidence") {
+        context.config.mailbox = "changed@example.test";
+      }
+    },
+  });
+
+  await assert.rejects(() => h.runProgress());
+
+  assert.equal(h.state.mutations.length, 0);
+});
+
+test("authority expiration before mutation retains attempt", async () => {
+  const h = progressHarness({
+    onEvent(name, context) {
+      if (name === "evidence") {
+        context.state.now =
+          (NOW_SECONDS + 3601) * 1000;
+      }
+    },
+  });
+
+  await assert.rejects(() => h.runProgress());
+
+  assert.equal(h.state.mutations.length, 0);
+  assert.equal(h.state.row.attemptReservationId, RES_A);
+});
+
+test("uncertain progress commit is not retried", async () => {
+  const h = progressHarness({
+    failAt: "commit",
+  });
+
+  await assert.rejects(() => h.runProgress());
+
+  assert.equal(h.state.mutations.length, 1);
+
+  assert.equal(
+    h.state.events.filter(
+      name => name === "commit"
+    ).length,
+    1
+  );
+});
+
+test("substituted progress transaction return is rejected", async () => {
+  const h = progressHarness({
+    replaceCommitResult(result) {
+      return Object.freeze({
+        ...result,
+        commitConfirmed: true,
+      });
+    },
+  });
+
+  await assert.rejects(() => h.runProgress());
+
+  assert.equal(h.state.mutations.length, 1);
+});
+
+test("cancellation during progress commit yields no receipt", async () => {
+  const h = progressHarness({
+    abortAt: "commit",
+  });
+
+  await assert.rejects(() => h.runProgress());
+
+  assert.equal(h.state.mutations.length, 1);
+  assert.equal(h.state.committed, true);
+});
+
+test("post-commit expiration yields no authorized receipt", async () => {
+  const h = progressHarness({
+    onEvent(name, context) {
+      if (name === "commit") {
+        context.state.now =
+          (NOW_SECONDS + 3601) * 1000;
+      }
+    },
+  });
+
+  await assert.rejects(() => h.runProgress());
+
+  assert.equal(h.state.mutations.length, 1);
+  assert.equal(h.state.committed, true);
+});
+
+test("progress writer cannot release scheduler ownership", async () => {
+  const h = progressHarness();
+
+  const result = await h.runProgress();
+
+  assertProgress(result, "ready");
+
+  assert.equal(result.ownershipReleaseAllowed, false);
+  assert.equal(result.automaticRetryAllowed, false);
+
+  for (const query of h.state.queries) {
+    assert.doesNotMatch(
+      query.text,
+      /UPDATE\s+skipper_commercial_scheduler/i
+    );
+  }
+});
+
+test("progress receipt excludes correspondence and credentials", async () => {
+  const h = progressHarness({
+    processing: progressPersisted(),
+  });
+
+  const result = await h.runProgress();
+
+  const serialized = JSON.stringify(result);
+
+  for (const value of [
+    "isolated-client",
+    "isolated-secret",
+    "member@example.test",
+    "outbound101",
+    "contentEncrypted",
   ]) {
     assert.ok(!serialized.includes(value));
   }
