@@ -9,6 +9,7 @@ import { inspectLockedSkipperCampaignReplyRecipient } from "./skipper-campaign-r
 import { inspectLockedSkipperCampaignAttemptReconciliation } from "./skipper-campaign-attempt-reconciliation";
 import { normalizeSkipperCampaignIncomingBinding } from "./skipper-campaign-incoming-encryption-binding";
 import { decryptSkipperCampaignIncomingContent } from "./skipper-campaign-incoming-content-envelope";
+import { inspectLockedSkipperCampaignReplyGrant } from "./skipper-campaign-reply-grant-evidence";
 import { parseSkipperDatabaseInteger } from "./skipper-database-integer";
 import type { claimSkipperCampaignReply } from "./skipper-campaign-reply-claim-execution";
 
@@ -62,7 +63,7 @@ export async function recoverSkipperCampaignReplyContent(
     guard!.assertIdentity(claim.mailboxKey,claim.agentId);
   }
   type Content = ReturnType<typeof decryptSkipperCampaignIncomingContent>;
-  const observed: {content?: Content} = {};
+  const observed: {receipt?: Readonly<{content:Content; grant:Awaited<ReturnType<typeof inspectLockedSkipperCampaignReplyGrant>>}>} = {};
   current();
   const result = await withSkipperCommercialDb(db => db.transaction(async tx => {
     current();
@@ -91,6 +92,8 @@ export async function recoverSkipperCampaignReplyContent(
     if (!Object.isFrozen(reconciliation) || reconciliation.runId !== claim.executionRunId ||
         reconciliation.ownershipVerified !== true || reconciliation.schedulerLockedInTransaction !== true ||
         reconciliation.unresolvedAttemptsPresent !== false || reconciliation.transmissionAuthorized !== false) return reject();
+    const grant = await inspectLockedSkipperCampaignReplyGrant(tx,scope,signal);
+    current();
     const [rows] = await tx.execute(sql`
       SELECT i.id, i.mailboxKey, i.agentId, i.campaignRequestId, i.authorityGeneration,
         i.incomingRunId, i.outboundReservationId, i.registrationAttemptId,
@@ -142,13 +145,15 @@ export async function recoverSkipperCampaignReplyContent(
         content.providerMessageId !== claim.providerMessageId || content.providerThreadId !== claim.providerThreadId ||
         content.receivedAtMs !== binding.receivedAtMs || content.replyAuthorized !== false ||
         content.transmissionAuthorized !== false || content.notificationAuthorized !== false) return reject();
-    observed.content = content;
-    return content;
+    const receipt = Object.freeze({content,grant});
+    observed.receipt = receipt;
+    return receipt;
   }),signal);
   current();
-  if (!observed.content || result !== observed.content) return reject();
+  if (!observed.receipt || result !== observed.receipt) return reject();
   return Object.freeze({claimId:claim.claimId,executionRunId:claim.executionRunId,
-    content:result,commitConfirmed:true as const,draftAuthorized:false as const,
+    content:result.content,authorityFingerprint:result.grant.requestFingerprint,
+    specialistConsultationRequired:result.grant.specialistConsultationRequired,commitConfirmed:true as const,draftAuthorized:false as const,
     replyAuthorized:false as const,transmissionAuthorized:false as const,
     notificationAuthorized:false as const,automaticRetryAllowed:false as const});
 }

@@ -59,7 +59,7 @@ export async function verifyCampaignSpecialistEligibility(
       confirmed[0].ownerId !== adminUserId ||
       !Object.entries(g).every(([k,v])=>Object.getOwnPropertyDescriptor(confirmed[0].governance,k)?.value === v)) return null;
   return Object.freeze({agentId,adminUserId,revision:g.revision,
-    activationApprovalId:g.activationApprovalId,activationEvidenceVerified:true as const,
+    creationApprovalId:g.creationApprovalId,activationApprovalId:g.activationApprovalId,activationEvidenceVerified:true as const,
     lifecycleVerified:true as const,executionAuthorized:false as const,
     customerDataAccessAuthorized:false as const,delegationAuthorized:false as const,
     transmissionAuthorized:false as const});

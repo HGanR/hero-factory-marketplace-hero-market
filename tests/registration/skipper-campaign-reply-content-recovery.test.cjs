@@ -15,7 +15,7 @@ function harness(o={}){
  const identity={mailboxKey:KEY,agentId:"skipper",providerMessageId:"message",providerThreadId:"thread",campaignRequestId:REQUEST};
  const claim=Object.freeze({...identity,incomingId:ID,executionRunId:RUN,claimId:CLAIM,authorityGeneration:GENERATION,authorizedBy:1,memberId:101,commitConfirmed:true,claimWrittenInTransaction:true,transmissionAuthorized:false,...o.claim});
  const now=Date.now(), times={receivedAtMs:now-1000,providerAcceptedAtMs:now-2000};
- const scope={stage:"incoming_replies",repliesEnabled:true,campaignRunId:RUN,campaignRequestId:REQUEST,authorityGeneration:GENERATION,authorizedBy:1,expiresAt:Math.floor(now/1000)+3600,...o.scope};
+ const scope=Object.freeze({stage:"incoming_replies",repliesEnabled:true,campaignRunId:RUN,campaignRequestId:REQUEST,authorityGeneration:GENERATION,authorizedBy:1,expiresAt:Math.floor(now/1000)+3600,fingerprintVersion:2,specialistConsultationEnabled:false,...o.scope});
  const recipient=Object.freeze({...times,incomingId:ID,memberId:101,recipientEmail:"client@example.test",recipientVerified:true,messageOwnershipVerified:true,commitConfirmed:false,replyScope:{scope},ownership:{ownership:{...identity,ownerRecordId:ID,ownerKind:"campaign",...o.owner}},...o.recipient});
  const row={...identity,...times,id:ID,authorityGeneration:GENERATION,authorizedBy:1,memberId:101,incomingRunId:RUN,outboundReservationId:"skipper-"+"c".repeat(64),registrationAttemptId:CLAIM,originalProviderMessageId:"original",contentEncrypted:"synthetic",...o.row};
  const content=Object.freeze({...times,id:ID,providerMessageId:"message",providerThreadId:"thread",senderEmail:"client@example.test",recipientMailbox:MAIL,authenticatedDecryptionConfirmed:true,untrustedContent:true,replyAuthorized:false,transmissionAuthorized:false,notificationAuthorized:false,bodyText:"synthetic message",...o.content});
@@ -31,17 +31,21 @@ function harness(o={}){
  "./skipper-campaign-attempt-reconciliation":{async inspectLockedSkipperCampaignAttemptReconciliation(){boundary("reconcile");return Object.freeze({runId:RUN,ownershipVerified:true,schedulerLockedInTransaction:true,unresolvedAttemptsPresent:false,transmissionAuthorized:false,...o.reconciliation});}},
  "./skipper-campaign-incoming-encryption-binding":{normalizeSkipperCampaignIncomingBinding:x=>Object.freeze(x)},
  "./skipper-campaign-incoming-content-envelope":{decryptSkipperCampaignIncomingContent(b,c,s,m){boundary("decrypt");assert.equal(b.id,ID);assert.equal(c,"synthetic");assert.equal(s,"client@example.test");assert.equal(m,MAIL);if(o.decryptFailure)throw Error("INVALID_CIPHERTEXT");return content;}},
+ "./skipper-campaign-reply-grant-evidence":{async inspectLockedSkipperCampaignReplyGrant(t,s){assert.equal(t,tx);assert.equal(s,scope);boundary("grant");if(o.grantFailure)throw Error("INVALID_GRANT");return Object.freeze({requestFingerprint:"f".repeat(64),specialistConsultationRequired:s.specialistConsultationEnabled,grantVerified:true,transmissionAuthorized:false});}},
  "./skipper-database-integer":{parseSkipperDatabaseInteger:Number}
  };
  const mod={exports:{}};
  new Function("require","module","exports","process",compiled)(id=>{if(!Object.hasOwn(deps,id))throw Error("Unexpected dependency "+id);return deps[id];},mod,mod.exports,{env});
  return {calls,run:()=>mod.exports.recoverSkipperCampaignReplyContent(claim,controller.signal)};
 }
-test("recover only after persisted claim revalidation",async()=>{const h=harness();const r=await h.run();assert.equal(r.commitConfirmed,true);assert.equal(r.content.untrustedContent,true);assert.equal(r.draftAuthorized,false);assert.equal(r.transmissionAuthorized,false);assert.deepEqual(h.calls,["db","recipient","reconcile","read","decrypt","commit"]);});
+test("recover only after persisted claim revalidation",async()=>{const h=harness();const r=await h.run();assert.equal(r.commitConfirmed,true);assert.equal(r.content.untrustedContent,true);assert.equal(r.draftAuthorized,false);assert.equal(r.transmissionAuthorized,false);assert.deepEqual(h.calls,["db","recipient","reconcile","grant","read","decrypt","commit"]);});
 for(const flag of FLAGS)test("disabled "+flag,async()=>{const h=harness({env:{[flag]:"false"}});await assert.rejects(h.run());assert.deepEqual(h.calls,[]);});
 for(const o of [{claim:{commitConfirmed:false}},{claim:{mailboxKey:"wrong"}},{scope:{expiresAt:1}},{scope:{repliesEnabled:false}},{scope:{authorityGeneration:RUN}},{owner:{providerThreadId:"foreign"}},{recipient:{memberId:999}},{noRecipient:true},{reconciliation:{unresolvedAttemptsPresent:true}},{rows:[]},{rows:[{},{}]},{row:{memberId:999}},{row:{providerMessageId:"foreign"}},{row:{receivedAtMs:1}}])test("reject before decryption "+JSON.stringify(o),async()=>{const h=harness(o);await assert.rejects(h.run());assert.equal(h.calls.includes("decrypt"),false);});
 for(const o of [{decryptFailure:true},{content:{untrustedContent:false}},{content:{transmissionAuthorized:true}},{commitFailure:true},{substitute:true}])test("reject recovery outcome "+JSON.stringify(o),async()=>{await assert.rejects(harness(o).run());});
-for(const stage of ["recipient","reconcile","read","decrypt","commit"]){
+for(const stage of ["recipient","reconcile","grant","read","decrypt","commit"]){
  test("revocation at "+stage,async()=>{await assert.rejects(harness({boundary(s,e){if(s===stage)e[FLAGS[0]]="false";}}).run());});
  test("cancellation at "+stage,async()=>{await assert.rejects(harness({boundary(s,e,c){if(s===stage)c.abort();}}).run());});
 }
+
+test("grant verification precedes decryption",async()=>{const h=harness({grantFailure:true});await assert.rejects(h.run());assert.equal(h.calls.includes("decrypt"),false);});
+test("V3 consultation policy preserved",async()=>{const r=await harness({scope:{fingerprintVersion:3,specialistConsultationEnabled:true}}).run();assert.equal(r.specialistConsultationRequired,true);assert.equal(r.authorityFingerprint,"f".repeat(64));});

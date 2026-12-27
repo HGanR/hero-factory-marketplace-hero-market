@@ -11,6 +11,9 @@ export * from "./schema.revenue-os-runtime";
 export * from "./schema.merch-revenue-ret";
 export * from "./schema.meet-broadcast";
 export * from "./schema.marketplace-extensions";
+// Both runtime modules export this identical table; retain the first runtime
+// schema binding explicitly so the aggregate has one unambiguous export.
+export { agentConversationSessions } from "./schema.app-runtime";
 
 export const marketplaceUsers = mysqlTable("marketplace_users", {
   id: int("id").autoincrement().primaryKey(),

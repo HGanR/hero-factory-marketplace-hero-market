@@ -1,4 +1,6 @@
 import "server-only";
+import { createHash } from "node:crypto";
+import { consultSkipperCampaignSpecialist, revalidateSkipperCampaignSpecialistAdvice } from "./skipper-campaign-specialist-consultation";
 import { recoverSkipperCampaignReplyContent } from "./skipper-campaign-reply-content-recovery";
 import { generateSkipperCommercialReplyDraft } from "./skipper-commercial-reply-draft";
 import { invokeSkipperCommercialAi, isSkipperCommercialProviderConfigured } from "./skipper-commercial-ai-provider";
@@ -17,7 +19,8 @@ function enabled() {
 function reject(): never { throw new Error("CAMPAIGN_REPLY_DRAFT_UNCONFIRMED"); }
 
 /**
- * Draft only. No privileged tools, agent delegation, email delivery or
+ * Draft only. Restricted specialist advisory inference where authorized; no
+ * privileged tools, general agent delegation, email delivery or
  * persistence. Suppression requests must be resolved by the campaign
  * lifecycle before further processing. Do not automatically retry.
  */
@@ -46,6 +49,8 @@ export async function draftSkipperCampaignReply(claim: Claim, parentSignal?: Abo
   if (!Object.isFrozen(recovered) || !Object.isFrozen(message) ||
       recovered.claimId !== claim.claimId || recovered.executionRunId !== claim.executionRunId ||
       recovered.commitConfirmed !== true || recovered.draftAuthorized !== false ||
+      typeof recovered.specialistConsultationRequired !== "boolean" ||
+      !/^[a-f0-9]{64}$/.test(recovered.authorityFingerprint) ||
       recovered.transmissionAuthorized !== false || message.id !== claim.incomingId ||
       message.authenticatedDecryptionConfirmed !== true || message.untrustedContent !== true) return reject();
   const restricted = Object.freeze({replyAuthorized:false as const,transmissionAuthorized:false as const,
@@ -55,17 +60,27 @@ export async function draftSkipperCampaignReply(claim: Claim, parentSignal?: Abo
       incomingId:claim.incomingId,...restricted});
   }
   current();
+  const advice = recovered.specialistConsultationRequired
+    ? await consultSkipperCampaignSpecialist(claim,signal) : undefined;
+  current();
+  if (advice && (advice.evidence.authorityFingerprint !== recovered.authorityFingerprint ||
+      advice.evidence.contentDigest !== createHash("sha256").update(JSON.stringify([message.subject,message.bodyText]),"utf8").digest("hex"))) return reject();
   const bodyText = await generateSkipperCommercialReplyDraft({
     subject:message.subject,bodyText:message.bodyText,
+    ...(advice ? {specialistAdvisory:advice.advisory} : {}),
   }, messages => {
     current();
     return invokeSkipperCommercialAi(messages,signal);
   });
   current();
+  if (advice) await revalidateSkipperCampaignSpecialistAdvice(claim,advice,signal);
+  current();
   const confirmed = await recoverSkipperCampaignReplyContent(claim,signal);
   current();
   if (confirmed.commitConfirmed !== true || confirmed.claimId !== recovered.claimId ||
       confirmed.executionRunId !== recovered.executionRunId ||
+      confirmed.specialistConsultationRequired !== recovered.specialistConsultationRequired ||
+      confirmed.authorityFingerprint !== recovered.authorityFingerprint ||
       !Object.isFrozen(confirmed.content) ||
       Reflect.ownKeys(confirmed.content).length !== Reflect.ownKeys(message).length ||
       !Object.entries(message).every(([key,value]) =>
@@ -76,5 +91,6 @@ export async function draftSkipperCampaignReply(claim: Claim, parentSignal?: Abo
     executionRunId:claim.executionRunId,memberId:claim.memberId,recipientEmail:message.senderEmail,
     providerThreadId:message.providerThreadId,providerMessageId:message.providerMessageId,
     internetMessageId:message.internetMessageId,originalSubject:message.subject,bodyText,
-    persistedAuthorityRevalidated:true as const,...restricted});
+    persistedAuthorityRevalidated:true as const,
+    ...(advice ? {specialistEvidence:advice.evidence} : {}),...restricted});
 }
