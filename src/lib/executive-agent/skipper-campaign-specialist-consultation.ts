@@ -58,7 +58,8 @@ function evidence(claim: Claim, recovered: Recovered, profile: Profile, topic: C
     delegationAuthorized:false as const,transmissionAuthorized:false as const,
     automaticRetryAllowed:false as const});
 }
-type Evidence = ReturnType<typeof evidence>;
+export type CampaignSpecialistEvidence = ReturnType<typeof evidence>;
+type Evidence = CampaignSpecialistEvidence;
 function same(expected: Evidence, actual: Evidence) {
   if (!actual || !Object.isFrozen(actual) || Reflect.ownKeys(actual).length !== Reflect.ownKeys(expected).length || !Object.entries(expected).every(([key,value])=>
     Object.getOwnPropertyDescriptor(actual,key)?.value===value)) return reject();
@@ -111,13 +112,21 @@ export async function consultSkipperCampaignSpecialist(
 export async function revalidateSkipperCampaignSpecialistAdvice(
   claim: Claim, advice: CampaignSpecialistAdvice, signal: AbortSignal
 ): Promise<void> {
+  if (!Object.isFrozen(advice) || !validAdvisory(advice.advisory)) return reject();
+  return revalidateSkipperCampaignSpecialistEvidence(claim,advice.evidence,signal);
+}
+
+/** Recheck a generated draft's restricted specialist evidence without keeping
+ * or regenerating advisory text. Before any reply attempt is recorded. */
+export async function revalidateSkipperCampaignSpecialistEvidence(
+  claim: Claim, prior: CampaignSpecialistEvidence, signal: AbortSignal
+): Promise<void> {
   const current = currentGuard(claim,signal);
   current();
-  if (!Object.isFrozen(advice) || !validAdvisory(advice.advisory)) return reject();
   const recovered = await recoverSkipperCampaignReplyContent(claim,signal);
   current();
   const topic = identity(claim,recovered);
   const profile = await selectCampaignSpecialistProfile(claim.authorizedBy,topic,signal);
   current();
-  same(evidence(claim,recovered,profile,topic),advice.evidence);
+  same(evidence(claim,recovered,profile,topic),prior);
 }

@@ -20,6 +20,8 @@ type Verified = Readonly<{
   content: ReturnType<typeof decryptSkipperCampaignIncomingContent>;
   grant: Awaited<ReturnType<typeof inspectLockedSkipperCampaignReplyGrant>>;
   expiresAt: number;
+  incomingCiphertextDigest: string;
+  originalProviderMessageId: string;
 }>;
 const flags = [
   "SKIPPER_CAMPAIGN_REPLY_CONTENT_RECOVERY_ENABLED",
@@ -149,7 +151,9 @@ export async function withLockedSkipperCampaignReplyContent<T extends object>(
         binding.providerThreadId !== claim.providerThreadId || binding.receivedAtMs !== recipient.receivedAtMs ||
         binding.providerAcceptedAtMs !== recipient.providerAcceptedAtMs) return reject();
     current();
-    const content = decryptSkipperCampaignIncomingContent(binding,own(row,"contentEncrypted"),recipient.recipientEmail,mailbox);
+    const ciphertext = own(row,"contentEncrypted");
+    if (typeof ciphertext !== "string") return reject();
+    const content = decryptSkipperCampaignIncomingContent(binding,ciphertext,recipient.recipientEmail,mailbox);
     current();
     if (!Object.isFrozen(content) || content.id !== claim.incomingId ||
         content.authenticatedDecryptionConfirmed !== true || content.untrustedContent !== true ||
@@ -157,7 +161,9 @@ export async function withLockedSkipperCampaignReplyContent<T extends object>(
         content.providerMessageId !== claim.providerMessageId || content.providerThreadId !== claim.providerThreadId ||
         content.receivedAtMs !== binding.receivedAtMs || content.replyAuthorized !== false ||
         content.transmissionAuthorized !== false || content.notificationAuthorized !== false) return reject();
-    const verified = Object.freeze({content,grant,expiresAt:scope.expiresAt});
+    const verified = Object.freeze({content,grant,expiresAt:scope.expiresAt,
+      incomingCiphertextDigest:createHash("sha256").update(ciphertext,"utf8").digest("hex"),
+      originalProviderMessageId:binding.originalProviderMessageId});
     const receipt = await complete(tx,verified,current);
     current();
     if (!receipt || !Object.isFrozen(receipt)) return reject();

@@ -73,8 +73,9 @@ not be pasted into the wrong cluster or used without approval.
 | incoming-correspondence | incoming correspondence |
 | incoming-checkpoints | incoming scan checkpoints |
 | reply-queue | reply queue |
+| reply-attempt | reply-only single-use attempt journal |
 
-The eleven original V2 staged files remain unchanged for historical comparison. The fresh-install plan now selects the separately pinned `skipper-campaign-scope-v3-fresh-staged.sql` in place of the original V2 scope source. The plan covers ten table
+The eleven original V2 staged files remain unchanged for historical comparison. The fresh-install plan now selects the separately pinned `skipper-campaign-scope-v3-fresh-staged.sql` in place of the original V2 scope source. The plan covers eleven table
 creations and three alteration stages (four ALTER TABLE and two CREATE INDEX
 statements). It does not install the foundations, seed any records, grant
 authority, promote a preview or activate a worker.
@@ -105,6 +106,21 @@ conversion before deployment. Old V2-only schema deployments are not compatible
 with the new column-dependent SQL. No DDL has been executed, no flag activated
 and no production change authorized. Schema inventory and actual TiDB integration
 tests remain necessary before operational release.
+
+## Reply-only attempt journal
+
+The separately staged `reply-attempt` table is additive and distinct from
+the registration attempt journal. Do not replay the eleven earlier stages.
+For a schema with the earlier stages verified, review only the missing
+reply-attempt stage. It preserves one attempt per incoming message and claim,
+exact mailbox and thread identity, original authority and digest evidence, and
+positive provider acceptance. No plaintext message or recipient address is
+duplicated into the journal. An intent or ambiguous/invalid acceptance holds
+the scheduler regardless of feature flags. A sent queue entry without positive
+reply-attempt evidence also holds the scheduler. Historical acceptance need not
+retain current standing authorization, but send initiation still requires it.
+No DDL has been executed. The runtime requires this table; verify the staged
+definition and transaction behavior in isolation before deploying.
 
 ## Validation and release gates
 

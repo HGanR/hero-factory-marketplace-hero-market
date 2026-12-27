@@ -24,7 +24,7 @@ function harness(o={}){
  };
  const mod={exports:{}};
  new Function("require","module","exports","process",compiled)(id=>{if(!Object.hasOwn(deps,id))throw Error("Unexpected dependency "+id);return deps[id];},mod,mod.exports,{env});
- return {calls,run:()=>mod.exports.draftSkipperCampaignReply(claim,controller.signal)};
+ return {calls,isGenerated:mod.exports.isSkipperGeneratedCampaignReplyDraft,run:()=>mod.exports.draftSkipperCampaignReply(claim,controller.signal)};
 }
 test("draft only after recovery and subsequent revalidation",async()=>{const h=harness();const r=await h.run();assert.equal(r.status,"drafted");assert.equal(r.bodyText,"Thank you for your inquiry.");assert.equal(r.persistedAuthorityRevalidated,true);for(const k of ["replyAuthorized","transmissionAuthorized","notificationAuthorized","delegationAuthorized","automaticRetryAllowed"])assert.equal(r[k],false);assert.ok(Object.isFrozen(r));assert.deepEqual(h.calls,["recover","suppression","draft","provider","revalidate"]);});
 test("opt-out never invokes AI",async()=>{const h=harness({optOut:true});const r=await h.run();assert.equal(r.status,"suppression_required");assert.equal(r.transmissionAuthorized,false);assert.deepEqual(h.calls,["recover","suppression"]);});
@@ -42,3 +42,13 @@ test("V3 opt-out never consults",async()=>{const h=harness({recovered:{specialis
 for(const o of [{consultFailure:true},{adviceFingerprint:"foreign"},{adviceDigest:"foreign"}])test("cannot silently skip consultation "+JSON.stringify(o),async()=>{const h=harness({recovered:{specialistConsultationRequired:true},...o});await assert.rejects(h.run());assert.equal(h.calls.includes("provider"),false);});
 for(const o of [{specialistInvalidated:true},{confirmed:{specialistConsultationRequired:false}},{confirmed:{authorityFingerprint:"e".repeat(64)}}])test("cannot return stale specialist draft "+JSON.stringify(o),async()=>{await assert.rejects(harness({recovered:{specialistConsultationRequired:true},...o}).run());});
 for(const recovered of [{specialistConsultationRequired:undefined},{authorityFingerprint:undefined}])test("cannot draft without grant identity "+JSON.stringify(recovered),async()=>{const h=harness({recovered});await assert.rejects(h.run());assert.equal(h.calls.includes("provider"),false);});
+
+test("generated draft provenance is process local and non-transferable",async()=>{
+ const h=harness(),r=await h.run();assert.equal(h.isGenerated(r),true);
+ assert.equal(h.isGenerated(Object.freeze({...r})),false);
+ assert.equal(harness().isGenerated(r),false);
+ assert.match(r.contentDigest,/^[a-f0-9]{64}$/);
+ assert.equal(r.authorityFingerprint,"f".repeat(64));
+ const suppression=harness({optOut:true});
+ assert.equal(suppression.isGenerated(await suppression.run()),false);
+});

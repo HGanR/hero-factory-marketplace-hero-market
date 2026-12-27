@@ -22,7 +22,8 @@ const STAGES = Object.freeze([
   ["message-ownership", "skipper-incoming-message-ownership-staged.sql", "d5d7b81934bf4df689e547d32d21fedc6657777362dd58ecefd8c78bc5ca395d", ["skipper_incoming_message_ownership"]],
   ["incoming-correspondence", "skipper-campaign-incoming-correspondence-staged.sql", "e2e58822193ce31039d51f033873288e2a9b64dddca25bacbd9a1623d588cf0c", ["skipper_campaign_incoming_correspondence"]],
   ["incoming-checkpoints", "skipper-campaign-incoming-scan-checkpoint-staged.sql", "5baf45d0517deffb19b24bc893f5f3096bfc7795c94ce71eab21a9a5d9ba768a", ["skipper_campaign_incoming_scan_checkpoints"]],
-  ["reply-queue", "skipper-campaign-reply-queue-staged.sql", "a87d7d2b5b815380ce61ea2fab545b1ea63575635c8c1df99b59863f71fb6f08", ["skipper_campaign_reply_queue"]]
+  ["reply-queue", "skipper-campaign-reply-queue-staged.sql", "a87d7d2b5b815380ce61ea2fab545b1ea63575635c8c1df99b59863f71fb6f08", ["skipper_campaign_reply_queue"]],
+  ["reply-attempt", "skipper-campaign-reply-attempt-staged.sql", "ab0cb106425b344e3957d2578d1f17a778bd36dbfb0928f5c6dba22514b7af11", ["skipper_campaign_reply_attempts"]]
 ].map(([id, file, sha256, creates]) => Object.freeze({ id, file, sha256, creates: Object.freeze(creates) })));
 
 const PREREQUISITES = Object.freeze([

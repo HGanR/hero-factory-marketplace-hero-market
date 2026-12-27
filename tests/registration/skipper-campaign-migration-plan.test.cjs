@@ -6,13 +6,13 @@ const { spawnSync } = require("node:child_process");
 const plan = require("../../scripts/skipper-campaign-migration-plan.cjs");
 const script = path.resolve(__dirname, "../../scripts/skipper-campaign-migration-plan.cjs");
 
-test("all eleven selected staged sources are verified against pinned digests", () => {
+test("all twelve selected staged sources are verified against pinned digests", () => {
   const manifest = JSON.parse(plan.main(["--manifest"]));
   assert.equal(manifest.schema, "skipper_validation");
   assert.deepEqual(manifest.fingerprintVersions, [2, 3]);
-  assert.equal(manifest.stages.length, 11);
-  assert.equal(new Set(manifest.stages.map(s => s.sha256)).size, 11);
-  assert.equal(manifest.stages.flatMap(s => s.creates).length, 10);
+  assert.equal(manifest.stages.length, 12);
+  assert.equal(new Set(manifest.stages.map(s => s.sha256)).size, 12);
+  assert.equal(manifest.stages.flatMap(s => s.creates).length, 11);
   assert.equal(manifest.alterations.length, 3);
 });
 
@@ -31,11 +31,11 @@ test("inventory SQL is generated from the manifest and strictly read-only", () =
   assert.equal(sql, fs.readFileSync(path.resolve(__dirname, "../../scripts/sql/skipper-campaign-validation-inventory.sql"), "utf8"));
 });
 
-test("review preview includes exactly ten table creates, four alters, two indexes, each schema-qualified", () => {
+test("review preview includes exactly eleven table creates, four alters, two indexes, each schema-qualified", () => {
   const sql = plan.previewSql(plan.STAGES.map(s => s.id).reverse());
   const statements = sql.replace(/^\s*--.*$/gm, "").split(";").map(x => x.trim()).filter(Boolean);
-  assert.equal(statements.length, 16);
-  assert.equal(statements.filter(s => /^CREATE TABLE /.test(s)).length, 10);
+  assert.equal(statements.length, 17);
+  assert.equal(statements.filter(s => /^CREATE TABLE /.test(s)).length, 11);
   assert.equal(statements.filter(s => /^ALTER TABLE /.test(s)).length, 4);
   assert.equal(statements.filter(s => /^CREATE INDEX /.test(s)).length, 2);
   assert.ok(statements.every(s => /^(?:CREATE TABLE |ALTER TABLE |CREATE INDEX [a-z_]+\s+ON\s+)`skipper_validation`\.\`skipper_[a-z_]+\`/.test(s)), sql);

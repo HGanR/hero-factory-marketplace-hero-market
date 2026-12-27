@@ -64,6 +64,10 @@ function fixture(options = {}) {
         ];
       }
 
+      if (index === 2 || index === 3) {
+        const key = index === 2 ? "replyAttempts" : "orphaned";
+        return [Object.hasOwn(options, key) ? options[key] : []];
+      }
       throw new Error("Unexpected database query");
     }
   };
@@ -129,7 +133,7 @@ test("empty unresolved result returns restricted evidence", async () => {
   assert.equal(result.ownershipReleaseAllowed, false);
   assert.equal(result.automaticRetryAllowed, false);
   assert.equal(result.transmissionAuthorized, false);
-  assert.equal(f.queries.length, 2);
+  assert.equal(f.queries.length, 4);
 });
 
 for (const blocked of [1, "1"]) {
@@ -280,7 +284,7 @@ for (const [label, value] of [
   );
 }
 
-for (const index of [0, 1]) {
+for (const index of [0, 1, 2, 3]) {
   test("storage failure remains fail-closed: " + index, async () => {
     const f = fixture({ errorAt: index });
 
@@ -306,7 +310,7 @@ test("pre-cancelled inspection performs no queries", async () => {
   assert.equal(f.queries.length, 0);
 });
 
-for (const index of [0, 1]) {
+for (const index of [0, 1, 2, 3]) {
   test("cancelled inspection denies evidence: " + index, async () => {
     const controller = new AbortController();
 
@@ -460,4 +464,32 @@ test("module cannot independently connect, mutate or transmit", () => {
     source,
     /withSkipperCommercialDb|fetch\s*\(|messages\/send|INSERT INTO|DELETE FROM/
   );
+});
+
+for (const [key,index] of [["replyAttempts",2],["orphaned",3]]) {
+  for (const blocked of [1,"1"]) test(key+" holds release "+typeof blocked,async()=>{
+    const f=fixture({[key]:[{blocked}]});
+    assert.equal((await f.run()).unresolvedAttemptsPresent,true);
+    assert.equal(f.queries.length,index+1);
+  });
+  for (const value of [null,undefined,{},[{blocked:0}],[{}],[{blocked:1},{blocked:1}]]) test(key+" malformed evidence "+JSON.stringify(value),async()=>{
+    const f=fixture({[key]:value});
+    await assert.rejects(f.run(),/CAMPAIGN_REPLY_ATTEMPT_RECONCILIATION_/);
+    assert.equal(f.queries.length,index+1);
+  });
+}
+test("reply journal requires positive historical proof independently of current permission",async()=>{
+  const f=fixture();await f.run();
+  const sql=f.queries[2].text;
+  for(const fragment of ["FROM skipper_campaign_reply_attempts j","WHERE NOT EXISTS","q.status = 'sent'",
+    "j.status = 'provider_accepted'","SHA2(r.recipientEmail,256)","SHA2(i.contentEncrypted,256)",
+    "BINARY q.claimId = BINARY j.claimId","BINARY q.executionRunId = BINARY j.executionRunId",
+    "BINARY i.originalProviderMessageId = BINARY j.originalProviderMessageId",
+    "BINARY g.requestFingerprint = BINARY s.requestFingerprint","j.specialistDigest REGEXP",
+    "BINARY j.acceptedProviderThreadId = BINARY j.providerThreadId","j.providerAcceptedAt <= q.completedAt",
+    "q.updatedAt = q.completedAt"]) assert.ok(sql.includes(fragment),fragment);
+  assert.equal(f.queries[2].values.length,0);
+  assert.doesNotMatch(sql,/expiresAt|revokedAt|isApproved/);
+  assert.match(f.queries[3].text,/q.status = 'sent'[\s\S]*?NOT EXISTS[\s\S]*?j.status = 'provider_accepted'/);
+  assert.equal(f.queries[3].values.length,0);
 });

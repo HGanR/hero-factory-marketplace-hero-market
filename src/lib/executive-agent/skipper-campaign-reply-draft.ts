@@ -8,6 +8,14 @@ import { requestsSkipperCampaignReplySuppression } from "./skipper-correspondenc
 import { createSkipperCampaignReplyMailboxGuard } from "./skipper-campaign-reply-mailbox";
 
 type Claim = Parameters<typeof recoverSkipperCampaignReplyContent>[0];
+const generated = new WeakSet<object>();
+
+/** In-process evidence only: a frozen caller-authored object or serialized
+ * receipt cannot impersonate an actual generated draft. No send authority. */
+export function isSkipperGeneratedCampaignReplyDraft(value: unknown): value is CampaignGeneratedReplyDraft {
+  return !!value && typeof value === "object" && generated.has(value);
+}
+export type CampaignGeneratedReplyDraft = Extract<Awaited<ReturnType<typeof draftSkipperCampaignReply>>, {status:"drafted"}>;
 
 function enabled() {
   return process.env.SKIPPER_CAMPAIGN_REPLY_DRAFT_ENABLED === "true" &&
@@ -87,10 +95,13 @@ export async function draftSkipperCampaignReply(claim: Claim, parentSignal?: Abo
         Object.getOwnPropertyDescriptor(confirmed.content,key)?.value === value)) return reject();
   if (typeof bodyText !== "string" || !bodyText.trim() || bodyText.length > 12000 ||
       /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(bodyText)) return reject();
-  return Object.freeze({status:"drafted" as const,claimId:claim.claimId,incomingId:claim.incomingId,
+  const receipt = Object.freeze({status:"drafted" as const,claimId:claim.claimId,incomingId:claim.incomingId,
     executionRunId:claim.executionRunId,memberId:claim.memberId,recipientEmail:message.senderEmail,
     providerThreadId:message.providerThreadId,providerMessageId:message.providerMessageId,
     internetMessageId:message.internetMessageId,originalSubject:message.subject,bodyText,
-    persistedAuthorityRevalidated:true as const,
+    persistedAuthorityRevalidated:true as const,authorityFingerprint:recovered.authorityFingerprint,
+    contentDigest:createHash("sha256").update(JSON.stringify([message.subject,message.bodyText]),"utf8").digest("hex"),
     ...(advice ? {specialistEvidence:advice.evidence} : {}),...restricted});
+  generated.add(receipt);
+  return receipt;
 }

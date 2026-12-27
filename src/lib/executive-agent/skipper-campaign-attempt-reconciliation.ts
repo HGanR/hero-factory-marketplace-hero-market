@@ -322,11 +322,128 @@ inspectLockedSkipperCampaignAttemptReconciliation(
     }
   }
 
+  // The initial-registration journal must never be used for replies.
+  // Check the separate reply journal even when every feature flag is off.
+  // A registration hold already denies new work/release, so only proceed
+  // to the reply checks when registration evidence is clear.
+  let replyBlocked = false;
+  if (unresolved.length === 0) {
+    const [replyAttempts] = await transaction.execute(sql`
+      SELECT 1 AS blocked
+      FROM skipper_campaign_reply_attempts j
+      WHERE NOT EXISTS (
+        SELECT 1
+        FROM skipper_campaign_reply_queue q
+        INNER JOIN skipper_campaign_incoming_correspondence i
+          ON BINARY i.id = BINARY q.incomingId
+        INNER JOIN skipper_campaign_recipients r
+          ON BINARY r.requestId = BINARY q.campaignRequestId AND r.memberId = q.memberId
+        INNER JOIN skipper_campaign_scopes s
+          ON BINARY s.requestId = BINARY r.requestId AND s.adminUserId = q.authorizedBy
+        INNER JOIN skipper_governance_requests g
+          ON BINARY g.requestId = BINARY s.requestId
+        INNER JOIN skipper_campaign_authority_bindings b
+          ON BINARY b.requestId = BINARY s.requestId
+          AND BINARY b.authorityGeneration = BINARY q.authorityGeneration
+        WHERE j.status = 'provider_accepted' AND j.journalVersion = 1
+          AND j.authorizedBy > 0 AND j.authorizedBy <= 2147483647 AND j.memberId > 0
+          AND j.attemptId REGEXP '^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$'
+          AND j.attemptId <> j.claimId AND j.attemptId <> j.executionRunId
+          AND j.attemptId <> j.campaignRequestId AND j.attemptId <> j.authorityGeneration
+          AND j.authorityFingerprint REGEXP '^[a-f0-9]{64}$'
+          AND j.recipientDigest REGEXP '^[a-f0-9]{64}$'
+          AND j.incomingCiphertextDigest REGEXP '^[a-f0-9]{64}$'
+          AND j.contentDigest REGEXP '^[a-f0-9]{64}$'
+          AND j.messageDigest REGEXP '^[a-f0-9]{64}$'
+          AND s.audience = 'pending_accounts' AND s.repliesEnabled = 1
+          AND (
+            (s.fingerprintVersion = 2 AND s.specialistConsultationEnabled IS NULL AND j.specialistDigest IS NULL)
+            OR (s.fingerprintVersion = 3 AND s.specialistConsultationEnabled = 0 AND j.specialistDigest IS NULL)
+            OR (s.fingerprintVersion = 3 AND s.specialistConsultationEnabled = 1 AND j.specialistDigest REGEXP '^[a-f0-9]{64}$')
+          )
+          AND g.status = 'committed' AND g.action = 'grant' AND g.workflow = 'registration_outreach'
+          AND g.adminUserId = j.authorizedBy AND g.auditId IS NOT NULL AND g.resolvedAt IS NOT NULL
+          AND BINARY g.requestFingerprint = BINARY s.requestFingerprint
+          AND BINARY s.requestFingerprint = BINARY j.authorityFingerprint
+          AND BINARY SHA2(r.recipientEmail,256) = BINARY j.recipientDigest
+          AND BINARY SHA2(i.contentEncrypted,256) = BINARY j.incomingCiphertextDigest
+          AND BINARY q.incomingId = BINARY j.incomingId
+          AND BINARY q.claimId = BINARY j.claimId
+          AND BINARY q.executionRunId = BINARY j.executionRunId
+          AND BINARY q.campaignRequestId = BINARY j.campaignRequestId
+          AND BINARY q.authorityGeneration = BINARY j.authorityGeneration
+          AND BINARY q.mailboxKey = BINARY j.mailboxKey
+          AND BINARY q.agentId = BINARY j.agentId
+          AND BINARY q.providerMessageId = BINARY j.incomingProviderMessageId
+          AND BINARY q.providerThreadId = BINARY j.providerThreadId
+          AND q.memberId = j.memberId AND q.authorizedBy = j.authorizedBy
+          AND BINARY i.campaignRequestId = BINARY j.campaignRequestId
+          AND BINARY i.authorityGeneration = BINARY j.authorityGeneration
+          AND BINARY i.mailboxKey = BINARY j.mailboxKey
+          AND BINARY i.agentId = BINARY j.agentId
+          AND BINARY i.providerMessageId = BINARY j.incomingProviderMessageId
+          AND BINARY i.originalProviderMessageId = BINARY j.originalProviderMessageId
+          AND BINARY i.providerThreadId = BINARY j.providerThreadId
+          AND i.memberId = j.memberId AND i.authorizedBy = j.authorizedBy
+          AND i.encryptionBindingVersion = 1 AND i.contentVersion = 1
+          AND i.senderAddressMatched = 1 AND i.untrustedContent = 1
+          AND j.providerAcceptedAt IS NOT NULL
+          AND j.recordedAt <= j.providerAcceptedAt
+          AND j.providerAcceptedAt <= UTC_TIMESTAMP(6)
+          AND j.acceptedProviderMessageId REGEXP '^[A-Za-z0-9_-]{1,191}$'
+          AND j.acceptedProviderMessageId <> j.incomingProviderMessageId
+          AND j.acceptedProviderMessageId <> j.originalProviderMessageId
+          AND BINARY j.acceptedProviderThreadId = BINARY j.providerThreadId
+          AND j.providerThreadId REGEXP '^[A-Za-z0-9_-]{1,191}$'
+          AND q.status = 'sent' AND q.claimedAt IS NOT NULL
+          AND q.createdAt <= q.claimedAt AND q.claimedAt <= j.recordedAt
+          AND q.completedAt IS NOT NULL AND j.providerAcceptedAt <= q.completedAt
+          AND q.completedAt <= UTC_TIMESTAMP(6)
+          AND q.updatedAt = q.completedAt
+      )
+      LIMIT 1 FOR UPDATE
+    `);
+    signal?.throwIfAborted();
+    function blocked(rows: unknown): boolean {
+      if (!Array.isArray(rows) || rows.length > 1) {
+        throw new Error("CAMPAIGN_REPLY_ATTEMPT_RECONCILIATION_UNAVAILABLE");
+      }
+      if (rows.length === 0) return false;
+      const row = rows[0];
+      const value = row && typeof row === "object" && !Array.isArray(row)
+        ? Object.getOwnPropertyDescriptor(row,"blocked")?.value : undefined;
+      if (value !== 1 && value !== "1") {
+        throw new Error("CAMPAIGN_REPLY_ATTEMPT_RECONCILIATION_INVALID");
+      }
+      return true;
+    }
+    replyBlocked = blocked(replyAttempts);
+    if (!replyBlocked) {
+      // Detect the reverse inconsistency: a sent queue row for which the
+      // matching positive journal does not exist. Journal inspection
+      // above has already required every existing journal to be valid.
+      const [orphaned] = await transaction.execute(sql`
+        SELECT 1 AS blocked
+        FROM skipper_campaign_reply_queue q
+        WHERE q.status = 'sent'
+          AND NOT EXISTS (
+            SELECT 1 FROM skipper_campaign_reply_attempts j
+            WHERE BINARY j.incomingId = BINARY q.incomingId
+              AND BINARY j.claimId = BINARY q.claimId
+              AND j.status = 'provider_accepted'
+          )
+        LIMIT 1 FOR UPDATE
+      `);
+      signal?.throwIfAborted();
+      replyBlocked = blocked(orphaned);
+    }
+  }
+
   return Object.freeze({
     runId,
     ownershipVerified: true as const,
     schedulerLockedInTransaction: true as const,
-    unresolvedAttemptsPresent: unresolved.length === 1,
+    unresolvedAttemptsPresent: unresolved.length === 1 || replyBlocked,
     ownershipReleaseAllowed: false as const,
     automaticRetryAllowed: false as const,
     transmissionAuthorized: false as const,

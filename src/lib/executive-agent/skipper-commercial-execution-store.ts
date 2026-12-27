@@ -169,6 +169,12 @@ export async function acquireSkipperCommercialExecution(
         UNION ALL
 
         SELECT 1 AS blocked
+        FROM skipper_campaign_reply_queue
+        WHERE status IN ('processing', 'review')
+
+        UNION ALL
+
+        SELECT 1 AS blocked
         FROM skipper_commercial_scheduler_runs
         WHERE status IN ('running', 'review')
 
@@ -428,12 +434,33 @@ export async function finalizeSkipperCommercialExecution(
           )
         );
 
+      // A claim can become uncertain before any provider intent is
+      // written. Never release a processing or review reply claim.
+      let replyQueueRequiresReview = false;
+      if (reviewedResult.status !== "review" && !requiresReview && !incomingRequiresReview) {
+        const [activeReplies] = await tx.execute(sql`
+          SELECT 1 AS blocked
+          FROM skipper_campaign_reply_queue
+          WHERE status IN ('processing', 'review')
+          LIMIT 1 FOR UPDATE
+        `);
+        if (!Array.isArray(activeReplies) || activeReplies.length > 1 ||
+            (activeReplies.length === 1 &&
+             Object.getOwnPropertyDescriptor(activeReplies[0] ?? {},"blocked")?.value !== 1 &&
+             Object.getOwnPropertyDescriptor(activeReplies[0] ?? {},"blocked")?.value !== "1")) {
+          throw new Error("CAMPAIGN_REPLY_QUEUE_RECONCILIATION_UNAVAILABLE");
+        }
+        replyQueueRequiresReview = activeReplies.length === 1;
+      }
+
       const forcedReviewCode =
         requiresReview
           ? "CAMPAIGN_ATTEMPT_RECONCILIATION_REQUIRED"
           : incomingRequiresReview
             ? "CAMPAIGN_INCOMING_SCAN_RECONCILIATION_REQUIRED"
-            : null;
+            : replyQueueRequiresReview
+              ? "CAMPAIGN_REPLY_QUEUE_RECONCILIATION_REQUIRED"
+              : null;
 
       const effectiveResult: SkipperCommercialCycleResult =
         forcedReviewCode !== null
