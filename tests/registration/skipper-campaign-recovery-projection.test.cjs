@@ -496,7 +496,7 @@ for (const [key, values] of [
     true, "false", 0, null,
   ]],
   ["fingerprintVersion", [
-    1, 3, "2", null,
+    1, 4, "2", null,
   ]],
   ["campaignMetadataVersion", [
     0, 2, "1", null,
@@ -605,4 +605,11 @@ test("projection has no independent execution capability",
       prohibited
     );
   }
+});
+
+test("V3 confirmed-send recovery uses a separate fingerprint version in the existing evidence digest", () => {
+  const v2 = evidence();
+  const v3 = evidence({ fingerprintVersion: 3 });
+  assert.equal(normalize(v3).fingerprintVersion, 3);
+  assert.notEqual(digest(v3), digest(v2));
 });

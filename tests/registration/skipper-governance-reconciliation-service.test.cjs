@@ -15,6 +15,7 @@ const allowed = new Set([
   "skipper-governance-historical-audit",
   "skipper-governance-reconciliation-evidence",
   "skipper-governance-fingerprint",
+  "skipper-campaign-scope",
   "skipper-database-integer",
   "skipper-authority-generation"
 ]);
@@ -1205,7 +1206,7 @@ for (const boundary of ["Transaction", "Adapter"]) {
 }
 
 
-function persistentCampaignFixture() {
+function persistentCampaignFixture(consultation) {
   const input = {
     ...reviewed,
     durationHours: 72,
@@ -1213,7 +1214,8 @@ function persistentCampaignFixture() {
       audience: "pending_accounts",
       durationHours: 72,
       replies: true,
-      notify: true
+      notify: true,
+      ...(consultation === undefined ? {} : { specialistConsultation: consultation })
     }
   };
 
@@ -1241,7 +1243,8 @@ function persistentCampaignFixture() {
     boundRequestId: input.requestId,
     requestFingerprint:
       createGovernanceFingerprint(input),
-    fingerprintVersion: 2,
+    fingerprintVersion: consultation === undefined ? 2 : 3,
+    specialistConsultationEnabled: consultation === undefined ? null : consultation ? 1 : 0,
     adminUserId: 1,
     audience: "pending_accounts",
     durationHours: 72,
@@ -1581,7 +1584,7 @@ function persistentLifecycleFixture(
   };
 }
 
-function originalLifecycleGrantFixture() {
+function originalLifecycleGrantFixture(consultation) {
   const initialGeneration =
     "66666666-6666-4666-8666-666666666666";
 
@@ -1598,7 +1601,8 @@ function originalLifecycleGrantFixture() {
       audience: "pending_accounts",
       durationHours: 24,
       replies: true,
-      notify: true
+      notify: true,
+      ...(consultation === undefined ? {} : { specialistConsultation: consultation })
     }
   };
 
@@ -1635,7 +1639,8 @@ function originalLifecycleGrantFixture() {
     requestId: lifecycleCampaignId,
     boundRequestId: lifecycleCampaignId,
     requestFingerprint: journal.requestFingerprint,
-    fingerprintVersion: 2,
+    fingerprintVersion: consultation === undefined ? 2 : 3,
+    specialistConsultationEnabled: consultation === undefined ? null : consultation ? 1 : 0,
     adminUserId: input.adminUserId,
     audience: input.campaignScope.audience,
     durationHours: input.durationHours,
@@ -2172,4 +2177,43 @@ for (const stage of [4, 5, 6]) {
       assertOriginalGrantRollback(f, stage + 1);
     }
   );
+}
+
+for (const consultation of [true, false]) {
+  test("V3 reconciliation verifies explicit specialist consultation: " + consultation, async () => {
+    const campaign = persistentCampaignFixture(consultation);
+    const f = persistentCampaignAdapter(campaign);
+    const result = await f.run(1, campaign.input);
+    assert.equal(result.auditVerified, true);
+    assert.equal(f.state.committed, true);
+
+    const wrong = persistentCampaignAdapter(campaign, [{
+      ...campaign.stored, specialistConsultationEnabled: consultation ? 0 : 1
+    }]);
+    await assert.rejects(wrong.run(1, campaign.input), /CAMPAIGN_RECONCILIATION_MISMATCH/);
+    assertCampaignRollback(wrong);
+  });
+}
+
+test("V2 reconciliation refuses persisted consultation bit", async () => {
+  const campaign = persistentCampaignFixture();
+  const f = persistentCampaignAdapter(campaign, [{ ...campaign.stored, specialistConsultationEnabled: 1 }]);
+  await assert.rejects(f.run(1, campaign.input), /CAMPAIGN_RECONCILIATION_MISMATCH/);
+  assertCampaignRollback(f);
+});
+
+for (const action of ["suspend", "resume", "revoke"]) {
+  test("V3 original grant reconciles across campaign lifecycle: " + action, async () => {
+    const lifecycle = persistentLifecycleFixture(action);
+    const original = originalLifecycleGrantFixture(true);
+    const f = persistentLifecycleAdapter(lifecycle, lifecycle.bindings, {
+      responses: {
+        4: [original.journal], 5: [original.historical], 6: [original.permissions]
+      }
+    });
+    const receipt = await f.run(1, lifecycle.input);
+    assert.equal(receipt.auditVerified, true);
+    assert.equal(receipt.action, action);
+    assert.equal(f.state.committed, true);
+  });
 }

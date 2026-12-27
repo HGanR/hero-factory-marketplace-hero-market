@@ -4,6 +4,8 @@ import { sql } from "drizzle-orm";
 
 import {
   createGovernanceFingerprint,
+  snapshotGovernanceFingerprintInput,
+  campaignPermissionRecord,
   type GovernanceFingerprintInput
 } from "./skipper-governance-fingerprint";
 
@@ -70,23 +72,18 @@ export async function insertGovernanceRequest(
 ): Promise<RegisteredGovernanceRequest> {
   signal?.throwIfAborted();
 
-  const reviewed = Object.freeze({
-    ...input,
-    ...(input.campaignScope !== undefined
-      ? {
-          campaignScope: Object.freeze({
-            ...input.campaignScope
-          })
-        }
-      : {})
-  });
+  const reviewed = snapshotGovernanceFingerprintInput(input);
 
-  // Until V3 persistence and readers are installed, never label a V3
-  // fingerprint as V2 or silently discard consultation permission.
-  if (reviewed.campaignScope !== undefined &&
-      Object.prototype.hasOwnProperty.call(reviewed.campaignScope, "specialistConsultation")) {
-    throw new Error("CAMPAIGN_CONSULTATION_PERSISTENCE_NOT_READY");
+  const campaignPermission = reviewed.campaignScope === undefined
+    ? null : campaignPermissionRecord(reviewed.campaignScope);
+  function assertConsultationConfigured() {
+    signal?.throwIfAborted();
+    if (campaignPermission?.fingerprintVersion === 3 &&
+        process.env.SKIPPER_CAMPAIGN_SPECIALIST_GOVERNANCE_ENABLED !== "true") {
+      throw new Error("CAMPAIGN_CONSULTATION_PERSISTENCE_NOT_READY");
+    }
   }
+  assertConsultationConfigured();
 
   const requestFingerprint =
     createGovernanceFingerprint(reviewed);
@@ -135,6 +132,7 @@ export async function insertGovernanceRequest(
     );
   }
 
+  assertConsultationConfigured();
   const insertion = await tx.execute(sql`
     INSERT INTO skipper_governance_requests (
       requestId,
@@ -163,6 +161,8 @@ export async function insertGovernanceRequest(
 
   if (reviewed.campaignScope !== undefined) {
     const scope = reviewed.campaignScope;
+    if (!campaignPermission) throw new Error("INVALID_CAMPAIGN_SCOPE");
+    assertConsultationConfigured();
 
     const campaignInsertion = await tx.execute(sql`
       INSERT INTO skipper_campaign_scopes (
@@ -174,16 +174,18 @@ export async function insertGovernanceRequest(
         durationHours,
         repliesEnabled,
         notificationsEnabled,
+        specialistConsultationEnabled,
         createdAt
       ) VALUES (
         ${reviewed.requestId},
         ${requestFingerprint},
-        2,
+        ${campaignPermission.fingerprintVersion},
         ${reviewed.adminUserId},
         ${scope.audience},
         ${scope.durationHours},
         ${scope.replies ? 1 : 0},
         ${scope.notify ? 1 : 0},
+        ${campaignPermission.specialistConsultationEnabled},
         UTC_TIMESTAMP()
       )
     `);
@@ -193,6 +195,7 @@ export async function insertGovernanceRequest(
     signal?.throwIfAborted();
   }
 
+  assertConsultationConfigured();
   return Object.freeze({
     requestId: reviewed.requestId,
     adminUserId: reviewed.adminUserId,

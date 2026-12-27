@@ -43,6 +43,9 @@ export type SkipperCampaignIncomingScope =
       durationHours: number;
       repliesEnabled: boolean;
       notificationsEnabled: boolean;
+      fingerprintVersion: 2 | 3;
+      specialistConsultationEnabled: boolean;
+      specialistConsultationAuthorized: false;
       scopeVerified: true;
       schedulerLockedInTransaction: true;
       incomingReadAuthorized: false;
@@ -255,7 +258,9 @@ inspectLockedSkipperCampaignIncomingScope(
 
         s.durationHours,
         s.repliesEnabled,
-        s.notificationsEnabled
+        s.notificationsEnabled,
+        s.fingerprintVersion,
+        s.specialistConsultationEnabled
 
       FROM
         skipper_autonomous_correspondence_authorizations a
@@ -289,7 +294,12 @@ inspectLockedSkipperCampaignIncomingScope(
 
         AND a.authorizedBy = ${authorizedBy}
 
-        AND s.fingerprintVersion = 2
+        AND (
+          (s.fingerprintVersion = 2 AND s.specialistConsultationEnabled IS NULL)
+          OR (s.fingerprintVersion = 3
+            AND s.specialistConsultationEnabled IS NOT NULL
+            AND s.specialistConsultationEnabled IN (0, 1))
+        )
         AND s.audience = 'pending_accounts'
         AND s.adminUserId = a.authorizedBy
 
@@ -377,6 +387,12 @@ inspectLockedSkipperCampaignIncomingScope(
   const notificationsEnabled =
     permission(scope.notificationsEnabled);
 
+  const fingerprintVersion = parseSkipperDatabaseInteger(scope.fingerprintVersion);
+  const specialistConsultationEnabled = fingerprintVersion === 2 && scope.specialistConsultationEnabled === null
+    ? false
+    : fingerprintVersion === 3 && !Object.is(scope.specialistConsultationEnabled, -0)
+      ? permission(scope.specialistConsultationEnabled) : null;
+
   if (
     !isSkipperAuthorityGeneration(
       campaignRequestId
@@ -411,7 +427,9 @@ inspectLockedSkipperCampaignIncomingScope(
       durationHours * 3600 ||
 
     repliesEnabled === null ||
-    notificationsEnabled === null
+    notificationsEnabled === null ||
+    (fingerprintVersion !== 2 && fingerprintVersion !== 3) ||
+    specialistConsultationEnabled === null
   ) {
     throw new Error(
       "CAMPAIGN_INCOMING_SCOPE_INVALID"
@@ -433,6 +451,9 @@ inspectLockedSkipperCampaignIncomingScope(
     durationHours,
     repliesEnabled,
     notificationsEnabled,
+    fingerprintVersion,
+    specialistConsultationEnabled,
+    specialistConsultationAuthorized: false as const,
     scopeVerified: true as const,
     schedulerLockedInTransaction: true as const,
     incomingReadAuthorized: false as const,

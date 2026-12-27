@@ -140,3 +140,23 @@ test("normal V2 instruction keeps its existing advisory plan", () => {
   assert.equal(i.plan.durationHours, 72);
   assert.equal(i.plan.notify, true);
 });
+
+test("when explicitly configured, the exact combined scope is forwarded to governance", async () => {
+  const f = deps();
+  f.dependencies.specialistGovernanceConfigured = true;
+  const result = await dispatchSkipperConversationCommand(parseSkipperConversationCommand(combined), f.dependencies, false);
+  assert.equal(result.status, "committed");
+  const decision = f.calls.find(x => typeof x === "object");
+  assert.deepEqual(decision.campaignScope, { audience: "pending_accounts", durationHours: 72, replies: true, notify: true, specialistConsultation: true });
+  assert.match(result.answer, /Specialist consultation: scoped authorization recorded/);
+  assert.match(result.answer, /operational execution requires separate readiness checks/);
+});
+
+test("specialist config alone never bypasses original campaign governance gate", async () => {
+  const f = deps();
+  f.dependencies.specialistGovernanceConfigured = true;
+  f.dependencies.campaignGovernanceConfigured = false;
+  const result = await dispatchSkipperConversationCommand(parseSkipperConversationCommand(combined), f.dependencies, false);
+  assert.equal(result.status, "blocked");
+  assert.deepEqual(f.calls, []);
+});

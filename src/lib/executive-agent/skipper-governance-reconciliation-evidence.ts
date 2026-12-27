@@ -2,6 +2,7 @@ import "server-only";
 
 import {
   createGovernanceFingerprint,
+  snapshotGovernanceFingerprintInput,
   isGovernanceRequestId,
   matchesGovernanceFingerprint,
   type GovernanceFingerprintInput,
@@ -78,16 +79,7 @@ export function validateGovernanceReconciliationEvidence(
 
   record(input);
 
-  const reviewed = Object.freeze({
-    ...input,
-    ...(input.campaignScope !== undefined
-      ? {
-          campaignScope: Object.freeze({
-            ...input.campaignScope
-          })
-        }
-      : {})
-  });
+  const reviewed = snapshotGovernanceFingerprintInput(input);
 
   const requestFingerprint =
     createGovernanceFingerprint(reviewed);

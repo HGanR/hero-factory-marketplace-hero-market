@@ -61,6 +61,8 @@ export async function handleSkipperConversationTurn(input: {
     liveGovernance,
     campaignGovernanceConfigured:
       process.env.SKIPPER_CAMPAIGN_GOVERNANCE_ENABLED === "true",
+    specialistGovernanceConfigured:
+      process.env.SKIPPER_CAMPAIGN_SPECIALIST_GOVERNANCE_ENABLED === "true",
     registrationDeliveryConfigured: autonomousRegistrationEnabled() &&
       process.env.SKIPPER_VERIFICATION_DELIVERY_ENABLED === "true",
     readStatus: () => getSkipperStandingAuthorityStatus(input.adminUserId, input.signal),
@@ -76,6 +78,11 @@ export async function handleSkipperConversationTurn(input: {
         process.env.SKIPPER_CAMPAIGN_GOVERNANCE_ENABLED !== "true"
       ) {
         throw new Error("Campaign governance disabled");
+      }
+
+      if (decision.campaignScope?.specialistConsultation !== undefined &&
+          process.env.SKIPPER_CAMPAIGN_SPECIALIST_GOVERNANCE_ENABLED !== "true") {
+        throw new Error("Campaign specialist governance disabled");
       }
 
       const requestId = randomUUID();

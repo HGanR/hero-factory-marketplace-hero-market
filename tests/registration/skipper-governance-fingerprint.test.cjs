@@ -59,7 +59,8 @@ const {
 } = load(
   "skipper-governance-fingerprint.ts",
   {
-    "./skipper-authority-generation": generation
+    "./skipper-authority-generation": generation,
+    "./skipper-campaign-scope": load("skipper-campaign-scope.ts")
   }
 );
 

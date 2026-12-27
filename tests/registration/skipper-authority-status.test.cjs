@@ -11,6 +11,7 @@ function loadGovernanceDependency(
 ) {
   const allowed = new Set([
     "./skipper-governance-fingerprint",
+    "./skipper-campaign-scope",
     "./skipper-governance-journal-ownership",
     "./skipper-governance-journal-finalization",
     "./skipper-campaign-authority-binding"
@@ -162,6 +163,7 @@ function fixture(options = {}) {
 
       if ([
         "./skipper-governance-fingerprint",
+    "./skipper-campaign-scope",
         "./skipper-governance-journal-ownership",
         "./skipper-governance-journal-finalization",
         "./skipper-campaign-authority-binding"

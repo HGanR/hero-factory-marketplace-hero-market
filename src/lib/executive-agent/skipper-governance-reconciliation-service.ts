@@ -8,6 +8,9 @@ import {
 
 import {
   createGovernanceFingerprint,
+  snapshotGovernanceFingerprintInput,
+  matchesStoredCampaignPermission,
+  validateSkipperCampaignScope,
   type GovernanceFingerprintInput,
 } from "./skipper-governance-fingerprint";
 
@@ -102,16 +105,7 @@ export async function reconcileGovernanceRequest(
     throw new Error("INVALID_GOVERNANCE_REQUEST");
   }
 
-  const reviewed = Object.freeze({
-    ...input,
-    ...(input.campaignScope !== undefined
-      ? {
-          campaignScope: Object.freeze({
-            ...input.campaignScope
-          })
-        }
-      : {})
-  });
+  const reviewed = snapshotGovernanceFingerprintInput(input);
 
   if (
     reviewed.adminUserId !== authenticatedAdminUserId
@@ -301,6 +295,7 @@ export async function reconcileGovernanceRequest(
                 s.durationHours,
                 s.repliesEnabled,
                 s.notificationsEnabled,
+                s.specialistConsultationEnabled,
                 b.authorityGeneration,
                 b.requestId AS boundRequestId
               FROM skipper_campaign_scopes s
@@ -336,9 +331,7 @@ export async function reconcileGovernanceRequest(
             stored.boundRequestId !== reviewed.requestId ||
             stored.requestFingerprint !==
               createGovernanceFingerprint(reviewed) ||
-            parseSkipperDatabaseInteger(
-              stored.fingerprintVersion
-            ) !== 2 ||
+            !matchesStoredCampaignPermission(scope, stored) ||
             parseSkipperDatabaseInteger(
               stored.adminUserId
             ) !== authenticatedAdminUserId ||
@@ -587,9 +580,7 @@ export async function reconcileGovernanceRequest(
               !originalDecision.campaignScope ||
               typeof originalDecision.campaignScope !== "object" ||
               Array.isArray(originalDecision.campaignScope) ||
-              Object.keys(
-                originalDecision.campaignScope
-              ).length !== 4
+              !validateSkipperCampaignScope(originalDecision.campaignScope)
             ) {
               throw new Error(
                 "CAMPAIGN_ORIGINAL_SCOPE_INVALID"
@@ -638,6 +629,7 @@ export async function reconcileGovernanceRequest(
                   s.durationHours,
                   s.repliesEnabled,
                   s.notificationsEnabled,
+                  s.specialistConsultationEnabled,
                   b.authorityGeneration,
                   b.requestId AS boundRequestId
                 FROM skipper_campaign_scopes s
@@ -679,9 +671,7 @@ export async function reconcileGovernanceRequest(
                 originalInput.requestId ||
               permissions.requestFingerprint !==
                 createGovernanceFingerprint(originalInput) ||
-              parseSkipperDatabaseInteger(
-                permissions.fingerprintVersion
-              ) !== 2 ||
+              !matchesStoredCampaignPermission(originalScope, permissions) ||
               parseSkipperDatabaseInteger(
                 permissions.adminUserId
               ) !== originalInput.adminUserId ||

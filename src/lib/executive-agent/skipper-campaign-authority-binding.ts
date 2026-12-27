@@ -38,7 +38,12 @@ export async function bindSkipperCampaignGeneration(
       UTC_TIMESTAMP()
     FROM skipper_campaign_scopes
     WHERE requestId = ${requestId}
-      AND fingerprintVersion = 2
+      AND (
+        (fingerprintVersion = 2 AND specialistConsultationEnabled IS NULL)
+        OR (fingerprintVersion = 3
+          AND specialistConsultationEnabled IS NOT NULL
+          AND specialistConsultationEnabled IN (0, 1))
+      )
   `);
 
   signal?.throwIfAborted();
@@ -115,7 +120,12 @@ export async function carrySkipperCampaignGeneration(
     INNER JOIN skipper_campaign_scopes s
       ON s.requestId = b.requestId
     WHERE b.authorityGeneration = ${previousGeneration}
-      AND s.fingerprintVersion = 2
+      AND (
+        (s.fingerprintVersion = 2 AND s.specialistConsultationEnabled IS NULL)
+        OR (s.fingerprintVersion = 3
+          AND s.specialistConsultationEnabled IS NOT NULL
+          AND s.specialistConsultationEnabled IN (0, 1))
+      )
     LIMIT 2
     FOR UPDATE
   `);

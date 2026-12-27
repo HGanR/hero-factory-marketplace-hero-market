@@ -14,6 +14,7 @@ const allowed = new Set([
   "skipper-governance-historical-audit",
   "skipper-governance-reconciliation-evidence",
   "skipper-governance-fingerprint",
+  "skipper-campaign-scope",
   "skipper-database-integer",
   "skipper-authority-generation"
 ]);
@@ -577,7 +578,7 @@ test("historical evidence cannot be mutated", () => {
 });
 
 
-function campaignAuditFixture() {
+function campaignAuditFixture(consultation) {
   const input = {
     ...reviewed,
     durationHours: 72,
@@ -585,7 +586,8 @@ function campaignAuditFixture() {
       audience: "pending_accounts",
       durationHours: 72,
       replies: true,
-      notify: true
+      notify: true,
+      ...(consultation === undefined ? {} : { specialistConsultation: consultation })
     }
   };
 
@@ -864,3 +866,30 @@ for (const action of ["suspend", "resume", "revoke"]) {
     );
   });
 }
+
+for (const consultation of [true, false]) {
+  test("V3 audit verifies explicit specialist consultation: " + consultation, () => {
+    const f = campaignAuditFixture(consultation);
+    assert.equal(verify(f.input, [f.journal], [f.row]).auditVerified, true);
+    const decision = JSON.parse(f.row.inputJson);
+    decision.campaignScope.specialistConsultation = !consultation;
+    f.row.inputJson = JSON.stringify(decision);
+    rejectAudit([f.row], [f.journal], f.input);
+  });
+}
+
+test("V3 audit cannot drop specialist consultation field", () => {
+  const f = campaignAuditFixture(true);
+  const decision = JSON.parse(f.row.inputJson);
+  delete decision.campaignScope.specialistConsultation;
+  f.row.inputJson = JSON.stringify(decision);
+  rejectAudit([f.row], [f.journal], f.input);
+});
+
+test("V2 audit cannot acquire V3 specialist permission", () => {
+  const f = campaignAuditFixture();
+  const decision = JSON.parse(f.row.inputJson);
+  decision.campaignScope.specialistConsultation = true;
+  f.row.inputJson = JSON.stringify(decision);
+  rejectAudit([f.row], [f.journal], f.input);
+});

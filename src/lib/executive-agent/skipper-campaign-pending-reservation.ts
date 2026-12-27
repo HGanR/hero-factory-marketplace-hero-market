@@ -231,7 +231,12 @@ inspectLockedSkipperCampaignPendingReservation(
           AND a.authorityKind = 'campaign'
 
           AND s.requestId = ${campaignRequestId}
-          AND s.fingerprintVersion = 2
+          AND (
+            (s.fingerprintVersion = 2 AND s.specialistConsultationEnabled IS NULL)
+            OR (s.fingerprintVersion = 3
+              AND s.specialistConsultationEnabled IS NOT NULL
+              AND s.specialistConsultationEnabled IN (0, 1))
+          )
           AND s.audience = 'pending_accounts'
           AND s.adminUserId = a.authorizedBy
           AND s.durationHours BETWEEN 1 AND 720

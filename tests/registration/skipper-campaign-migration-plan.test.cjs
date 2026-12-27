@@ -6,10 +6,10 @@ const { spawnSync } = require("node:child_process");
 const plan = require("../../scripts/skipper-campaign-migration-plan.cjs");
 const script = path.resolve(__dirname, "../../scripts/skipper-campaign-migration-plan.cjs");
 
-test("all eleven original staged sources are verified against pinned digests", () => {
+test("all eleven selected staged sources are verified against pinned digests", () => {
   const manifest = JSON.parse(plan.main(["--manifest"]));
   assert.equal(manifest.schema, "skipper_validation");
-  assert.equal(manifest.fingerprintVersion, 2);
+  assert.deepEqual(manifest.fingerprintVersions, [2, 3]);
   assert.equal(manifest.stages.length, 11);
   assert.equal(new Set(manifest.stages.map(s => s.sha256)).size, 11);
   assert.equal(manifest.stages.flatMap(s => s.creates).length, 10);
@@ -64,7 +64,7 @@ test("modified source digest blocks preview and manifest", (t) => {
   const original = fs.readFileSync;
   t.mock.method(fs, "readFileSync", (filename, ...args) => {
     const result = original(filename, ...args);
-    return String(filename).endsWith("skipper-campaign-scope-staged.sql") ? result + "\n-- changed" : result;
+    return String(filename).endsWith("skipper-campaign-scope-v3-fresh-staged.sql") ? result + "\n-- changed" : result;
   });
   assert.throws(() => plan.previewSql(["scope"]), /STAGED_SQL_DIGEST_MISMATCH/);
   assert.throws(() => plan.main(["--manifest"]), /STAGED_SQL_DIGEST_MISMATCH/);
@@ -82,4 +82,12 @@ test("CLI inventory emits only the reviewed metadata SQL", () => {
   const r = spawnSync(process.execPath, [script, "--inventory"], { encoding: "utf8" });
   assert.equal(r.status, 0);
   assert.equal(r.stdout, plan.inventorySql());
+});
+
+test("fresh scope preview admits V2 NULL and V3 explicit bits, not a mislabeled grant", () => {
+  const ddl = plan.previewSql(["scope"]);
+  assert.match(ddl, /specialistConsultationEnabled TINYINT NULL DEFAULT NULL/);
+  assert.match(ddl, /fingerprintVersion = 2 AND specialistConsultationEnabled IS NULL/);
+  assert.match(ddl, /fingerprintVersion = 3\s+AND specialistConsultationEnabled IS NOT NULL\s+AND specialistConsultationEnabled IN \(0, 1\)/);
+  assert.doesNotMatch(ddl, /ALTER TABLE/);
 });

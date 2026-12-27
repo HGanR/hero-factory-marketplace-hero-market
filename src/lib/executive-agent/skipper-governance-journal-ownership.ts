@@ -4,6 +4,9 @@ import { sql } from "drizzle-orm";
 
 import {
   createGovernanceFingerprint,
+  snapshotGovernanceFingerprintInput,
+  matchesStoredCampaignPermission,
+  campaignPermissionRecord,
   matchesGovernanceFingerprint,
   type GovernanceFingerprintInput
 } from "./skipper-governance-fingerprint";
@@ -52,16 +55,17 @@ export async function lockPendingGovernanceRequest(
     throw new Error("INVALID_GOVERNANCE_REQUEST");
   }
 
-  const reviewed = Object.freeze({
-    ...input,
-    ...(input.campaignScope !== undefined
-      ? {
-          campaignScope: Object.freeze({
-            ...input.campaignScope
-          })
-        }
-      : {})
-  });
+  const reviewed = snapshotGovernanceFingerprintInput(input);
+
+  function assertConsultationConfigured() {
+    signal?.throwIfAborted();
+    if (reviewed.campaignScope !== undefined &&
+        campaignPermissionRecord(reviewed.campaignScope).fingerprintVersion === 3 &&
+        process.env.SKIPPER_CAMPAIGN_SPECIALIST_GOVERNANCE_ENABLED !== "true") {
+      throw new Error("CAMPAIGN_CONSULTATION_PERSISTENCE_NOT_READY");
+    }
+  }
+  assertConsultationConfigured();
 
   const expectedFingerprint =
     createGovernanceFingerprint(reviewed);
@@ -253,7 +257,8 @@ export async function lockPendingGovernanceRequest(
         audience,
         durationHours,
         repliesEnabled,
-        notificationsEnabled
+        notificationsEnabled,
+        specialistConsultationEnabled
       FROM skipper_campaign_scopes
       WHERE requestId = ${reviewed.requestId}
       LIMIT 2
@@ -281,9 +286,7 @@ export async function lockPendingGovernanceRequest(
         expectedFingerprint,
         campaign.requestFingerprint
       ) ||
-      parseSkipperDatabaseInteger(
-        campaign.fingerprintVersion
-      ) !== 2 ||
+      !matchesStoredCampaignPermission(scope, campaign) ||
       parseSkipperDatabaseInteger(
         campaign.adminUserId
       ) !== reviewed.adminUserId ||
@@ -304,6 +307,7 @@ export async function lockPendingGovernanceRequest(
 
   signal?.throwIfAborted();
 
+  assertConsultationConfigured();
   return Object.freeze({
     requestId: reviewed.requestId,
     adminUserId: reviewed.adminUserId,

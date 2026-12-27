@@ -36,7 +36,9 @@ const scope = Object.freeze({
   databaseNow: start + 60,
   durationHours,
   repliesEnabled: 1,
-  notificationsEnabled: 1
+  notificationsEnabled: 1,
+  fingerprintVersion: 2,
+  specialistConsultationEnabled: null
 });
 
 function validFence(stage) {
@@ -783,3 +785,23 @@ test("scope cannot independently access mailbox or transmit", () => {
     /fetch\(|withSkipperCommercialDb\(|getActiveSkipperPilotAuthorization\(|INSERT INTO|UPDATE skipper_|DELETE FROM/
   );
 });
+
+for (const [version, bit, expected] of [[2, null, false], [3, 0, false], [3, 1, true], ["3", "1", true]]) {
+  test("persisted specialist policy is evidence only: " + version + "/" + bit, async () => {
+    const f = fixture({ responses: [[authority], [{ ...scope, fingerprintVersion: version, specialistConsultationEnabled: bit }]] });
+    const result = await f.run();
+    assert.equal(result.status, "selected");
+    assert.equal(result.specialistConsultationEnabled, expected);
+    assert.equal(result.specialistConsultationAuthorized, false);
+    assert.equal(result.replyAuthorized, false);
+    assert.equal(result.transmissionAuthorized, false);
+    assert.equal(result.commitConfirmed, false);
+  });
+}
+
+for (const [version, bit] of [[2, 0], [2, 1], [2, undefined], [3, null], [3, undefined], [3, 2], [3, -0], [3, true], [3, "01"], [4, 1], ["03", 1]]) {
+  test("invalid specialist policy fails closed: " + String(version) + "/" + String(bit), async () => {
+    const f = fixture({ responses: [[authority], [{ ...scope, fingerprintVersion: version, specialistConsultationEnabled: bit }]] });
+    await assert.rejects(f.run(), /CAMPAIGN_INCOMING_SCOPE_INVALID/);
+  });
+}

@@ -35,6 +35,7 @@ export type ConversationDependencies = {
   commit: (decision: ConversationDecision) => Promise<ConversationReceipt>;
   liveGovernance: boolean;
   campaignGovernanceConfigured?: boolean;
+  specialistGovernanceConfigured?: boolean;
   registrationDeliveryConfigured: boolean;
 };
 
@@ -82,14 +83,23 @@ export async function dispatchSkipperConversationCommand(
 ): Promise<ConversationOutcome> {
   if (command.kind === "clarify") return { status: "clarify", answer: command.answer + (command.audience === "pending_accounts" ? " " + await describeCounts(deps.readCounts) : "") };
 
-  // V3 consultation permission is recognized, but cannot yet be persisted.
-  // Never downgrade a combined executive instruction to a V2 campaign grant.
-  // Reject malformed/inherited consultation metadata as well as true.
-  if (command.kind === "grant" && "specialistConsultation" in command) {
+  // Only the explicitly reviewed V3 permission may reach governance; no
+  // full-scope request may silently degrade to an outreach-only grant.
+  const consultationDescriptor = command.kind === "grant"
+    ? Object.getOwnPropertyDescriptor(command, "specialistConsultation") : undefined;
+  const requestsConsultation = command.kind === "grant" && "specialistConsultation" in command;
+  const validConsultation = requestsConsultation &&
+    consultationDescriptor?.enumerable === true &&
+    consultationDescriptor.value === true &&
+    command.kind === "grant" && command.audience === "pending_accounts";
+  if (requestsConsultation &&
+      (!validConsultation || dryRun || !deps.liveGovernance ||
+       deps.specialistGovernanceConfigured !== true ||
+       deps.campaignGovernanceConfigured !== true)) {
     return {
       status: dryRun || !deps.liveGovernance ? "preview" : "blocked",
       answer: "I understood the request for internal specialist consultation alongside outreach. " +
-        "The consultation permission is not yet connected to persisted campaign authority. " +
+        "The consultation permission is not enabled for this campaign. " +
         "No partial authorization was recorded and no email was sent."
     };
   }
@@ -161,7 +171,8 @@ export async function dispatchSkipperConversationCommand(
           audience: "pending_accounts",
           durationHours: command.durationHours,
           replies: command.replies,
-          notify: command.notify
+          notify: command.notify,
+          ...(validConsultation ? { specialistConsultation: true as const } : {})
         });
 
       try {
@@ -183,6 +194,7 @@ export async function dispatchSkipperConversationCommand(
             (campaignScope.replies ? "authorized" : "not authorized") +
             ". Executive notifications: " +
             (campaignScope.notify ? "authorized" : "not authorized") +
+            (validConsultation ? ". Specialist consultation: scoped authorization recorded" : "") +
             ". Journal receipt: " + receipt.auditId +
             ". Authorization is recorded; operational execution requires separate readiness checks. No email delivery, reply or notification is being claimed. " +
             await describeCounts(deps.readCounts)

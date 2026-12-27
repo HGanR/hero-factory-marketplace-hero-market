@@ -2,6 +2,8 @@ import "server-only";
 
 import {
   createGovernanceFingerprint,
+  snapshotGovernanceFingerprintInput,
+  matchesSkipperCampaignScope,
   matchesGovernanceFingerprint,
   type GovernanceFingerprintInput,
 } from "./skipper-governance-fingerprint";
@@ -162,16 +164,7 @@ export function verifyHistoricalGovernanceAudit(
 
   record(input);
 
-  const reviewed = Object.freeze({
-    ...input,
-    ...(input.campaignScope !== undefined
-      ? {
-          campaignScope: Object.freeze({
-            ...input.campaignScope
-          })
-        }
-      : {})
-  });
+  const reviewed = snapshotGovernanceFingerprintInput(input);
 
   const fingerprint =
     createGovernanceFingerprint(reviewed);
@@ -251,11 +244,7 @@ export function verifyHistoricalGovernanceAudit(
     if (
       decision.authorityKind !== "campaign" ||
       decision.campaignRequestId !== reviewed.requestId ||
-      scope.audience !== reviewed.campaignScope.audience ||
-      scope.durationHours !== reviewed.campaignScope.durationHours ||
-      scope.replies !== reviewed.campaignScope.replies ||
-      scope.notify !== reviewed.campaignScope.notify ||
-      Object.keys(scope).length !== 4
+      !matchesSkipperCampaignScope(scope, reviewed.campaignScope)
     ) {
       return invalid();
     }

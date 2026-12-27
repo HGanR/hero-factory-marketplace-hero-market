@@ -6,10 +6,11 @@ const ts = require("typescript");
 
 function loadGovernanceDependency(
   name,
-  resolveDependency
+  resolveDependency, runtimeEnv
 ) {
   const allowed = new Set([
     "./skipper-governance-fingerprint",
+    "./skipper-campaign-scope",
     "./skipper-governance-journal-ownership",
     "./skipper-governance-journal-finalization",
         "./skipper-campaign-authority-binding"
@@ -48,11 +49,7 @@ function loadGovernanceDependency(
     module: loaded,
     exports: loaded.exports,
     Buffer,
-    process: {
-      env: {
-        ADMIN_USERNAME: "executive-test"
-      }
-    },
+    process: { env: runtimeEnv },
     require(dependency) {
       if (dependency === "server-only") {
         return {};
@@ -202,7 +199,8 @@ function fixture(options = {}) {
             requestId: registeredRequest.requestId,
             requestFingerprint:
               pendingJournal.requestFingerprint,
-            fingerprintVersion: 2,
+            fingerprintVersion: scope?.specialistConsultation === undefined ? 2 : 3,
+            specialistConsultationEnabled: scope?.specialistConsultation === undefined ? null : scope.specialistConsultation ? 1 : 0,
             adminUserId: registeredRequest.adminUserId,
             audience: scope?.audience,
             durationHours: scope?.durationHours,
@@ -438,13 +436,14 @@ function fixture(options = {}) {
 
       if ([
         "./skipper-governance-fingerprint",
+    "./skipper-campaign-scope",
         "./skipper-governance-journal-ownership",
         "./skipper-governance-journal-finalization",
         "./skipper-campaign-authority-binding"
       ].includes(name)) {
         return loadGovernanceDependency(
           name,
-          dependency => resolveGovernanceModule(dependency)
+          dependency => resolveGovernanceModule(dependency), runtimeEnv
         );
       }
 
@@ -518,7 +517,7 @@ function fixture(options = {}) {
       const fingerprint = crypto.createHash("sha256")
         .update(JSON.stringify([
           request.campaignScope
-            ? "skipper-governance-request-v2"
+            ? request.campaignScope.specialistConsultation === undefined ? "skipper-governance-request-v2" : "skipper-governance-request-v3"
             : "skipper-governance-request-v1",
           request.requestId,
           request.adminUserId,
@@ -531,7 +530,8 @@ function fixture(options = {}) {
           ...(request.campaignScope ? [
             request.campaignScope.audience,
             request.campaignScope.replies,
-            request.campaignScope.notify
+            request.campaignScope.notify,
+            ...(request.campaignScope.specialistConsultation === undefined ? [] : [request.campaignScope.specialistConsultation])
           ] : [])
         ]))
         .digest("hex");
@@ -2732,3 +2732,44 @@ test("cancellation during queue preparation prevents commit", async () => {
   assert.equal(cancellationObserved, true);
   assertQueueRollback(f);
 });
+
+const v3CampaignRequest = {
+  ...enabledCampaignRequest,
+  campaignScope: { ...enabledCampaignRequest.campaignScope, specialistConsultation: true }
+};
+const v3CampaignEnv = {
+  ...campaignEnabledEnv,
+  SKIPPER_CAMPAIGN_SPECIALIST_GOVERNANCE_ENABLED: "true"
+};
+
+test("V3 campaign requires independently enabled specialist governance", async () => {
+  const f = fixture({ env: campaignEnabledEnv });
+  await assert.rejects(f.runRegistered(v3CampaignRequest), /CAMPAIGN_CONSULTATION_PERSISTENCE_NOT_READY/);
+  assert.equal(f.calls.length, 0);
+});
+
+test("V3 grant commits exact specialist permission and audit without transmission", async () => {
+  const f = fixture({ env: v3CampaignEnv });
+  const result = await f.runRegistered(v3CampaignRequest);
+  assert.equal(result.ok, true);
+  assert.equal(result.governanceCommitted, true);
+  assert.equal(f.state.committed, true);
+  const audit = f.calls.find(query => /INSERT INTO executive_agent_audit_logs/.test(query.text));
+  const json = audit.values.map(value => {
+    try { return JSON.parse(value); } catch { return null; }
+  }).find(value => value?.campaignScope);
+  assert.equal(json.campaignScope.specialistConsultation, true);
+  assert.ok(f.calls.some(query => /INSERT INTO skipper_campaign_authority_bindings/.test(query.text)));
+});
+
+for (const patch of [
+  { fingerprintVersion: 2 }, { specialistConsultationEnabled: null },
+  { specialistConsultationEnabled: 0 }, { specialistConsultationEnabled: "01" }
+]) {
+  test("V3 altered storage rolls back authority: " + JSON.stringify(patch), async () => {
+    const f = fixture({ env: v3CampaignEnv, campaignScopeOverrides: patch });
+    await assert.rejects(f.runRegistered(v3CampaignRequest), /CAMPAIGN_SCOPE_MISMATCH/);
+    assert.equal(f.state.committed, false);
+    assert.equal(f.state.rolledBack, true);
+  });
+}

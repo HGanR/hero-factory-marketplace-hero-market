@@ -74,29 +74,37 @@ not be pasted into the wrong cluster or used without approval.
 | incoming-checkpoints | incoming scan checkpoints |
 | reply-queue | reply queue |
 
-All eleven original staged files remain unchanged. The plan covers ten table
+The eleven original V2 staged files remain unchanged for historical comparison. The fresh-install plan now selects the separately pinned `skipper-campaign-scope-v3-fresh-staged.sql` in place of the original V2 scope source. The plan covers ten table
 creations and three alteration stages (four ALTER TABLE and two CREATE INDEX
 statements). It does not install the foundations, seed any records, grant
 authority, promote a preview or activate a worker.
 
-## Specialist delegation: V3 is not ready
+## Specialist delegation: V2/V3 persistence
 
-The existing scope table has a V2-only CHECK. The parser and fingerprint
-recognize optional specialist consultation, but the journal insertion rejects V3
-and multiple authority, selection, reply, recovery and governance readers require
-fingerprintVersion = 2. The new dispatcher boundary prevents a combined user
-instruction from silently degrading to a V2 outreach-only authorization.
-No specialist authority is granted by this package.
+The fresh staged scope schema permits V2 with a NULL consultation field and V3
+with an explicit 0 or 1. The original V2-only DDL remains unchanged for historical
+comparison. The planner deliberately does **not** emit a conversion ALTER for an
+existing V2 scope table: inspect its actual CHECK name and definitions and
+validate a controlled additive conversion without backfilling or rewriting
+historical V2 fingerprints. Do not drop or recreate a populated table.
 
-Before releasing V3, implement a persisted permission with a V2-compatible
-default and version-consistent constraints; update registration, confirmation,
-readback, ownership, status, selection, recovery and specialist execution evidence
-together. Verify V2 fingerprints and historical records remain unchanged and
-V3 cannot gain permission through missing, malformed or inherited fields. For
-an existing V2 table, inspect its actual CHECK name and definition before
-choosing a TiDB-compatible additive transition; for a fresh validation schema,
-review the final V2/V3 definition before installing. Do not install V2 blindly
-just to immediately migrate it again. No V3 DDL or operational worker is enabled here.
+Code now preserves the exact scope through fingerprinting, journal registration,
+locked ownership, original audit and lifecycle reconciliation. V3 records require
+the separately configured `SKIPPER_CAMPAIGN_SPECIALIST_GOVERNANCE_ENABLED=true`
+in addition to existing live conversational and campaign governance restrictions.
+That setting is **not enabled by this change**. Existing V2 fingerprints and
+historical scope fields remain unchanged. Campaign SQL readers accept only
+version-consistent NULL or explicit-bit fields. The incoming-scope receipt
+reports a persisted specialist policy without authorizing invocation, customer
+data access, decryption, notification, or transmission. The actual specialist
+execution path still needs independently revalidated workforce activation and
+per-campaign authorization; the campaign reply worker remains disconnected.
+
+This code must be validated with the fresh V2/V3 schema or a verified compatible
+conversion before deployment. Old V2-only schema deployments are not compatible
+with the new column-dependent SQL. No DDL has been executed, no flag activated
+and no production change authorized. Schema inventory and actual TiDB integration
+tests remain necessary before operational release.
 
 ## Validation and release gates
 

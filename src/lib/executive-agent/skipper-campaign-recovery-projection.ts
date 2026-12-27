@@ -68,7 +68,7 @@ export type CampaignRecoveryProjection = {
   notificationStatus: "SENT";
   purpose: "initial_outreach";
   reconciliationRequired: false;
-  fingerprintVersion: 2;
+  fingerprintVersion: 2 | 3;
   campaignMetadataVersion: 1;
 };
 
@@ -265,7 +265,7 @@ export function normalizeCampaignRecoveryProjection(
     evidence.notificationStatus !== "SENT" ||
     evidence.purpose !== "initial_outreach" ||
     evidence.reconciliationRequired !== false ||
-    evidence.fingerprintVersion !== 2 ||
+    (evidence.fingerprintVersion !== 2 && evidence.fingerprintVersion !== 3) ||
     evidence.campaignMetadataVersion !== 1
   ) invalid();
 

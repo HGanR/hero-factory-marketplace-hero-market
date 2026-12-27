@@ -9,9 +9,13 @@ import {
   isSkipperAuthorityGeneration
 } from "./skipper-authority-generation";
 
-import type {
-  SkipperCampaignScope
+import {
+  snapshotSkipperCampaignScope,
+  campaignPermissionRecord,
+  type SkipperCampaignScope
 } from "./skipper-campaign-scope";
+
+export { campaignPermissionRecord, matchesStoredCampaignPermission, matchesSkipperCampaignScope, validateSkipperCampaignScope } from "./skipper-campaign-scope";
 
 export type GovernanceFingerprintInput = {
   requestId: string;
@@ -24,6 +28,28 @@ export type GovernanceFingerprintInput = {
   durationHours?: number;
   campaignScope?: SkipperCampaignScope;
 };
+
+/** Capture before any asynchronous boundary; spreading cannot erase an
+ * inherited or hidden consultation capability or invoke a scope getter. */
+export function snapshotGovernanceFingerprintInput(
+  input: GovernanceFingerprintInput
+): Readonly<GovernanceFingerprintInput> {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new Error("INVALID_GOVERNANCE_REQUEST");
+  }
+  const descriptor = Object.getOwnPropertyDescriptor(input, "campaignScope");
+  if ((!descriptor && "campaignScope" in input) ||
+      (descriptor && (!descriptor.enumerable || !("value" in descriptor)))) {
+    throw new Error("INVALID_CAMPAIGN_SCOPE");
+  }
+  const scope = descriptor?.value === undefined
+    ? undefined
+    : snapshotSkipperCampaignScope(descriptor.value);
+  return Object.freeze({
+    ...input,
+    ...(scope !== undefined ? { campaignScope: scope } : {})
+  });
+}
 
 export function isGovernanceRequestId(
   value: unknown
@@ -44,13 +70,7 @@ export function isGovernanceFingerprint(
 export function createGovernanceFingerprint(
   input: GovernanceFingerprintInput
 ): string {
-  if (
-    !input ||
-    typeof input !== "object" ||
-    Array.isArray(input)
-  ) {
-    throw new Error("INVALID_GOVERNANCE_REQUEST");
-  }
+  const reviewed = snapshotGovernanceFingerprintInput(input);
 
   const {
     requestId,
@@ -62,7 +82,7 @@ export function createGovernanceFingerprint(
     expectedAuthorityGeneration,
     durationHours,
     campaignScope
-  } = input;
+  } = reviewed;
 
   if (!isGovernanceRequestId(requestId)) {
     throw new Error("INVALID_REQUEST_ID");
@@ -142,23 +162,15 @@ export function createGovernanceFingerprint(
     if (
       action !== "grant" ||
       workflow !== "registration_outreach" ||
-      !campaignScope ||
-      typeof campaignScope !== "object" ||
-      Array.isArray(campaignScope) ||
-      (campaignScope.audience !== "pending_accounts" &&
-       campaignScope.audience !== "future_enrollments") ||
-      campaignScope.durationHours !== durationHours ||
-      typeof campaignScope.replies !== "boolean" ||
-      typeof campaignScope.notify !== "boolean" ||
-      (Object.prototype.hasOwnProperty.call(campaignScope, "specialistConsultation") &&
-       typeof Object.getOwnPropertyDescriptor(campaignScope, "specialistConsultation")?.value !== "boolean")
+      campaignScope.durationHours !== durationHours
     ) {
       throw new Error("INVALID_CAMPAIGN_SCOPE");
     }
 
-    const consultation = Object.getOwnPropertyDescriptor(campaignScope, "specialistConsultation");
-    const canonicalV2 = JSON.stringify([
-      consultation ? "skipper-governance-request-v3" : "skipper-governance-request-v2",
+    const permission = campaignPermissionRecord(campaignScope);
+    const canonical = JSON.stringify([
+      permission.fingerprintVersion === 3
+        ? "skipper-governance-request-v3" : "skipper-governance-request-v2",
       requestId,
       adminUserId,
       workflow,
@@ -170,11 +182,11 @@ export function createGovernanceFingerprint(
       campaignScope.audience,
       campaignScope.replies,
       campaignScope.notify,
-      ...(consultation ? [consultation.value] : [])
+      ...(permission.fingerprintVersion === 3 ? [campaignScope.specialistConsultation] : [])
     ]);
 
     return createHash("sha256")
-      .update(canonicalV2, "utf8")
+      .update(canonical, "utf8")
       .digest("hex");
   }
 

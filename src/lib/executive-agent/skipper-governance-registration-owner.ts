@@ -6,6 +6,8 @@ import {
 
 import {
   createGovernanceFingerprint,
+  snapshotGovernanceFingerprintInput,
+  campaignPermissionRecord,
   type GovernanceFingerprintInput
 } from "./skipper-governance-fingerprint";
 
@@ -27,9 +29,13 @@ export async function registerGovernanceRequest(
 ): Promise<DurableGovernanceRegistration> {
   signal?.throwIfAborted();
 
-  const reviewed = Object.freeze({
-    ...input
-  });
+  const reviewed = snapshotGovernanceFingerprintInput(input);
+
+  if (reviewed.campaignScope !== undefined &&
+      campaignPermissionRecord(reviewed.campaignScope).fingerprintVersion === 3 &&
+      process.env.SKIPPER_CAMPAIGN_SPECIALIST_GOVERNANCE_ENABLED !== "true") {
+    throw new Error("CAMPAIGN_CONSULTATION_PERSISTENCE_NOT_READY");
+  }
 
   const expectedFingerprint =
     createGovernanceFingerprint(reviewed);

@@ -60,7 +60,8 @@ const integer = load(
 const fingerprint = load(
   "skipper-governance-fingerprint.ts",
   {
-    "./skipper-authority-generation": generation
+    "./skipper-authority-generation": generation,
+    "./skipper-campaign-scope": load("skipper-campaign-scope.ts")
   }
 );
 
@@ -115,7 +116,8 @@ function fixture(options = {}) {
       ADMIN_USERNAME:
         Object.hasOwn(options, "username")
           ? options.username
-          : "executive"
+          : "executive",
+      ...options.env
     }
   );
 
@@ -512,6 +514,7 @@ const campaignRow = Object.freeze({
   requestId: campaignRequest.requestId,
   requestFingerprint: campaignFingerprint,
   fingerprintVersion: 2,
+  specialistConsultationEnabled: null,
   adminUserId: 1,
   audience: "pending_accounts",
   durationHours: 72,

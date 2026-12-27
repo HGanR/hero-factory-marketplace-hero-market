@@ -2,6 +2,8 @@ import "server-only";
 
 import {
   createGovernanceFingerprint,
+  snapshotGovernanceFingerprintInput,
+  campaignPermissionRecord,
   type GovernanceFingerprintInput
 } from "./skipper-governance-fingerprint";
 
@@ -121,16 +123,7 @@ export async function executeRegisteredGovernanceRequest(
     reject("INVALID_REQUEST", 400);
   }
 
-  const reviewed = Object.freeze({
-    ...input,
-    ...(input.campaignScope !== undefined
-      ? {
-          campaignScope: Object.freeze({
-            ...input.campaignScope
-          })
-        }
-      : {})
-  });
+  const reviewed = snapshotGovernanceFingerprintInput(input);
 
   // Governance registration does not authorize operational
   // execution, mailbox access, or transmission.
@@ -139,6 +132,12 @@ export async function executeRegisteredGovernanceRequest(
     !campaignGovernanceEnabled()
   ) {
     reject("CAMPAIGN_EXECUTION_NOT_READY", 409);
+  }
+
+  if (reviewed.campaignScope !== undefined &&
+      campaignPermissionRecord(reviewed.campaignScope).fingerprintVersion === 3 &&
+      process.env.SKIPPER_CAMPAIGN_SPECIALIST_GOVERNANCE_ENABLED !== "true") {
+    reject("CAMPAIGN_CONSULTATION_PERSISTENCE_NOT_READY", 409);
   }
 
   createGovernanceFingerprint(reviewed);
@@ -292,6 +291,14 @@ async function executeGovernanceMutation(
   const auditId = randomUUID();
 
   const campaignScope = registered?.campaignScope;
+  function assertSpecialistGrantConfigured() {
+    signal?.throwIfAborted();
+    if (campaignScope !== undefined &&
+        campaignPermissionRecord(campaignScope).fingerprintVersion === 3 &&
+        process.env.SKIPPER_CAMPAIGN_SPECIALIST_GOVERNANCE_ENABLED !== "true") {
+      reject("CAMPAIGN_CONSULTATION_PERSISTENCE_NOT_READY", 409);
+    }
+  }
 
   const requestedAuthorityKind = campaignScope !== undefined
     ? "campaign"
@@ -803,6 +810,7 @@ async function executeGovernanceMutation(
         let campaignRequestId: string | null = null;
 
         if (campaignScope !== undefined) {
+          assertSpecialistGrantConfigured();
           if (
             !registered ||
             !journalOwnership ||
@@ -945,6 +953,7 @@ async function executeGovernanceMutation(
           reject("CAMPAIGN_GOVERNANCE_NOT_AVAILABLE", 409);
         }
 
+        assertSpecialistGrantConfigured();
         const journal = journalOwnership
           ? await finalizeGovernanceJournal(
               tx,
@@ -968,6 +977,7 @@ async function executeGovernanceMutation(
           reject("CAMPAIGN_GOVERNANCE_NOT_AVAILABLE", 409);
         }
 
+        assertSpecialistGrantConfigured();
         const evidence = {
           ok: true as const,
           auditId,

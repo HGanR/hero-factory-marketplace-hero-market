@@ -10,9 +10,9 @@ const SCHEMA = "skipper_validation";
 const ROOT = path.join(__dirname, "sql");
 
 // Ordered, reviewed source files; changing a source requires re-review of
-// its digest. Do not glob for migrations or include staged V3 work here.
+// its digest. Do not glob for migrations or include an existing-table conversion here.
 const STAGES = Object.freeze([
-  ["scope", "skipper-campaign-scope-staged.sql", "e618728979e303391e324750aef15294fd7678db915684d83ed5e35f635b1fc4", ["skipper_campaign_scopes", "skipper_campaign_authority_bindings", "skipper_campaign_recipients"]],
+  ["scope", "skipper-campaign-scope-v3-fresh-staged.sql", "60ef58cab2d6243c59ba24452b88c546f684c5f8d826d4340047c5f0b0d4afc8", ["skipper_campaign_scopes", "skipper_campaign_authority_bindings", "skipper_campaign_recipients"]],
   ["authority-classification", "skipper-campaign-authority-classification-staged.sql", "d7aaf66ae459d1ca56bf87a727d8ea50fc88c90d353329bbb1f7d083d94f40ab", []],
   ["recipient-completion", "skipper-campaign-recipient-completion-staged.sql", "fa0c68196599e6c8af6c6a07e6197414dbb7e766e83ac33485e597e441d0077d", ["skipper_campaign_recipient_snapshots"]],
   ["queue-ownership", "skipper-campaign-queue-ownership-staged.sql", "aa75ef02d2ac21445913d09b0cb16fd652910f45d4c688a197e6dbc2c66ddec7", []],
@@ -146,7 +146,7 @@ function previewSql(ids) {
     }
     return "-- Stage: " + stage.id + " (" + stage.file + ")\n" + qualified.join("\n\n");
   });
-  return "-- REVIEW ONLY: V2 schema, validation schema only. NOT approved for execution.\n" +
+  return "-- REVIEW ONLY: V2/V3 fresh validation schema only. NOT approved for execution.\n" +
     "-- Confirm actual cluster, privileges, absent objects and compatible foundations.\n" +
     "-- DDL is not atomic across stages; stop on the first error. Never rerun a partial stage.\n" +
     "-- No database connection, data backfill, authority grant, scheduling or transmission.\n\n" +
@@ -157,7 +157,7 @@ function main(args) {
   if (args.length === 1 && args[0] === "--inventory") return inventorySql();
   if (args.length === 1 && args[0] === "--manifest") {
     STAGES.forEach(verifiedSource);
-    return JSON.stringify({ schema: SCHEMA, fingerprintVersion: 2, stages: STAGES, prerequisites: PREREQUISITES, alterations: ALTERATIONS }, null, 2) + "\n";
+    return JSON.stringify({ schema: SCHEMA, fingerprintVersions: [2, 3], stages: STAGES, prerequisites: PREREQUISITES, alterations: ALTERATIONS }, null, 2) + "\n";
   }
   if (args[0] === "--preview" && args.length > 1) return previewSql(args.slice(1));
   throw new Error("Usage: node scripts/skipper-campaign-migration-plan.cjs --inventory | --manifest | --preview <stage-id> [...]");
