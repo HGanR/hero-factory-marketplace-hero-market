@@ -42,6 +42,25 @@ function compile(name, dependencies, env) {
   return exportsObject;
 }
 
+function incomingReceipt(overrides = {}) {
+  return Object.freeze({
+    status: "none",
+    campaignRunId: runId,
+    processed: 0,
+    nextPageToken: null,
+    scanCompleted: false,
+    commitConfirmed: true,
+    mailboxReadAuthorized: false,
+    persistenceAuthorized: false,
+    replyAuthorized: false,
+    notificationAuthorized: false,
+    transmissionAuthorized: false,
+    ownershipReleaseAllowed: false,
+    automaticRetryAllowed: false,
+    ...overrides,
+  });
+}
+
 function fixture(options = {}) {
   const calls = [];
   const finalized = [];
@@ -82,6 +101,33 @@ function fixture(options = {}) {
   const deps = {
     "./skipper-commercial-orchestrator":
       orchestrator,
+
+    "./skipper-campaign-incoming-scan-stage": {
+      async runSkipperCampaignIncomingScanStage(
+        id,
+        signal
+      ) {
+        assert.equal(id, runId);
+        assert.ok(signal instanceof AbortSignal);
+
+        record("campaign-incoming");
+
+        if (options.incomingFailure) {
+          throw new Error(
+            "Incoming scan outcome unconfirmed"
+          );
+        }
+
+        options.afterIncoming?.();
+
+        return Object.hasOwn(
+          options,
+          "incomingResult"
+        )
+          ? options.incomingResult
+          : incomingReceipt();
+      }
+    },
 
     "./skipper-commercial-pilot-scope": {
       async loadSkipperCommercialPilotScope() {
@@ -513,5 +559,390 @@ test("incomplete pilot synchronization defers downstream workers", async () => {
   assert.equal(
     f.calls.includes("pilot-replies"),
     false
+  );
+});
+
+const incomingPending =
+  "CAMPAIGN_INCOMING_SCAN_PENDING";
+
+test("campaign incoming stage precedes registration", async () => {
+  const f = fixture({
+    incomingResult: incomingReceipt({
+      status: "complete",
+      scanCompleted: true,
+    }),
+  });
+
+  const result = await f.run();
+
+  assert.equal(result.status, "deferred");
+  assert.equal(result.registrationSentCount, 1);
+  assert.equal(result.replySentCount, 0);
+
+  assert.equal(
+    result.outcomeCode,
+    "CAMPAIGN_CORRESPONDENCE_INTEGRATION_PENDING"
+  );
+
+  assert.ok(
+    f.calls.indexOf("stage:incoming_sync") <
+      f.calls.indexOf("campaign-incoming")
+  );
+
+  assert.ok(
+    f.calls.indexOf("campaign-incoming") <
+      f.calls.indexOf("stage:registration_outreach")
+  );
+
+  assert.equal(
+    f.calls.filter(
+      name => name === "campaign-incoming"
+    ).length,
+    1
+  );
+
+  assertNoPilot(f);
+});
+
+for (const processed of [0, 1]) {
+  test("ready scan defers with confirmed count " + processed, async () => {
+    const f = fixture({
+      incomingResult: incomingReceipt({
+        status: "ready",
+        processed,
+        nextPageToken: incomingPending,
+      }),
+    });
+
+    const result = await f.run();
+
+    assert.equal(result.status, "deferred");
+    assert.equal(result.stage, "incoming_sync");
+
+    assert.equal(
+      result.outcomeCode,
+      "INCOMING_SYNC_INCOMPLETE"
+    );
+
+    assert.equal(
+      result.synchronizedCount,
+      processed
+    );
+
+    assert.equal(result.registrationSentCount, 0);
+    assert.equal(result.replySentCount, 0);
+
+    assert.ok(
+      !f.calls.includes("stage:registration_outreach")
+    );
+
+    assert.ok(
+      !f.calls.includes("campaign-registration")
+    );
+
+    assert.equal(f.finalized.length, 1);
+    assert.equal(f.finalized[0].status, "deferred");
+
+    assertNoPilot(f);
+  });
+}
+
+test("disabled incoming workflow safely defers campaign cycle", async () => {
+  const f = fixture({
+    incomingResult: incomingReceipt({
+      status: "disabled",
+      commitConfirmed: false,
+      nextPageToken: incomingPending,
+    }),
+  });
+
+  const result = await f.run();
+
+  assert.equal(result.status, "deferred");
+  assert.equal(result.stage, "incoming_sync");
+
+  assert.equal(
+    result.outcomeCode,
+    "INCOMING_SYNC_INCOMPLETE"
+  );
+
+  assert.equal(result.synchronizedCount, 0);
+
+  assert.ok(
+    !f.calls.includes("campaign-registration")
+  );
+
+  assertNoPilot(f);
+});
+
+test("confirmed absence of scope preserves independent registration checks", async () => {
+  const f = fixture();
+
+  const result = await f.run();
+
+  assert.equal(result.registrationSentCount, 1);
+
+  assert.ok(
+    f.calls.indexOf("campaign-incoming") <
+      f.calls.indexOf("campaign-registration")
+  );
+
+  assertNoPilot(f);
+});
+
+test("incoming failure finalizes review without registration", async () => {
+  const f = fixture({
+    incomingFailure: true,
+  });
+
+  const result = await f.run();
+
+  assert.equal(result.status, "review");
+  assert.equal(result.stage, "incoming_sync");
+
+  assert.equal(
+    result.outcomeCode,
+    "EXECUTION_INTERRUPTED"
+  );
+
+  assert.ok(
+    !f.calls.includes("campaign-registration")
+  );
+
+  assert.equal(f.finalized.length, 1);
+  assert.equal(f.finalized[0].status, "review");
+
+  assertNoPilot(f);
+});
+
+for (const [label, receipt] of [
+  ["null", null],
+  ["undefined", undefined],
+  ["array", []],
+  ["mutable", { ...incomingReceipt() }],
+  ["unknown status", incomingReceipt({
+    status: "unknown",
+  })],
+  ["review masquerading as completion", incomingReceipt({
+    status: "review",
+  })],
+  ["different run", incomingReceipt({
+    campaignRunId:
+      "22222222-2222-4222-8222-222222222222",
+  })],
+  ["unconfirmed no-scope receipt", incomingReceipt({
+    commitConfirmed: false,
+  })],
+  ["none with fabricated completion", incomingReceipt({
+    scanCompleted: true,
+  })],
+  ["none with nonzero count", incomingReceipt({
+    processed: 1,
+  })],
+  ["completed without scan completion", incomingReceipt({
+    status: "complete",
+  })],
+  ["completion with unconfirmed commit", incomingReceipt({
+    status: "complete",
+    scanCompleted: true,
+    commitConfirmed: false,
+  })],
+  ["completion with nonzero count", incomingReceipt({
+    status: "complete",
+    scanCompleted: true,
+    processed: 1,
+  })],
+  ["ready with missing continuation", incomingReceipt({
+    status: "ready",
+  })],
+  ["ready with false completion", incomingReceipt({
+    status: "ready",
+    nextPageToken: incomingPending,
+    scanCompleted: true,
+  })],
+  ["ready with unconfirmed progress", incomingReceipt({
+    status: "ready",
+    nextPageToken: incomingPending,
+    commitConfirmed: false,
+  })],
+  ["ready with unexpected provider token", incomingReceipt({
+    status: "ready",
+    nextPageToken: "arbitrary-token",
+  })],
+  ["disabled with successful commit", incomingReceipt({
+    status: "disabled",
+    nextPageToken: incomingPending,
+  })],
+  ["disabled with missing deferral marker", incomingReceipt({
+    status: "disabled",
+    commitConfirmed: false,
+  })],
+  ["negative count", incomingReceipt({
+    processed: -1,
+  })],
+  ["negative zero", incomingReceipt({
+    processed: -0,
+  })],
+  ["multiple persisted messages", incomingReceipt({
+    processed: 2,
+  })],
+  ["numeric string", incomingReceipt({
+    processed: "0",
+  })],
+  ["NaN", incomingReceipt({
+    processed: NaN,
+  })],
+  ["extra field", incomingReceipt({
+    additionalAuthority: true,
+  })],
+]) {
+  test("invalid incoming receipt retains review: " + label, async () => {
+    const f = fixture({
+      incomingResult: receipt,
+    });
+
+    const result = await f.run();
+
+    assert.equal(result.status, "review");
+    assert.equal(f.finalized[0].status, "review");
+
+    assert.ok(
+      !f.calls.includes("campaign-registration")
+    );
+
+    assertNoPilot(f);
+  });
+}
+
+for (const key of [
+  "mailboxReadAuthorized",
+  "persistenceAuthorized",
+  "replyAuthorized",
+  "notificationAuthorized",
+  "transmissionAuthorized",
+  "ownershipReleaseAllowed",
+  "automaticRetryAllowed",
+]) {
+  test("incoming receipt cannot grant " + key, async () => {
+    const f = fixture({
+      incomingResult: incomingReceipt({
+        [key]: true,
+      }),
+    });
+
+    const result = await f.run();
+
+    assert.equal(result.status, "review");
+
+    assert.ok(
+      !f.calls.includes("campaign-registration")
+    );
+
+    assertNoPilot(f);
+  });
+}
+
+test("receipt accessors are not evaluated", async () => {
+  let evaluated = false;
+
+  const receipt = { ...incomingReceipt() };
+
+  Object.defineProperty(
+    receipt,
+    "status",
+    {
+      enumerable: true,
+
+      get() {
+        evaluated = true;
+        return "none";
+      },
+    }
+  );
+
+  const f = fixture({
+    incomingResult: Object.freeze(receipt),
+  });
+
+  const result = await f.run();
+
+  assert.equal(result.status, "review");
+  assert.equal(evaluated, false);
+});
+
+test("switch to pilot during campaign scan cannot fall back", async () => {
+  const f = fixture({
+    changeModeAt: "campaign-incoming",
+    nextMode: "pilot",
+  });
+
+  const result = await f.run();
+
+  assert.equal(result.status, "review");
+
+  assert.ok(
+    !f.calls.includes("campaign-registration")
+  );
+
+  assertNoPilot(f);
+});
+
+test("campaign authority change after scan prevents progression", async () => {
+  const f = fixture({
+    disableCampaignAt: "campaign-incoming",
+  });
+
+  const result = await f.run();
+
+  assert.equal(result.status, "review");
+
+  assert.ok(
+    !f.calls.includes("campaign-registration")
+  );
+
+  assertNoPilot(f);
+});
+
+test("parent cancellation after scan retains review", async () => {
+  const controller = new AbortController();
+
+  const f = fixture({
+    afterIncoming() {
+      controller.abort();
+    },
+  });
+
+  const result = await f.run(controller.signal);
+
+  assert.equal(result.status, "review");
+
+  assert.equal(
+    result.outcomeCode,
+    "EXECUTION_CANCELLED"
+  );
+
+  assert.equal(f.finalized[0].status, "review");
+
+  assert.ok(
+    !f.calls.includes("campaign-registration")
+  );
+
+  assertNoPilot(f);
+});
+
+test("pilot mode never invokes campaign incoming stage", async () => {
+  const f = fixture({
+    mode: "pilot",
+    incomingFailure: true,
+  });
+
+  const result = await f.run();
+
+  assert.equal(result.status, "completed");
+
+  assert.ok(f.calls.includes("pilot-sync"));
+
+  assert.ok(
+    !f.calls.includes("campaign-incoming")
   );
 });

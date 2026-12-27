@@ -85,6 +85,32 @@ function fixture(options: {
       },
     },
 
+    "./skipper-campaign-registration-stage": {
+      readSkipperCommercialExecutionMode() {
+        return "pilot";
+      },
+
+      async runSkipperCampaignRegistrationStage() {
+        throw new Error(
+          "Unexpected campaign registration in pilot test"
+        );
+      },
+    },
+
+    "./skipper-campaign-registration-claim": {
+      campaignRegistrationEnabled() {
+        return false;
+      },
+    },
+
+    "./skipper-campaign-incoming-scan-stage": {
+      async runSkipperCampaignIncomingScanStage() {
+        throw new Error(
+          "Unexpected campaign incoming scan in pilot test"
+        );
+      },
+    },
+
     "./skipper-commercial-execution-store": {
       async acquireSkipperCommercialExecution(
         signal: AbortSignal

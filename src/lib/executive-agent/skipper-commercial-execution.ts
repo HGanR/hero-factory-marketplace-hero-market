@@ -48,7 +48,14 @@ import {
   campaignRegistrationEnabled,
 } from "./skipper-campaign-registration-claim";
 
+import {
+  runSkipperCampaignIncomingScanStage,
+} from "./skipper-campaign-incoming-scan-stage";
+
 const EXECUTION_DEADLINE_MS = 180000;
+
+const INCOMING_DEFERRED =
+  "CAMPAIGN_INCOMING_SCAN_PENDING";
 
 function executionEnabled(): boolean {
   return [
@@ -62,6 +69,140 @@ function executionEnabled(): boolean {
     process.env.SKIPPER_AUTOMATIC_REPLY_WORKER_ENABLED,
   ].every(value => value === "true") &&
     isSkipperCommercialProviderConfigured();
+}
+
+/**
+ * Validate the restricted stage receipt before
+ * allowing the commercial orchestrator to interpret it.
+ *
+ * A partial or disabled scan must defer.
+ * No stage receipt grants downstream authority.
+ */
+function confirmedIncomingOutcome(
+  runId: string,
+  input: unknown
+): {
+  processed: number;
+  nextPageToken: string | null;
+} {
+  const reject = (): never => {
+    throw new Error(
+      "CAMPAIGN_INCOMING_STAGE_RECEIPT_UNCONFIRMED"
+    );
+  };
+
+  const restricted = [
+    "mailboxReadAuthorized",
+    "persistenceAuthorized",
+    "replyAuthorized",
+    "notificationAuthorized",
+    "transmissionAuthorized",
+    "ownershipReleaseAllowed",
+    "automaticRetryAllowed",
+  ] as const;
+
+  const fields = [
+    "status",
+    "campaignRunId",
+    "processed",
+    "nextPageToken",
+    "scanCompleted",
+    "commitConfirmed",
+    ...restricted,
+  ];
+
+  if (
+    !input ||
+    typeof input !== "object" ||
+    Array.isArray(input) ||
+    !Object.isFrozen(input) ||
+    Reflect.ownKeys(input).length !== fields.length ||
+    !fields.every(key => {
+      const descriptor =
+        Object.getOwnPropertyDescriptor(
+          input, key
+        );
+
+      return (
+        !!descriptor &&
+        descriptor.enumerable &&
+        Object.prototype.hasOwnProperty.call(
+          descriptor, "value"
+        )
+      );
+    })
+  ) return reject();
+
+  const value =
+    input as Record<string, unknown>;
+
+  if (
+    value.campaignRunId !== runId ||
+    !restricted.every(
+      key => value[key] === false
+    ) ||
+    (
+      value.processed !== 0 &&
+      value.processed !== 1
+    ) ||
+    Object.is(value.processed, -0)
+  ) return reject();
+
+  switch (value.status) {
+    case "disabled":
+      if (
+        value.commitConfirmed !== false ||
+        value.scanCompleted !== false ||
+        value.processed !== 0 ||
+        value.nextPageToken !== INCOMING_DEFERRED
+      ) return reject();
+
+      return {
+        processed: 0,
+        nextPageToken: INCOMING_DEFERRED,
+      };
+
+    case "ready":
+      if (
+        value.commitConfirmed !== true ||
+        value.scanCompleted !== false ||
+        value.nextPageToken !== INCOMING_DEFERRED
+      ) return reject();
+
+      return {
+        processed: value.processed,
+        nextPageToken: INCOMING_DEFERRED,
+      };
+
+    case "none":
+      if (
+        value.commitConfirmed !== true ||
+        value.scanCompleted !== false ||
+        value.processed !== 0 ||
+        value.nextPageToken !== null
+      ) return reject();
+
+      return {
+        processed: 0,
+        nextPageToken: null,
+      };
+
+    case "complete":
+      if (
+        value.commitConfirmed !== true ||
+        value.scanCompleted !== true ||
+        value.processed !== 0 ||
+        value.nextPageToken !== null
+      ) return reject();
+
+      return {
+        processed: 0,
+        nextPageToken: null,
+      };
+
+    default:
+      return reject();
+  }
 }
 
 /**
@@ -134,12 +275,28 @@ export async function runSkipperCommercialExecution(
       await assertOwnership();
 
       if (mode === "campaign") {
-        // Campaign incoming synchronization is not yet connected.
-        // Do not access the legacy pilot mailbox or checkpoint.
-        return {
-          processed: 0,
-          nextPageToken: null,
-        };
+        // Campaign synchronization uses its own durable
+        // checkpoint workflow. Never substitute pilot storage.
+        syncSignal.throwIfAborted();
+
+        const incoming =
+          await runSkipperCampaignIncomingScanStage(
+            runId,
+            syncSignal
+          );
+
+        syncSignal.throwIfAborted();
+
+        // Ownership and execution mode must still be
+        // current before accepting the stage outcome.
+        await assertOwnership();
+
+        syncSignal.throwIfAborted();
+
+        return confirmedIncomingOutcome(
+          runId,
+          incoming
+        );
       }
 
       const pilotScope =
@@ -215,8 +372,9 @@ export async function runSkipperCommercialExecution(
     },
   });
 
-  // Registration-only campaign cycles are not evidence
-  // of completed incoming synchronization or reply execution.
+  // Campaign reply execution remains unconnected.
+  // A completed scan and registration stage do not
+  // establish completed correspondence execution.
   if (
     mode === "campaign" &&
     result.status === "completed"
