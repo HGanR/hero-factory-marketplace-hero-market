@@ -20,7 +20,13 @@ const compiled = ts.transpileModule(source, {
   },
 }).outputText;
 
+const mailboxCompiled = ts.transpileModule(fs.readFileSync(
+  path.resolve(__dirname, "../../src/lib/executive-agent/skipper-campaign-reply-mailbox.ts"),
+  "utf8"
+), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
+
 const FLAGS = [
+  "SKIPPER_CAMPAIGN_REPLY_MAILBOX_ENABLED",
   "SKIPPER_CAMPAIGN_REPLY_CANDIDATES_ENABLED",
   "SKIPPER_CAMPAIGN_REPLY_SCOPE_ENABLED",
   "SKIPPER_CAMPAIGN_REPLY_RECIPIENT_ENABLED",
@@ -36,7 +42,8 @@ const REQUEST =
 const GENERATION =
   "33333333-3333-4333-8333-333333333333";
 
-const MAILBOX = "b".repeat(64);
+const MAILBOX_ADDRESS = "skipper@example.test";
+const MAILBOX = createHash("sha256").update(MAILBOX_ADDRESS, "utf8").digest("hex");
 
 const NOW = Math.floor(Date.now() / 1000);
 const AUTHORIZED = NOW - 3600;
@@ -107,6 +114,27 @@ function harness(options = {}) {
 
   const controller = new AbortController();
   const calls = [];
+  const mailboxConfig = {
+    clientId: "synthetic-client",
+    clientSecret: "synthetic-secret",
+    agentId: "skipper",
+    mailbox: MAILBOX_ADDRESS,
+    redirectUri: "https://example.test/api/agent-plugins/oauth/google/callback",
+    scopes: ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose"],
+    ...options.mailboxConfig,
+  };
+  const mailboxModule = { exports: {} };
+  new Function("require", "module", "exports", "process", mailboxCompiled)(
+    id => {
+      if (id === "server-only") return {};
+      if (id === "node:crypto") return require(id);
+      if (id === "./skipper-google-config") return { getSkipperGoogleConfig: () => mailboxConfig };
+      if (id === "./skipper-correspondence-identity") return {
+        normalizeCorrespondenceAddress: value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? value.trim().toLowerCase() : null,
+      };
+      throw new Error("UNEXPECTED_MAILBOX_DEPENDENCY: " + id);
+    }, mailboxModule, mailboxModule.exports, { env }
+  );
 
   const scope = Object.freeze({
     campaignRunId: RUN,
@@ -139,6 +167,7 @@ function harness(options = {}) {
       stage,
       env,
       controller,
+      mailboxConfig,
     });
 
     if (options.failAt === stage) {
@@ -163,6 +192,7 @@ function harness(options = {}) {
 
   function restrictedRequire(id) {
     if (id === "server-only") return {};
+    if (id === "./skipper-campaign-reply-mailbox") return mailboxModule.exports;
 
     if (id === "drizzle-orm") {
       return {
@@ -319,6 +349,10 @@ test("valid candidate returns restricted immutable evidence", async () => {
   assert.equal(result.authorityGeneration, GENERATION);
   assert.equal(result.authorizedBy, 1);
   assert.equal(result.hasMore, false);
+  assert.equal(result.mailboxKey, MAILBOX);
+  assert.equal(result.agentId, "skipper");
+  assert.equal(result.mailboxConfigurationBound, true);
+  assert.equal(result.providerIdentityVerified, false);
 
   assert.equal(
     result.candidateSelectionVerified,
@@ -705,7 +739,7 @@ test("duplicate incoming candidate rejected", async () => {
   );
 });
 
-test("duplicate agent message across mailboxes rejected", async () => {
+test("foreign mailbox rejected even with valid derived identity", async () => {
   const first = rowFor();
   const second = {
     ...first,
@@ -722,7 +756,7 @@ test("duplicate agent message across mailboxes rejected", async () => {
     harness({
       rows: [first, second],
     }).run(),
-    /CAMPAIGN_REPLY_CANDIDATE_DUPLICATE/
+    /CAMPAIGN_REPLY_MAILBOX_UNCONFIRMED/
   );
 });
 
@@ -757,7 +791,7 @@ for (const stage of [
 
     await assert.rejects(
       h.run(),
-      /CAMPAIGN_REPLY_CANDIDATES_AUTHORITY_LOST/
+      /CAMPAIGN_REPLY_MAILBOX_UNCONFIRMED/
     );
   });
 
@@ -789,7 +823,9 @@ for (const stage of [
 
       await assert.rejects(
         h.run(),
-        /CAMPAIGN_REPLY_CANDIDATES_AUTHORITY_LOST/
+        flag === "SKIPPER_CAMPAIGN_REPLY_MAILBOX_ENABLED"
+          ? /CAMPAIGN_REPLY_MAILBOX_UNCONFIRMED/
+          : /CAMPAIGN_REPLY_CANDIDATES_AUTHORITY_LOST/
       );
     });
   }
@@ -819,6 +855,8 @@ test("selection SQL preserves campaign and time boundaries", async () => {
   for (const condition of [
     "BINARY i.campaignRequestId",
     "BINARY i.authorityGeneration",
+    "BINARY i.mailboxKey",
+    "BINARY i.agentId",
     "i.authorizedBy",
     "i.encryptionBindingVersion = 1",
     "i.contentVersion = 1",
@@ -841,6 +879,8 @@ test("selection SQL preserves campaign and time boundaries", async () => {
     GENERATION,
     1,
     AUTHORIZED * 1000,
+    MAILBOX,
+    "skipper",
     EXPIRES * 1000,
     EXPIRES,
   ]) {
@@ -881,3 +921,24 @@ test("selection SQL excludes completed and actively claimed work", async () => {
     /INSERT INTO|UPDATE skipper_|DELETE FROM|REPLACE INTO|contentEncrypted/i
   );
 });
+
+test("foreign agent rejected", async () => {
+  await assert.rejects(harness({ rows: [{ ...rowFor(), agentId: "other-agent" }] }).run(),
+    /CAMPAIGN_REPLY_MAILBOX_UNCONFIRMED/);
+});
+
+for (const stage of ["scope", "reconciliation", "selection"]) {
+  for (const [field, value] of [
+    ["clientId", "other-client"], ["clientSecret", "other-secret"],
+    ["agentId", "other-agent"], ["mailbox", "other@example.test"],
+    ["redirectUri", "https://other.example.test/callback"], ["scopes", []],
+  ]) {
+    test("mailbox configuration substitution: " + stage + " " + field, async () => {
+      await assert.rejects(harness({
+        onBoundary(context) {
+          if (context.stage === stage) context.mailboxConfig[field] = value;
+        },
+      }).run(), /CAMPAIGN_REPLY_MAILBOX_UNCONFIRMED/);
+    });
+  }
+}
