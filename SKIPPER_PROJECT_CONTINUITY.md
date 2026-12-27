@@ -19,3 +19,10 @@ No production deployment, real email, scheduler activation, database mutation or
 
 ## Workflow
 Use direct GitHub connector for inspection and edits on this branch. Local Mac is needed only for execution when remote testing unavailable. Existing SSH key works via ssh-add --apple-load-keychain; do not install gh or reset keys. Record exact commit and test results; distinguish implemented, tested and live. Update this document at material checkpoints.
+
+## Verified checkpoint — 2026-12-27
+
+- Local and remote code synchronized at `8ffa387e`; user terminal reports 978 tests passed, zero failures, cancellations or skips; clean working tree; automatic deployments disabled.
+- New modules: transactional reply claim execution, authorized content recovery, guarded commercial AI drafting. Dedicated mocked integration tests: 35, 36 and 31 respectively.
+- Remaining: TypeScript semantic validation, campaign-scoped conversation history, governed specialist consultation, persistent suppression, reply delivery and reconciliation, notifications, scheduler integration and isolated operational validation. Do not interpret mocked tests as live provider or TiDB validation.
+- No production deployment, email transmission or database mutation authorized. Do not repeat previously completed migrations without evidence of need.
