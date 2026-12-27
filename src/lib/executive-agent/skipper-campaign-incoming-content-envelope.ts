@@ -17,6 +17,7 @@ import {
 
 import {
   encryptSkipperCorrespondence,
+  decryptSkipperCorrespondence,
 } from "./skipper-correspondence-encryption";
 
 const MAX_BODY_BYTES = 32768;
@@ -358,6 +359,264 @@ export function encryptSkipperCampaignIncomingContent(
     senderAddressMatched: true as const,
     cryptographicAuthenticationVerified: false as const,
     untrustedContent: true as const,
+    persistenceAuthorized: false as const,
+    commitConfirmed: false as const,
+    ...RESTRICTED,
+  });
+}
+
+
+export type CampaignIncomingRecoveredContent =
+  Readonly<{
+    id: string;
+    contentVersion: 1;
+    subject: string;
+    subjectDigest: string;
+    bodyText: string;
+    bodyByteLength: number;
+    contentType: "text/plain";
+    senderEmail: string;
+    recipientMailbox: string;
+    internetMessageId: string;
+    providerMessageId: string;
+    providerThreadId: string;
+    receivedAtMs: number;
+    authenticatedDecryptionConfirmed: true;
+    senderAddressMatched: true;
+    senderIdentityVerified: false;
+    cryptographicAuthenticationVerified: false;
+    untrustedContent: true;
+    attachmentsProcessed: false;
+    htmlProcessed: false;
+    persistenceAuthorized: false;
+    commitConfirmed: false;
+    replyAuthorized: false;
+    notificationAuthorized: false;
+    transmissionAuthorized: false;
+    ownershipReleaseAllowed: false;
+  }>;
+
+/**
+ * Recover and validate an authenticated content envelope.
+ *
+ * Authenticated decryption establishes ciphertext
+ * integrity, not sender authenticity, current campaign
+ * authority, or permission to generate or transmit replies.
+ *
+ * Callers must independently verify persisted ownership
+ * and their authorization to access the correspondence.
+ */
+export function decryptSkipperCampaignIncomingContent(
+  bindingInput: unknown,
+  ciphertextInput: unknown,
+  expectedSenderEmail: string,
+  expectedMailbox: string
+): CampaignIncomingRecoveredContent {
+  const reject = (): never => {
+    throw new Error(
+      "CAMPAIGN_INCOMING_CONTENT_RECOVERY_FAILED"
+    );
+  };
+
+  const binding =
+    normalizeSkipperCampaignIncomingBinding(
+      bindingInput
+    );
+
+  if (
+    !binding ||
+    !canonicalAddress(expectedSenderEmail) ||
+    !canonicalAddress(expectedMailbox) ||
+    expectedSenderEmail === expectedMailbox ||
+    typeof ciphertextInput !== "string" ||
+    ciphertextInput.length > 350000
+  ) return reject();
+
+  const mailboxKey = createHash("sha256")
+    .update(expectedMailbox, "utf8")
+    .digest("hex");
+
+  if (mailboxKey !== binding.mailboxKey) {
+    return reject();
+  }
+
+  const parts = ciphertextInput.split(".");
+
+  if (
+    parts.length !== 4 ||
+    parts[0] !== "v1" ||
+    parts[1].length !== 16 ||
+    parts[2].length !== 22 ||
+    !parts[3] ||
+    parts[3].length >
+      Math.ceil(MAX_ENVELOPE_BYTES * 4 / 3)
+  ) return reject();
+
+  for (const part of parts.slice(1)) {
+    if (
+      !/^[A-Za-z0-9_-]+$/.test(part) ||
+      Buffer.from(part, "base64url")
+        .toString("base64url") !== part
+    ) return reject();
+  }
+
+  let plaintext: string;
+
+  try {
+    plaintext = decryptSkipperCorrespondence(
+      ciphertextInput,
+      deriveSkipperCampaignIncomingEncryptionBinding(
+        binding
+      )
+    );
+  } catch {
+    return reject();
+  }
+
+  if (
+    typeof plaintext !== "string" ||
+    Buffer.byteLength(plaintext, "utf8") >
+      MAX_ENVELOPE_BYTES
+  ) return reject();
+
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(plaintext);
+  } catch {
+    return reject();
+  }
+
+  if (
+    !parsed ||
+    typeof parsed !== "object" ||
+    Array.isArray(parsed)
+  ) return reject();
+
+  const flags = {
+    format: "skipper-campaign-incoming-content-v1",
+    contentVersion: 1,
+    contentType: "text/plain",
+    senderAddressMatched: true,
+    untrustedContent: true,
+    attachmentsProcessed: false,
+    htmlProcessed: false,
+    ...UNVERIFIED,
+    ...RESTRICTED,
+  };
+
+  const content = snapshot(
+    Object.freeze(parsed),
+    [
+      "subject",
+      "subjectDigest",
+      "bodyText",
+      "bodyByteLength",
+      "senderEmail",
+      "recipientMailbox",
+      "internetMessageId",
+      "providerMessageId",
+      "providerThreadId",
+      "receivedAtMs",
+      ...Object.keys(flags),
+    ]
+  );
+
+  if (
+    !content ||
+    !matches(content, flags) ||
+    !matches(content, {
+      senderEmail: expectedSenderEmail,
+      recipientMailbox: expectedMailbox,
+      providerMessageId: binding.providerMessageId,
+      providerThreadId: binding.providerThreadId,
+      receivedAtMs: binding.receivedAtMs,
+    }) ||
+    typeof content.subject !== "string" ||
+    typeof content.bodyText !== "string" ||
+    typeof content.internetMessageId !== "string" ||
+    !/^<[^<>\s\x00-\x1f\x7f]{1,250}>$/.test(
+      content.internetMessageId
+    )
+  ) return reject();
+
+  const subjectDigest =
+    deriveSkipperCampaignSubjectDigest(
+      content.subject
+    );
+
+  if (
+    subjectDigest === null ||
+    content.subjectDigest !== subjectDigest
+  ) return reject();
+
+  const bodyBytes = Buffer.byteLength(
+    content.bodyText,
+    "utf8"
+  );
+
+  if (
+    !content.bodyText.trim() ||
+    /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(
+      content.bodyText
+    ) ||
+    bodyBytes <= 0 ||
+    bodyBytes > MAX_BODY_BYTES ||
+    content.bodyByteLength !== bodyBytes ||
+    Buffer.from(content.bodyText, "utf8")
+      .toString("utf8") !== content.bodyText ||
+    Buffer.from(content.subject, "utf8")
+      .toString("utf8") !== content.subject
+  ) return reject();
+
+  // Require the exact canonical envelope emitted by
+  // the encryption writer. This rejects duplicate
+  // JSON keys and unexpected serialization formats.
+  const canonical = JSON.stringify({
+    format: "skipper-campaign-incoming-content-v1",
+    contentVersion: 1,
+    subject: content.subject,
+    subjectDigest,
+    bodyText: content.bodyText,
+    bodyByteLength: bodyBytes,
+    contentType: "text/plain",
+    senderEmail: expectedSenderEmail,
+    recipientMailbox: expectedMailbox,
+    internetMessageId: content.internetMessageId,
+    providerMessageId: binding.providerMessageId,
+    providerThreadId: binding.providerThreadId,
+    receivedAtMs: binding.receivedAtMs,
+    senderAddressMatched: true,
+    senderIdentityVerified: false,
+    cryptographicAuthenticationVerified: false,
+    untrustedContent: true,
+    attachmentsProcessed: false,
+    htmlProcessed: false,
+    ...RESTRICTED,
+  });
+
+  if (canonical !== plaintext) return reject();
+
+  return Object.freeze({
+    id: binding.id,
+    contentVersion: 1 as const,
+    subject: content.subject,
+    subjectDigest,
+    bodyText: content.bodyText,
+    bodyByteLength: bodyBytes,
+    contentType: "text/plain" as const,
+    senderEmail: expectedSenderEmail,
+    recipientMailbox: expectedMailbox,
+    internetMessageId: content.internetMessageId,
+    providerMessageId: binding.providerMessageId,
+    providerThreadId: binding.providerThreadId,
+    receivedAtMs: binding.receivedAtMs,
+    authenticatedDecryptionConfirmed: true as const,
+    senderAddressMatched: true as const,
+    ...UNVERIFIED,
+    untrustedContent: true as const,
+    attachmentsProcessed: false as const,
+    htmlProcessed: false as const,
     persistenceAuthorized: false as const,
     commitConfirmed: false as const,
     ...RESTRICTED,
