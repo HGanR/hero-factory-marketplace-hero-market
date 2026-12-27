@@ -81,6 +81,13 @@ export async function insertGovernanceRequest(
       : {})
   });
 
+  // Until V3 persistence and readers are installed, never label a V3
+  // fingerprint as V2 or silently discard consultation permission.
+  if (reviewed.campaignScope !== undefined &&
+      Object.prototype.hasOwnProperty.call(reviewed.campaignScope, "specialistConsultation")) {
+    throw new Error("CAMPAIGN_CONSULTATION_PERSISTENCE_NOT_READY");
+  }
+
   const requestFingerprint =
     createGovernanceFingerprint(reviewed);
 
