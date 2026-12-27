@@ -78,6 +78,9 @@ export function interpretSkipperCorrespondence(input:string, previous:Correspond
   const s=normalize(input);
   const strict=parseSkipperConversationCommand(input);
   if (strict && ((strict.kind==="status"&&!actionDuration(s))||strict.kind==="control")) return {command:strict,direct:true};
+  // Do not persist a V2 advisory plan that omits a requested V3 permission.
+  if (strict?.kind==="grant" && strict.specialistConsultation === true) return {command:strict,direct:true};
+  if (strict?.kind==="clarify" && strict.reason==="specialist_scope_required") return {command:strict,direct:false};
   if (strict?.kind==="grant") return {command:strict,direct:true,plan:{audience:strict.audience,durationHours:strict.durationHours,replies:strict.replies,notify:strict.notify}};
   const contextual=!!previous && contextualFollow(s);
   if (!isSkipperCorrespondenceCandidate(input,!!previous)) return null;
