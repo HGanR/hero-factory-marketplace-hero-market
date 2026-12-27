@@ -3,6 +3,10 @@ import "server-only";
 import { sql } from "drizzle-orm";
 
 import {
+  createSkipperCampaignReplyMailboxGuard,
+} from "./skipper-campaign-reply-mailbox";
+
+import {
   isSkipperAuthorityGeneration,
 } from "./skipper-authority-generation";
 
@@ -31,6 +35,7 @@ const PAGE_SIZE = 10;
 function enabled(): boolean {
   return [
     "SKIPPER_CAMPAIGN_REPLY_CANDIDATES_ENABLED",
+    "SKIPPER_CAMPAIGN_REPLY_MAILBOX_ENABLED",
     "SKIPPER_CAMPAIGN_REPLY_SCOPE_ENABLED",
     "SKIPPER_CAMPAIGN_REPLY_RECIPIENT_ENABLED",
     "SKIPPER_CAMPAIGN_REPLY_OWNERSHIP_ENABLED",
@@ -69,6 +74,17 @@ inspectLockedSkipperCampaignReplyCandidates(
 
   if (!adminUsername) return null;
 
+  const capturedMailboxGuard =
+    createSkipperCampaignReplyMailboxGuard(signal);
+
+  if (!capturedMailboxGuard) return null;
+
+  const mailboxGuard = capturedMailboxGuard;
+
+  const mailboxIdentity = mailboxGuard.identity;
+
+  mailboxGuard.assertCurrent();
+
   const replyScope =
     await inspectLockedSkipperCampaignReplyScope(
       transaction,
@@ -78,12 +94,16 @@ inspectLockedSkipperCampaignReplyCandidates(
 
   signal.throwIfAborted();
 
+  mailboxGuard.assertCurrent();
+
   if (!replyScope) return null;
 
   const scope = replyScope.scope;
 
   function assertCurrent(): void {
     signal.throwIfAborted();
+
+    mailboxGuard.assertCurrent();
 
     if (
       !enabled() ||
@@ -184,6 +204,12 @@ inspectLockedSkipperCampaignReplyCandidates(
           BINARY ${scope.authorityGeneration}
 
       AND i.authorizedBy = ${scope.authorizedBy}
+
+      AND BINARY i.mailboxKey =
+          BINARY ${mailboxIdentity.mailboxKey}
+
+      AND BINARY i.agentId =
+          BINARY ${mailboxIdentity.agentId}
 
       AND i.memberId > 0
       AND i.encryptionBindingVersion = 1
@@ -382,6 +408,11 @@ inspectLockedSkipperCampaignReplyCandidates(
       );
     }
 
+    mailboxGuard.assertIdentity(
+      row.mailboxKey,
+      row.agentId
+    );
+
     const mailboxMessage = JSON.stringify([
       row.mailboxKey,
       row.providerMessageId,
@@ -428,6 +459,11 @@ inspectLockedSkipperCampaignReplyCandidates(
     campaignRequestId: scope.campaignRequestId,
     authorityGeneration: scope.authorityGeneration,
     authorizedBy: scope.authorizedBy,
+
+    mailboxKey: mailboxIdentity.mailboxKey,
+    agentId: mailboxIdentity.agentId,
+    mailboxConfigurationBound: true as const,
+    providerIdentityVerified: false as const,
 
     candidates: Object.freeze(
       candidates.slice(0, PAGE_SIZE)
