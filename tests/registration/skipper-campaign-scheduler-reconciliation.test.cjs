@@ -54,10 +54,73 @@ const code = ts.transpileModule(source, {
   }
 }).outputText;
 
+const incomingScanSource = fs.readFileSync(
+  path.join(
+    __dirname,
+    "../../src/lib/executive-agent/",
+    "skipper-campaign-incoming-scan-reconciliation.ts"
+  ),
+  "utf8"
+);
+
+const incomingScanCode = ts.transpileModule(
+  incomingScanSource,
+  {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+    },
+  }
+).outputText;
+
+const incomingScanModule = { exports: {} };
+
+vm.runInNewContext(incomingScanCode, {
+  module: incomingScanModule,
+  exports: incomingScanModule.exports,
+  require(id) {
+    if (id === "server-only") return {};
+
+    if (id === "drizzle-orm") {
+      return {
+        sql: (strings, ...values) => ({
+          text: strings.join("?"),
+          values,
+        }),
+      };
+    }
+
+    throw new Error("Unexpected scan dependency: " + id);
+  },
+});
+
+const actualIncomingScanGuard =
+  incomingScanModule.exports
+    .inspectLockedSkipperCampaignIncomingScanReconciliation;
+
+const clearScanEvidence = Object.freeze({
+  runId,
+  ownershipVerified: true,
+  schedulerLockedInTransaction: true,
+  unresolvedScansPresent: false,
+  currentRunReadyPresent: false,
+  reconciliationEvidenceOnly: true,
+  commitConfirmed: false,
+  mailboxReadAuthorized: false,
+  persistenceAuthorized: false,
+  replyAuthorized: false,
+  notificationAuthorized: false,
+  transmissionAuthorized: false,
+  recoveryAuthorized: false,
+  ownershipReleaseAllowed: false,
+  automaticRetryAllowed: false,
+});
+
 function fixture(options = {}) {
   const events = [];
   const queries = [];
   const guardCalls = [];
+  const scanGuardCalls = [];
 
   const state = {
     ownerId: null,
@@ -108,6 +171,39 @@ function fixture(options = {}) {
       }
     },
 
+    "./skipper-campaign-incoming-scan-reconciliation": {
+      async inspectLockedSkipperCampaignIncomingScanReconciliation(
+        transaction,
+        identity,
+        signal
+      ) {
+        scanGuardCalls.push({
+          transaction,
+          identity,
+          signal,
+          ownerId: transaction.currentOwner(),
+        });
+
+        if (options.scanGuardError) {
+          throw options.scanGuardError;
+        }
+
+        const result = options.actualScanGuard
+          ? await actualIncomingScanGuard(
+              transaction,
+              identity,
+              signal
+            )
+          : Object.hasOwn(options, "scanEvidence")
+            ? options.scanEvidence
+            : clearScanEvidence;
+
+        options.afterScanGuard?.();
+
+        return result;
+      }
+    },
+
     "./skipper-commercial-db": {
       async withSkipperCommercialDb(callback) {
         return callback({
@@ -143,6 +239,20 @@ function fixture(options = {}) {
                 ) {
                   name = "claim";
                 } else if (
+                  /^SELECT\s+lockId,\s+ownerId/.test(text)
+                ) {
+                  name = "scan-owner";
+                } else if (
+                  text.includes(
+                    "FROM skipper_campaign_incoming_scan_checkpoints"
+                  )
+                ) {
+                  name = text.includes(
+                    "BINARY lastRunId"
+                  )
+                    ? "scan-ready"
+                    : "scan-unresolved";
+                } else if (
                   /^SELECT 1 AS blocked/.test(text)
                 ) {
                   name = "legacy-inspection";
@@ -172,6 +282,31 @@ function fixture(options = {}) {
 
                 if (options.errorAt === name) {
                   throw new Error("Storage failure: " + name);
+                }
+
+                if (name === "scan-owner") {
+                  return Object.hasOwn(options, "scanOwnerResult")
+                    ? options.scanOwnerResult
+                    : [
+                        working.ownerId === values[0]
+                          ? [{
+                              lockId: "skipper-commercial",
+                              ownerId: working.ownerId,
+                            }]
+                          : []
+                      ];
+                }
+
+                if (name === "scan-unresolved") {
+                  return Object.hasOwn(options, "scanUnresolvedResult")
+                    ? options.scanUnresolvedResult
+                    : [[]];
+                }
+
+                if (name === "scan-ready") {
+                  return Object.hasOwn(options, "scanReadyResult")
+                    ? options.scanReadyResult
+                    : [[]];
                 }
 
                 if (name === "legacy-inspection") {
@@ -285,7 +420,8 @@ function fixture(options = {}) {
     state,
     events,
     queries,
-    guardCalls
+    guardCalls,
+    scanGuardCalls
   };
 }
 
@@ -765,4 +901,435 @@ test("reconciliation cannot be bypassed by campaign feature flags", () => {
     source,
     /SKIPPER_PENDING_CAMPAIGN_EXECUTION_ENABLED/
   );
+});
+
+const incomingDeferred = Object.freeze({
+  ...completed,
+  status: "deferred",
+  stage: "incoming_sync",
+  outcomeCode: "INCOMING_SYNC_INCOMPLETE",
+});
+
+const incomingRunning = Object.freeze({
+  ...running,
+  stage: "incoming_sync",
+});
+
+const scanHoldError =
+  /CAMPAIGN_INCOMING_SCAN_RECONCILIATION_REQUIRED/;
+
+const scanUnavailableError =
+  /CAMPAIGN_INCOMING_SCAN_RECONCILIATION_UNAVAILABLE/;
+
+function incomingFixture(options = {}) {
+  return fixture({
+    actualScanGuard: true,
+    ...options,
+  });
+}
+
+test("actual incoming guard permits clear scheduler acquisition", async () => {
+  const h = incomingFixture();
+
+  const claimed =
+    await h.api.acquireSkipperCommercialExecution();
+
+  assert.equal(claimed, runId);
+  assert.equal(h.state.ownerId, runId);
+
+  assert.equal(h.scanGuardCalls.length, 1);
+
+  assert.equal(
+    h.scanGuardCalls[0].ownerId,
+    runId
+  );
+
+  assert.ok(
+    h.events.indexOf("scan-unresolved") <
+      h.events.indexOf("journal")
+  );
+
+  assert.ok(
+    h.events.indexOf("scan-ready") <
+      h.events.indexOf("journal")
+  );
+});
+
+test("actual unresolved scan rolls back scheduler acquisition", async () => {
+  const h = incomingFixture({
+    scanUnresolvedResult: [[{ blocked: 1 }]],
+  });
+
+  await assert.rejects(
+    () => h.api.acquireSkipperCommercialExecution(),
+    scanHoldError
+  );
+
+  assert.equal(h.state.ownerId, null);
+  assert.ok(h.events.includes("rollback"));
+  assert.ok(!h.events.includes("journal"));
+});
+
+test("unexpected current-run ready checkpoint rejects acquisition", async () => {
+  const h = incomingFixture({
+    scanReadyResult: [[{ blocked: 1 }]],
+  });
+
+  await assert.rejects(
+    () => h.api.acquireSkipperCommercialExecution(),
+    scanHoldError
+  );
+
+  assert.equal(h.state.ownerId, null);
+  assert.ok(!h.events.includes("journal"));
+});
+
+for (const stage of [
+  "incoming_sync",
+  "registration_outreach",
+  "incoming_replies",
+  "finalizing",
+]) {
+  test("clear incoming evidence permits stage " + stage, async () => {
+    const h = incomingFixture({
+      initial: incomingRunning,
+    });
+
+    await h.api.recordSkipperCommercialStage(
+      runId,
+      stage
+    );
+
+    assert.equal(h.state.stage, stage);
+
+    assert.ok(
+      h.events.indexOf("scan-ready") <
+        h.events.indexOf("stage")
+    );
+  });
+
+  test("unresolved scan blocks stage " + stage, async () => {
+    const h = incomingFixture({
+      initial: incomingRunning,
+      scanUnresolvedResult: [[{ blocked: 1 }]],
+    });
+
+    await assert.rejects(
+      () => h.api.recordSkipperCommercialStage(
+        runId,
+        stage
+      ),
+      scanHoldError
+    );
+
+    assert.equal(h.state.ownerId, runId);
+    assert.equal(h.state.stage, "incoming_sync");
+
+    assert.ok(
+      !h.events.includes("stage")
+    );
+  });
+
+  test("ready scan blocks same-run advancement to " + stage, async () => {
+    const h = incomingFixture({
+      initial: incomingRunning,
+      scanReadyResult: [[{ blocked: 1 }]],
+    });
+
+    await assert.rejects(
+      () => h.api.recordSkipperCommercialStage(
+        runId,
+        stage
+      ),
+      scanHoldError
+    );
+
+    assert.equal(h.state.ownerId, runId);
+    assert.ok(!h.events.includes("stage"));
+  });
+}
+
+test("clear incoming evidence permits ordinary finalization", async () => {
+  const h = incomingFixture({
+    initial: running,
+  });
+
+  await h.api.finalizeSkipperCommercialExecution(
+    runId,
+    completed
+  );
+
+  assert.equal(h.state.status, "completed");
+  assert.equal(h.state.ownerId, null);
+
+  assert.ok(
+    h.events.indexOf("scan-ready") <
+      h.events.indexOf("release")
+  );
+});
+
+for (const result of [
+  completed,
+  incomingDeferred,
+]) {
+  test("unresolved incoming scan forces review: " + result.status, async () => {
+    const h = incomingFixture({
+      initial: incomingRunning,
+      scanUnresolvedResult: [[{ blocked: 1 }]],
+    });
+
+    await assert.rejects(
+      () => h.api.finalizeSkipperCommercialExecution(
+        runId,
+        result
+      ),
+      scanHoldError
+    );
+
+    assert.equal(h.state.status, "review");
+    assert.equal(h.state.ownerId, runId);
+
+    assert.equal(
+      h.state.outcomeCode,
+      "CAMPAIGN_INCOMING_SCAN_RECONCILIATION_REQUIRED"
+    );
+
+    assert.ok(h.events.includes("commit"));
+    assert.ok(!h.events.includes("release"));
+  });
+}
+
+test("ready checkpoint permits exact incoming deferral", async () => {
+  const h = incomingFixture({
+    initial: incomingRunning,
+    scanReadyResult: [[{ blocked: 1 }]],
+  });
+
+  await h.api.finalizeSkipperCommercialExecution(
+    runId,
+    incomingDeferred
+  );
+
+  assert.equal(h.state.status, "deferred");
+  assert.equal(h.state.ownerId, null);
+
+  assert.equal(
+    h.state.outcomeCode,
+    "INCOMING_SYNC_INCOMPLETE"
+  );
+});
+
+for (const [label, result] of [
+  ["completed", completed],
+  ["incorrect deferral outcome", {
+    ...incomingDeferred,
+    outcomeCode: "OTHER_DEFERRED",
+  }],
+  ["incorrect deferral stage", {
+    ...incomingDeferred,
+    stage: "finalizing",
+  }],
+]) {
+  test("ready checkpoint rejects " + label, async () => {
+    const h = incomingFixture({
+      initial: incomingRunning,
+      scanReadyResult: [[{ blocked: 1 }]],
+    });
+
+    await assert.rejects(
+      () => h.api.finalizeSkipperCommercialExecution(
+        runId,
+        result
+      ),
+      scanHoldError
+    );
+
+    assert.equal(h.state.status, "review");
+    assert.equal(h.state.ownerId, runId);
+
+    assert.ok(!h.events.includes("release"));
+  });
+}
+
+test("unresolved hold overrides otherwise valid deferral", async () => {
+  const h = incomingFixture({
+    initial: incomingRunning,
+    scanUnresolvedResult: [[{ blocked: 1 }]],
+    scanReadyResult: [[{ blocked: 1 }]],
+  });
+
+  await assert.rejects(
+    () => h.api.finalizeSkipperCommercialExecution(
+      runId,
+      incomingDeferred
+    ),
+    scanHoldError
+  );
+
+  assert.equal(h.state.status, "review");
+  assert.equal(h.state.ownerId, runId);
+});
+
+test("explicit review retains ownership without requiring release evidence", async () => {
+  const h = incomingFixture({
+    initial: incomingRunning,
+    errorAt: "scan-unresolved",
+  });
+
+  await h.api.finalizeSkipperCommercialExecution(
+    runId,
+    {
+      ...incomingDeferred,
+      status: "review",
+      outcomeCode: "EXECUTION_INTERRUPTED",
+    }
+  );
+
+  assert.equal(h.state.status, "review");
+  assert.equal(h.state.ownerId, runId);
+
+  assert.equal(h.scanGuardCalls.length, 0);
+  assert.ok(!h.events.includes("release"));
+});
+
+test("existing transmission hold retains its outcome priority", async () => {
+  const h = incomingFixture({
+    initial: running,
+    evidence: Object.freeze({
+      ...evidence,
+      unresolvedAttemptsPresent: true,
+    }),
+  });
+
+  await assert.rejects(
+    () => h.api.finalizeSkipperCommercialExecution(
+      runId,
+      completed
+    ),
+    /CAMPAIGN_ATTEMPT_RECONCILIATION_REQUIRED/
+  );
+
+  assert.equal(h.state.status, "review");
+  assert.equal(h.state.ownerId, runId);
+  assert.equal(h.scanGuardCalls.length, 0);
+});
+
+for (const operation of [
+  "scan-owner",
+  "scan-unresolved",
+  "scan-ready",
+]) {
+  test("unavailable scan evidence rolls back acquisition: " + operation, async () => {
+    const h = incomingFixture({
+      errorAt: operation,
+    });
+
+    await assert.rejects(
+      () => h.api.acquireSkipperCommercialExecution()
+    );
+
+    assert.equal(h.state.ownerId, null);
+    assert.ok(!h.events.includes("journal"));
+  });
+
+  test("unavailable scan evidence blocks final release: " + operation, async () => {
+    const h = incomingFixture({
+      initial: incomingRunning,
+      errorAt: operation,
+    });
+
+    await assert.rejects(
+      () => h.api.finalizeSkipperCommercialExecution(
+        runId,
+        incomingDeferred
+      )
+    );
+
+    assert.equal(h.state.ownerId, runId);
+    assert.equal(h.state.status, "running");
+
+    assert.ok(!h.events.includes("release"));
+  });
+}
+
+for (const [key, value] of [
+  ["runId", otherId],
+  ["ownershipVerified", false],
+  ["schedulerLockedInTransaction", false],
+  ["unresolvedScansPresent", "false"],
+  ["currentRunReadyPresent", 0],
+  ["reconciliationEvidenceOnly", false],
+  ["commitConfirmed", true],
+  ["mailboxReadAuthorized", true],
+  ["persistenceAuthorized", true],
+  ["replyAuthorized", true],
+  ["notificationAuthorized", true],
+  ["transmissionAuthorized", true],
+  ["recoveryAuthorized", true],
+  ["ownershipReleaseAllowed", true],
+  ["automaticRetryAllowed", true],
+]) {
+  test("invalid incoming reconciliation receipt: " + key, async () => {
+    const h = fixture({
+      initial: running,
+
+      scanEvidence: Object.freeze({
+        ...clearScanEvidence,
+        [key]: value,
+      }),
+    });
+
+    await assert.rejects(
+      () => h.api.finalizeSkipperCommercialExecution(
+        runId,
+        completed
+      ),
+      scanUnavailableError
+    );
+
+    assert.equal(h.state.ownerId, runId);
+    assert.equal(h.state.status, "running");
+    assert.ok(!h.events.includes("release"));
+  });
+}
+
+test("mutable reconciliation receipt cannot authorize release", async () => {
+  const h = fixture({
+    initial: running,
+
+    scanEvidence: {
+      ...clearScanEvidence,
+    },
+  });
+
+  await assert.rejects(
+    () => h.api.finalizeSkipperCommercialExecution(
+      runId,
+      completed
+    ),
+    scanUnavailableError
+  );
+
+  assert.equal(h.state.ownerId, runId);
+  assert.ok(!h.events.includes("release"));
+});
+
+test("cancellation after incoming inspection rolls back acquisition", async () => {
+  const controller =
+    new AbortController();
+
+  const h = incomingFixture({
+    afterScanGuard() {
+      controller.abort();
+    },
+  });
+
+  await assert.rejects(
+    () => h.api.acquireSkipperCommercialExecution(
+      controller.signal
+    )
+  );
+
+  assert.equal(h.state.ownerId, null);
+  assert.ok(!h.events.includes("journal"));
 });

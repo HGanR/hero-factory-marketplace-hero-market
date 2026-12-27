@@ -14,6 +14,10 @@ import {
   inspectLockedSkipperCampaignAttemptReconciliation,
 } from "./skipper-campaign-attempt-reconciliation";
 
+import {
+  inspectLockedSkipperCampaignIncomingScanReconciliation,
+} from "./skipper-campaign-incoming-scan-reconciliation";
+
 const LOCK_ID = "skipper-commercial";
 
 type SchedulerTransaction = Parameters<
@@ -59,6 +63,55 @@ async function inspectCampaignAttemptHold(
   }
 
   return evidence.unresolvedAttemptsPresent;
+}
+
+/**
+ * Independently verify durable incoming scan holds.
+ *
+ * Campaign feature flags cannot bypass this guard.
+ * Unavailable evidence prevents automatic release.
+ */
+async function inspectIncomingScanHold(
+  transaction: SchedulerTransaction,
+  runId: string,
+  signal?: AbortSignal
+) {
+  signal?.throwIfAborted();
+
+  const evidence =
+    await inspectLockedSkipperCampaignIncomingScanReconciliation(
+      transaction,
+      runId,
+      signal
+    );
+
+  signal?.throwIfAborted();
+
+  if (
+    !evidence ||
+    !Object.isFrozen(evidence) ||
+    evidence.runId !== runId ||
+    evidence.ownershipVerified !== true ||
+    evidence.schedulerLockedInTransaction !== true ||
+    typeof evidence.unresolvedScansPresent !== "boolean" ||
+    typeof evidence.currentRunReadyPresent !== "boolean" ||
+    evidence.reconciliationEvidenceOnly !== true ||
+    evidence.commitConfirmed !== false ||
+    evidence.mailboxReadAuthorized !== false ||
+    evidence.persistenceAuthorized !== false ||
+    evidence.replyAuthorized !== false ||
+    evidence.notificationAuthorized !== false ||
+    evidence.transmissionAuthorized !== false ||
+    evidence.recoveryAuthorized !== false ||
+    evidence.ownershipReleaseAllowed !== false ||
+    evidence.automaticRetryAllowed !== false
+  ) {
+    throw new Error(
+      "CAMPAIGN_INCOMING_SCAN_RECONCILIATION_UNAVAILABLE"
+    );
+  }
+
+  return evidence;
 }
 
 function affected(result: unknown): number {
@@ -152,6 +205,22 @@ export async function acquireSkipperCommercialExecution(
         );
       }
 
+      const scanHold =
+        await inspectIncomingScanHold(
+          tx,
+          runId,
+          signal
+        );
+
+      if (
+        scanHold.unresolvedScansPresent ||
+        scanHold.currentRunReadyPresent
+      ) {
+        throw new Error(
+          "CAMPAIGN_INCOMING_SCAN_RECONCILIATION_REQUIRED"
+        );
+      }
+
       const [journal] = await tx.execute(sql`
         INSERT INTO skipper_commercial_scheduler_runs
           (runId, status, stage, startedAt)
@@ -241,6 +310,22 @@ export async function recordSkipperCommercialStage(
         );
       }
 
+      const scanHold =
+        await inspectIncomingScanHold(
+          tx,
+          runId,
+          signal
+        );
+
+      if (
+        scanHold.unresolvedScansPresent ||
+        scanHold.currentRunReadyPresent
+      ) {
+        throw new Error(
+          "CAMPAIGN_INCOMING_SCAN_RECONCILIATION_REQUIRED"
+        );
+      }
+
       const [updated] = await tx.execute(sql`
         UPDATE skipper_commercial_scheduler_runs
         SET stage = ${stage}
@@ -316,13 +401,46 @@ export async function finalizeSkipperCommercialExecution(
           runId
         );
 
-      const effectiveResult: SkipperCommercialCycleResult =
+      // A transmission hold already prevents release.
+      // Otherwise independently inspect incoming work.
+      const scanHold =
+        reviewedResult.status !== "review" &&
+        !requiresReview
+          ? await inspectIncomingScanHold(
+              tx,
+              runId
+            )
+          : null;
+
+      const validIncomingDeferral =
+        reviewedResult.status === "deferred" &&
+        reviewedResult.stage === "incoming_sync" &&
+        reviewedResult.outcomeCode ===
+          "INCOMING_SYNC_INCOMPLETE";
+
+      const incomingRequiresReview =
+        scanHold !== null &&
+        (
+          scanHold.unresolvedScansPresent ||
+          (
+            scanHold.currentRunReadyPresent &&
+            !validIncomingDeferral
+          )
+        );
+
+      const forcedReviewCode =
         requiresReview
+          ? "CAMPAIGN_ATTEMPT_RECONCILIATION_REQUIRED"
+          : incomingRequiresReview
+            ? "CAMPAIGN_INCOMING_SCAN_RECONCILIATION_REQUIRED"
+            : null;
+
+      const effectiveResult: SkipperCommercialCycleResult =
+        forcedReviewCode !== null
           ? {
               ...reviewedResult,
               status: "review",
-              outcomeCode:
-                "CAMPAIGN_ATTEMPT_RECONCILIATION_REQUIRED",
+              outcomeCode: forcedReviewCode,
             }
           : reviewedResult;
 
@@ -346,7 +464,7 @@ export async function finalizeSkipperCommercialExecution(
 
       // Uncertain executions retain exclusive ownership.
       if (effectiveResult.status === "review") {
-        return requiresReview;
+        return forcedReviewCode;
       }
 
       const [released] = await tx.execute(sql`
@@ -361,7 +479,7 @@ export async function finalizeSkipperCommercialExecution(
         throw new Error("Scheduler release failed.");
       }
 
-      return false;
+      return null;
     })
   );
 
@@ -369,8 +487,6 @@ export async function finalizeSkipperCommercialExecution(
   // scheduler remains owned. Reject the caller's earlier
   // successful outcome rather than reporting completion.
   if (forcedReview) {
-    throw new Error(
-      "CAMPAIGN_ATTEMPT_RECONCILIATION_REQUIRED"
-    );
+    throw new Error(forcedReview);
   }
 }
