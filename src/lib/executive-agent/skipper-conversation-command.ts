@@ -5,7 +5,7 @@
  */
 export type SkipperConversationCommand =
   | { kind: "status" }
-  | { kind: "clarify"; answer: string; audience?: "pending_accounts" }
+  | { kind: "clarify"; answer: string; audience?: "pending_accounts"; reason?: "specialist_scope_required" }
   | { kind: "grant"; audience: "pending_accounts" | "future_enrollments"; durationHours: number; replies: boolean; notify: boolean; specialistConsultation?: true }
   | { kind: "control"; action: "suspend" | "revoke"; workflows: readonly ("registration_outreach" | "incoming_reply")[] };
 
@@ -78,6 +78,11 @@ export function parseSkipperConversationCommand(input: string): SkipperConversat
   // This is proposal metadata, never operational authority.
   const consultation = audience === "pending_accounts" &&
     /(?:^|[.;,]\s*|\band\s+)(?:consult|communicate with) (?:the )?(?:appropriate )?authorized (?:specialist )?agents within our system\b/.test(text);
+  // A wider agent-related request must not be silently narrowed to outreach.
+  // Require the explicit scoped consultation grammar until V3 can be stored.
+  if (!consultation && /\b(?:agents?|specialists?|delegat(?:e|es|ed|ing|ion)|consult(?:s|ed|ing|ation)?)\b/.test(text)) {
+    return { kind: "clarify", reason: "specialist_scope_required", answer: "Specify whether you want consultation with authorized specialist agents within our system. No partial authorization was recorded." };
+  }
   return {
     kind: "grant", audience, durationHours,
     ...(consultation ? { specialistConsultation: true as const } : {}),
