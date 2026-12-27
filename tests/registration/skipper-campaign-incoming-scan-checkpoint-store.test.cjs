@@ -349,17 +349,28 @@ function harness(options = {}) {
       ) {
         const previous = state.row;
 
-        const kind = /^\s*INSERT INTO\b/i.test(query.text)
-          ? "insert"
-          : previous?.scanState === "ready"
-            ? "resume"
-            : "restart";
+        const kind = /SET\s+attemptReservationId\s*=/i
+          .test(query.text)
+          ? "attempt"
+          : /^\s*INSERT INTO\b/i.test(query.text)
+            ? "insert"
+            : previous?.scanState === "ready"
+              ? "resume"
+              : "restart";
 
         event(kind);
 
         state.mutations.push({ kind, ...query });
 
-        if (kind === "insert") {
+        if (kind === "attempt") {
+          state.row = {
+            ...previous,
+            attemptReservationId: query.values[0],
+            attemptThreadId: query.values[1],
+            checkpointVersion: query.values[2],
+            updatedAtUs: NOW_US,
+          };
+        } else if (kind === "insert") {
           state.row = fresh();
         } else if (kind === "resume") {
           state.row = {
@@ -394,7 +405,10 @@ function harness(options = {}) {
     },
   };
 
-  const { claimSkipperCampaignIncomingScan: claim } =
+  const {
+    claimSkipperCampaignIncomingScan: claim,
+    markSkipperCampaignIncomingScanAttempt: markAttempt,
+  } =
     load(
       storeCode,
       {
@@ -427,6 +441,29 @@ function harness(options = {}) {
 
         "./skipper-campaign-incoming-scan-checkpoint-policy":
           policy,
+
+        "./skipper-campaign-conversation-threads": {
+          async inspectLockedSkipperCampaignConversationThreads(
+            tx,
+            runId,
+            cursor
+          ) {
+            assert.equal(tx, transaction);
+            assert.equal(runId, RUN);
+
+            event("conversation");
+
+            state.conversationCursor = cursor;
+
+            if (!own(options, "freshPage")) {
+              throw new Error(
+                "Unexpected conversation inspection"
+              );
+            }
+
+            return options.freshPage;
+          },
+        },
 
         "./skipper-campaign-incoming-execution-fence": {
           async inspectLockedSkipperCampaignIncomingExecutionFence(
@@ -521,6 +558,14 @@ function harness(options = {}) {
 
     run(runId = RUN) {
       return claim(runId, controller.signal);
+    },
+
+    mark(receipt, selection) {
+      return markAttempt(
+        receipt,
+        selection,
+        controller.signal
+      );
     },
   };
 }
@@ -1353,5 +1398,1133 @@ test("checkpoint receipts exclude credentials and plaintext", async () => {
     "isolated-scope",
   ]) {
     assert.ok(!serialized.includes(secret));
+  }
+});
+
+function attemptThread(overrides = {}) {
+  return Object.freeze({
+    reservationId: RES_A,
+    registrationAttemptId:
+      "77777777-7777-4777-8777-777777777777",
+    registrationClaimId:
+      "88888888-8888-4888-8888-888888888888",
+    outreachRunId: OLD_RUN,
+    campaignRequestId: REQUEST,
+    authorityGeneration: GENERATION,
+    authorizedBy: 7,
+    memberId: 11,
+    recipientEmail: "member@example.test",
+    providerMessageId: "outbound101",
+    providerThreadId: "thread101",
+    providerAcceptedAtMs: NOW_MS - 10000,
+    ...overrides,
+  });
+}
+
+function attemptSelection(
+  threads = [attemptThread()],
+  pageOverrides = {},
+  receiptOverrides = {}
+) {
+  const page = Object.freeze({
+    status: "selected",
+    scope: scope(),
+    threads: Object.freeze(threads),
+    nextCursor: null,
+    mailboxReadAuthorized: false,
+    replyAuthorized: false,
+    notificationAuthorized: false,
+    transmissionAuthorized: false,
+    ...pageOverrides,
+  });
+
+  return Object.freeze({
+    campaignRunId: RUN,
+    page,
+    commitConfirmed: true,
+    selectionOnly: true,
+    mailboxReadAuthorized: false,
+    replyAuthorized: false,
+    notificationAuthorized: false,
+    transmissionAuthorized: false,
+    ownershipReleaseAllowed: false,
+    ...receiptOverrides,
+  });
+}
+
+function attemptClaim(checkpoint = fresh()) {
+  const normalized =
+    policy.normalizeSkipperCampaignIncomingScanCheckpoint(
+      checkpoint
+    );
+
+  assert.ok(normalized);
+
+  const continuation =
+    policy.deriveSkipperCampaignIncomingScanContinuation(
+      normalized,
+      RUN
+    );
+
+  assert.ok(continuation);
+
+  return Object.freeze({
+    status: "claimed",
+    campaignRunId: RUN,
+    checkpoint: normalized,
+    continuation,
+    commitConfirmed: true,
+    ...Object.fromEntries(
+      DENIED.map(field => [field, false])
+    ),
+  });
+}
+
+function activeContinuation(overrides = {}) {
+  return ready({
+    scanState: "running",
+    checkpointVersion: 8,
+    lastRunId: RUN,
+    activeRunId: RUN,
+    outcomeCode: null,
+    afterInternalDateMs: NOW_MS - 5000,
+    ...overrides,
+  });
+}
+
+function attemptHarness(options = {}) {
+  const previous = own(options, "previous")
+    ? options.previous
+    : fresh();
+
+  const selection = own(options, "selection")
+    ? options.selection
+    : attemptSelection();
+
+  const claim = own(options, "claim")
+    ? options.claim
+    : attemptClaim(
+        own(options, "claimCheckpoint")
+          ? options.claimCheckpoint
+          : previous
+      );
+
+  const freshPage = own(options, "freshPage")
+    ? options.freshPage
+    : selection?.page;
+
+  const h = harness({
+    ...options,
+    previous,
+    freshPage,
+  });
+
+  return {
+    ...h,
+    claim,
+    selection,
+
+    runAttempt() {
+      return h.mark(claim, selection);
+    },
+  };
+}
+
+function assertRecorded(result) {
+  assert.equal(result.status, "attempt_recorded");
+  assert.equal(result.campaignRunId, RUN);
+  assert.equal(result.attemptRecorded, true);
+  assert.equal(result.commitConfirmed, true);
+
+  assertDenied(result);
+
+  assert.ok(Object.isFrozen(result.checkpoint));
+
+  assert.equal(result.checkpoint.scanState, "running");
+  assert.equal(result.checkpoint.activeRunId, RUN);
+  assert.equal(result.checkpoint.lastRunId, RUN);
+
+  assert.equal(
+    result.checkpoint.attemptReservationId,
+    result.reservationId
+  );
+
+  assert.equal(
+    result.checkpoint.attemptThreadId,
+    result.providerThreadId
+  );
+
+  assert.equal(
+    policy.deriveSkipperCampaignIncomingScanContinuation(
+      result.checkpoint,
+      RUN
+    ),
+    null
+  );
+}
+
+test("attempt records first eligible conversation", async () => {
+  const h = attemptHarness();
+  const result = await h.runAttempt();
+
+  assertRecorded(result);
+
+  assert.equal(result.reservationId, RES_A);
+  assert.equal(result.providerThreadId, "thread101");
+  assert.equal(result.checkpoint.checkpointVersion, 2);
+  assert.equal(result.conversationCursor, null);
+  assert.equal(result.candidateCursor, null);
+
+  assert.equal(h.state.mutations.length, 1);
+  assert.equal(h.state.mutations[0].kind, "attempt");
+
+  assert.deepEqual(h.state.events, [
+    "open",
+    "begin",
+    "fence",
+    "scope",
+    "holds",
+    "read",
+    "conversation",
+    "attempt",
+    "readback",
+    "commit",
+  ]);
+});
+
+test("attempt SQL binds exact ownership and version", async () => {
+  const h = attemptHarness();
+
+  await h.runAttempt();
+
+  const mutation = h.state.mutations[0];
+
+  assert.deepEqual(mutation.values, [
+    RES_A,
+    "thread101",
+    2,
+    REQUEST,
+    GENERATION,
+    NEW_SCAN,
+    1,
+    RUN,
+    RUN,
+    MAILBOX_KEY,
+    AGENT,
+    7,
+    RES_A,
+    RES_A,
+    "thread101",
+  ]);
+
+  assert.match(
+    mutation.text,
+    /attemptReservationId\s+IS\s+NULL/i
+  );
+
+  assert.match(
+    mutation.text,
+    /attemptThreadId\s+IS\s+NULL/i
+  );
+
+  assert.match(
+    mutation.text,
+    /scanState\s*=\s*'running'/i
+  );
+
+  assert.match(
+    mutation.text,
+    /contentNotConfirmedCount\s*=\s*0/i
+  );
+
+  assert.match(
+    mutation.text,
+    /checkpointVersion\s*=/i
+  );
+});
+
+test("attempt does not advance counters or scan cursors", async () => {
+  const h = attemptHarness();
+  const result = await h.runAttempt();
+
+  for (const field of [
+    "completedThreadCount",
+    "examinedCount",
+    "excludedCount",
+    "contentNotConfirmedCount",
+    "persistedCount",
+  ]) {
+    assert.equal(result.checkpoint[field], 0);
+  }
+
+  assert.equal(result.checkpoint.outcomeCode, null);
+
+  assert.equal(
+    result.checkpoint.conversationAfterReservationId,
+    null
+  );
+
+  assert.equal(
+    result.checkpoint.scanStartedAtUs,
+    NOW_US
+  );
+});
+
+test("attempt resumes exact existing partial conversation", async () => {
+  const previous = activeContinuation();
+
+  const selection = attemptSelection([
+    attemptThread({
+      reservationId: RES_B,
+    }),
+  ]);
+
+  const h = attemptHarness({
+    previous,
+    selection,
+  });
+
+  const result = await h.runAttempt();
+
+  assertRecorded(result);
+
+  assert.equal(result.checkpoint.scanId, OLD_SCAN);
+  assert.equal(result.checkpoint.checkpointVersion, 9);
+  assert.equal(result.reservationId, RES_B);
+  assert.equal(result.checkpoint.examinedCount, 5);
+  assert.equal(result.checkpoint.persistedCount, 1);
+
+  assert.equal(
+    result.conversationCursor.afterReservationId,
+    RES_A
+  );
+
+  assert.equal(
+    result.candidateCursor.reservationId,
+    RES_B
+  );
+
+  assert.equal(
+    result.candidateCursor.afterProviderMessageId,
+    "incoming105"
+  );
+
+  assert.deepEqual(
+    h.state.conversationCursor,
+    result.conversationCursor
+  );
+});
+
+test("multiple eligible conversations cannot skip first", async () => {
+  const h = attemptHarness({
+    selection: attemptSelection([
+      attemptThread(),
+
+      attemptThread({
+        reservationId: RES_B,
+        memberId: 12,
+        providerThreadId: "thread102",
+        providerMessageId: "outbound102",
+      }),
+    ]),
+  });
+
+  const result = await h.runAttempt();
+
+  assertRecorded(result);
+
+  assert.equal(result.reservationId, RES_A);
+  assert.equal(h.state.mutations.length, 1);
+});
+
+test("canonical numeric readback is accepted", async () => {
+  const h = attemptHarness({
+    readback(rows) {
+      return rows.map(row =>
+        Object.fromEntries(
+          Object.entries(row).map(
+            ([key, value]) => [
+              key,
+              typeof value === "number"
+                ? String(value)
+                : value,
+            ]
+          )
+        )
+      );
+    },
+  });
+
+  const result = await h.runAttempt();
+
+  assertRecorded(result);
+  assert.equal(result.checkpoint.checkpointVersion, 2);
+});
+
+test("second attempt cannot replace recorded marker", async () => {
+  const original = attemptHarness();
+
+  const recorded = await original.runAttempt();
+
+  const h = attemptHarness({
+    claim: original.claim,
+    previous: recorded.checkpoint,
+  });
+
+  await assert.rejects(() => h.runAttempt());
+
+  assert.equal(h.state.mutations.length, 0);
+
+  assert.equal(
+    h.state.row.attemptReservationId,
+    RES_A
+  );
+});
+
+for (const [field, value] of [
+  ["status", "none"],
+  ["campaignRunId", OLD_RUN],
+  ["commitConfirmed", false],
+  ["mailboxReadAuthorized", true],
+  ["persistenceAuthorized", true],
+  ["replyAuthorized", true],
+  ["notificationAuthorized", true],
+  ["transmissionAuthorized", true],
+  ["ownershipReleaseAllowed", true],
+  ["automaticRetryAllowed", true],
+]) {
+  test(`reject invalid claim receipt: ${field}`, async () => {
+    const h = attemptHarness({
+      claim: Object.freeze({
+        ...attemptClaim(),
+        [field]: value,
+      }),
+    });
+
+    await assert.rejects(() => h.runAttempt());
+
+    assert.equal(h.state.events.length, 0);
+  });
+}
+
+test("mutable claim receipt is rejected", async () => {
+  const h = attemptHarness({
+    claim: { ...attemptClaim() },
+  });
+
+  await assert.rejects(() => h.runAttempt());
+
+  assert.equal(h.state.events.length, 0);
+});
+
+test("nonstandard claim prototype is rejected", async () => {
+  const claim = Object.freeze(
+    Object.assign(
+      Object.create({
+        unexpectedAuthority: true,
+      }),
+      attemptClaim()
+    )
+  );
+
+  const h = attemptHarness({ claim });
+
+  await assert.rejects(() => h.runAttempt());
+
+  assert.equal(h.state.events.length, 0);
+});
+
+test("claim accessor cannot be evaluated", async () => {
+  let accessed = false;
+
+  const claim = { ...attemptClaim() };
+
+  Object.defineProperty(claim, "campaignRunId", {
+    enumerable: true,
+
+    get() {
+      accessed = true;
+      return RUN;
+    },
+  });
+
+  const h = attemptHarness({
+    claim: Object.freeze(claim),
+  });
+
+  await assert.rejects(() => h.runAttempt());
+
+  assert.equal(accessed, false);
+  assert.equal(h.state.events.length, 0);
+});
+
+for (const [field, value] of [
+  ["scanId", OLD_SCAN],
+  ["checkpointVersion", 2],
+  ["campaignRunId", OLD_RUN],
+  ["continuationOnly", false],
+  ["commitConfirmed", true],
+  ["mailboxReadAuthorized", true],
+  ["automaticRetryAllowed", true],
+]) {
+  test(`reject substituted continuation: ${field}`, async () => {
+    const claim = attemptClaim();
+
+    const h = attemptHarness({
+      claim: Object.freeze({
+        ...claim,
+
+        continuation: Object.freeze({
+          ...claim.continuation,
+          [field]: value,
+        }),
+      }),
+    });
+
+    await assert.rejects(() => h.runAttempt());
+
+    assert.equal(h.state.mutations.length, 0);
+  });
+}
+
+for (const [field, value] of [
+  ["campaignRunId", OLD_RUN],
+  ["commitConfirmed", false],
+  ["selectionOnly", false],
+  ["mailboxReadAuthorized", true],
+  ["replyAuthorized", true],
+  ["notificationAuthorized", true],
+  ["transmissionAuthorized", true],
+  ["ownershipReleaseAllowed", true],
+]) {
+  test(`reject invalid selection receipt: ${field}`, async () => {
+    const h = attemptHarness({
+      selection: attemptSelection(
+        [attemptThread()],
+        {},
+        { [field]: value }
+      ),
+    });
+
+    await assert.rejects(() => h.runAttempt());
+
+    assert.equal(h.state.mutations.length, 0);
+  });
+}
+
+for (const [field, value] of [
+  ["status", "none"],
+  ["mailboxReadAuthorized", true],
+  ["replyAuthorized", true],
+  ["notificationAuthorized", true],
+  ["transmissionAuthorized", true],
+  ["threads", Object.freeze([])],
+  ["threads", [attemptThread()]],
+  ["threads", null],
+]) {
+  test(`reject invalid selected page: ${field}`, async () => {
+    const h = attemptHarness({
+      selection: attemptSelection(
+        [attemptThread()],
+        { [field]: value }
+      ),
+    });
+
+    await assert.rejects(() => h.runAttempt());
+
+    assert.equal(h.state.mutations.length, 0);
+  });
+}
+
+for (const previous of [
+  fresh({ checkpointVersion: 2 }),
+
+  fresh({
+    updatedAtUs: NOW_US + 1,
+  }),
+
+  fresh({
+    attemptReservationId: RES_A,
+    attemptThreadId: "thread101",
+  }),
+
+  fresh({
+    mailboxKey: "f".repeat(64),
+  }),
+
+  fresh({
+    agentId: "different-agent",
+  }),
+
+  fresh({
+    authorizedBy: 8,
+  }),
+
+  fresh({
+    contentNotConfirmedCount: 1,
+    examinedCount: 1,
+  }),
+
+  fresh({
+    scanState: "review",
+    outcomeCode: "REVIEW_REQUIRED",
+  }),
+]) {
+  test("stale or unresolved stored checkpoint is rejected",
+    async () => {
+      const h = attemptHarness({
+        previous,
+        claim: attemptClaim(),
+      });
+
+      await assert.rejects(() => h.runAttempt());
+
+      assert.equal(h.state.mutations.length, 0);
+      assert.equal(h.state.committed, false);
+    }
+  );
+}
+
+test("missing persisted checkpoint cannot authorize attempt", async () => {
+  const h = attemptHarness({
+    previous: null,
+    claim: attemptClaim(),
+  });
+
+  await assert.rejects(() => h.runAttempt());
+
+  assert.equal(h.state.mutations.length, 0);
+});
+
+test("maximum checkpoint version cannot be incremented", async () => {
+  const previous = fresh({
+    checkpointVersion: Number.MAX_SAFE_INTEGER,
+  });
+
+  const h = attemptHarness({ previous });
+
+  await assert.rejects(() => h.runAttempt());
+
+  assert.equal(h.state.events.length, 0);
+});
+
+for (const holds of [
+  null,
+  false,
+  {},
+  [{ blocked: 1 }],
+  [{ blocked: 1 }, { blocked: 1 }],
+]) {
+  test("other unresolved checkpoint blocks attempt", async () => {
+    const h = attemptHarness({ holds });
+
+    await assert.rejects(() => h.runAttempt());
+
+    assert.equal(h.state.mutations.length, 0);
+  });
+}
+
+for (const field of [
+  "reservationId",
+  "registrationAttemptId",
+  "registrationClaimId",
+  "outreachRunId",
+  "campaignRequestId",
+  "authorityGeneration",
+  "authorizedBy",
+  "memberId",
+  "recipientEmail",
+  "providerMessageId",
+  "providerThreadId",
+  "providerAcceptedAtMs",
+]) {
+  test(`changed locked conversation rejected: ${field}`, async () => {
+    const original = attemptThread();
+
+    const changed = Object.freeze({
+      ...original,
+
+      [field]:
+        typeof original[field] === "number"
+          ? original[field] + 1
+          : original[field] + "-changed",
+    });
+
+    const h = attemptHarness({
+      freshPage: attemptSelection([changed]).page,
+    });
+
+    await assert.rejects(() => h.runAttempt());
+
+    assert.equal(h.state.mutations.length, 0);
+  });
+}
+
+for (const [name, threads] of [
+  [
+    "duplicate reservation",
+    [
+      attemptThread(),
+      attemptThread({
+        memberId: 12,
+        providerThreadId: "thread102",
+      }),
+    ],
+  ],
+
+  [
+    "duplicate member",
+    [
+      attemptThread(),
+      attemptThread({
+        reservationId: RES_B,
+        providerThreadId: "thread102",
+      }),
+    ],
+  ],
+
+  [
+    "duplicate provider thread",
+    [
+      attemptThread(),
+      attemptThread({
+        reservationId: RES_B,
+        memberId: 12,
+      }),
+    ],
+  ],
+
+  [
+    "reversed conversation ordering",
+    [
+      attemptThread({
+        reservationId: RES_B,
+        memberId: 12,
+        providerThreadId: "thread102",
+      }),
+      attemptThread(),
+    ],
+  ],
+
+  [
+    "future provider acceptance",
+    [
+      attemptThread({
+        providerAcceptedAtMs: NOW_MS + 1,
+      }),
+    ],
+  ],
+
+  [
+    "provider acceptance before authorization",
+    [
+      attemptThread({
+        providerAcceptedAtMs:
+          (NOW_SECONDS - 61) * 1000,
+      }),
+    ],
+  ],
+
+  [
+    "invalid provider thread identifier",
+    [
+      attemptThread({
+        providerThreadId: "invalid thread",
+      }),
+    ],
+  ],
+
+  [
+    "invalid member identity",
+    [
+      attemptThread({
+        memberId: 0,
+      }),
+    ],
+  ],
+]) {
+  test(`reject invalid conversation page: ${name}`, async () => {
+    const h = attemptHarness({
+      selection: attemptSelection(threads),
+    });
+
+    await assert.rejects(() => h.runAttempt());
+
+    assert.equal(h.state.mutations.length, 0);
+  });
+}
+
+test("conversation cannot move behind durable cursor", async () => {
+  const previous = activeContinuation({
+    conversationAfterReservationId: RES_B,
+    continuationReservationId: null,
+    continuationThreadId: null,
+    afterProviderMessageId: null,
+    afterInternalDateMs: null,
+  });
+
+  const h = attemptHarness({
+    previous,
+    selection: attemptSelection([
+      attemptThread({ reservationId: RES_A }),
+    ]),
+  });
+
+  await assert.rejects(() => h.runAttempt());
+
+  assert.equal(h.state.mutations.length, 0);
+});
+
+test("continuation cannot switch provider thread", async () => {
+  const h = attemptHarness({
+    previous: activeContinuation(),
+
+    selection: attemptSelection([
+      attemptThread({
+        reservationId: RES_B,
+        providerThreadId: "different-thread",
+      }),
+    ]),
+  });
+
+  await assert.rejects(() => h.runAttempt());
+
+  assert.equal(h.state.mutations.length, 0);
+});
+
+test("continuation cannot skip to later reservation", async () => {
+  const h = attemptHarness({
+    previous: activeContinuation(),
+
+    selection: attemptSelection([
+      attemptThread({
+        reservationId: "skipper-" + "c".repeat(64),
+      }),
+    ]),
+  });
+
+  await assert.rejects(() => h.runAttempt());
+
+  assert.equal(h.state.mutations.length, 0);
+});
+
+for (const freshPage of [
+  null,
+  false,
+  {},
+  Object.freeze({
+    status: "none",
+    threads: Object.freeze([]),
+    nextCursor: null,
+    mailboxReadAuthorized: false,
+  }),
+  attemptSelection([]).page,
+]) {
+  test("missing or malformed locked selection is rejected",
+    async () => {
+      const h = attemptHarness({ freshPage });
+
+      await assert.rejects(() => h.runAttempt());
+
+      assert.equal(h.state.mutations.length, 0);
+    }
+  );
+}
+
+for (const affectedRows of [
+  undefined,
+  null,
+  false,
+  true,
+  0,
+  2,
+  -1,
+  "1",
+  1.5,
+  NaN,
+  Infinity,
+]) {
+  test(`attempt rejects mutation outcome: ${String(affectedRows)}`,
+    async () => {
+      const h = attemptHarness({ affectedRows });
+
+      await assert.rejects(() => h.runAttempt());
+
+      assert.equal(h.state.rolledBack, true);
+      assert.equal(h.state.committed, false);
+      assert.equal(h.state.row.attemptReservationId, null);
+      assert.equal(h.state.mutations.length, 1);
+    }
+  );
+}
+
+for (const [field, value] of [
+  ["attemptReservationId", RES_B],
+  ["attemptThreadId", "substituted-thread"],
+  ["checkpointVersion", 1],
+  ["activeRunId", OLD_RUN],
+  ["lastRunId", OLD_RUN],
+  ["scanId", OLD_SCAN],
+  ["campaignRequestId", OLD_RUN],
+  ["authorityGeneration", OLD_RUN],
+  ["authorizedBy", 8],
+  ["mailboxKey", "f".repeat(64)],
+  ["agentId", "another-agent"],
+  ["scanStartedAtUs", NOW_US - 1],
+  ["scanCompletedAtUs", NOW_US],
+  ["examinedCount", 1],
+  ["excludedCount", 1],
+  ["persistedCount", 1],
+  ["completedThreadCount", 1],
+  ["conversationAfterReservationId", RES_A],
+  ["outcomeCode", "UNEXPECTED"],
+]) {
+  test(`attempt rejects readback substitution: ${field}`,
+    async () => {
+      const h = attemptHarness({
+        readback(rows) {
+          return [{
+            ...rows[0],
+            [field]: value,
+          }];
+        },
+      });
+
+      await assert.rejects(() => h.runAttempt());
+
+      assert.equal(h.state.rolledBack, true);
+      assert.equal(h.state.committed, false);
+      assert.equal(h.state.row.attemptReservationId, null);
+    }
+  );
+}
+
+for (const rows of [
+  [],
+  null,
+  {},
+  [null],
+  [fresh(), fresh()],
+]) {
+  test("attempt rejects ambiguous readback rows", async () => {
+    const h = attemptHarness({
+      readback() {
+        return rows;
+      },
+    });
+
+    await assert.rejects(() => h.runAttempt());
+
+    assert.equal(h.state.rolledBack, true);
+    assert.equal(h.state.committed, false);
+  });
+}
+
+test("pre-cancelled attempt performs no database work", async () => {
+  const h = attemptHarness();
+
+  h.controller.abort();
+
+  await assert.rejects(() => h.runAttempt());
+
+  assert.equal(h.state.events.length, 0);
+});
+
+for (const boundary of [
+  "fence",
+  "scope",
+  "holds",
+  "read",
+  "conversation",
+  "attempt",
+  "readback",
+]) {
+  test(`attempt cancellation at ${boundary}`, async () => {
+    const h = attemptHarness({
+      abortAt: boundary,
+    });
+
+    await assert.rejects(() => h.runAttempt());
+
+    assert.equal(h.state.committed, false);
+    assert.equal(h.state.row.attemptReservationId, null);
+  });
+
+  test(`attempt storage failure at ${boundary}`, async () => {
+    const h = attemptHarness({
+      failAt: boundary,
+    });
+
+    await assert.rejects(() => h.runAttempt());
+
+    assert.equal(h.state.committed, false);
+
+    assert.equal(
+      h.state.events.filter(
+        name => name === boundary
+      ).length,
+      1
+    );
+
+    assert.ok(h.state.mutations.length <= 1);
+  });
+}
+
+for (const flag of FLAGS) {
+  test(`attempt requires enabled interlock: ${flag}`, async () => {
+    const h = attemptHarness({
+      env: { [flag]: "false" },
+    });
+
+    await assert.rejects(() => h.runAttempt());
+
+    assert.equal(h.state.events.length, 0);
+  });
+}
+
+for (const boundary of [
+  "conversation",
+  "attempt",
+  "readback",
+]) {
+  test(`attempt flag drift at ${boundary}`, async () => {
+    const h = attemptHarness({
+      onEvent(name, context) {
+        if (name === boundary) {
+          context.env[
+            "SKIPPER_CAMPAIGN_INCOMING_SCAN_CHECKPOINT_ENABLED"
+          ] = "false";
+        }
+      },
+    });
+
+    await assert.rejects(() => h.runAttempt());
+
+    assert.equal(h.state.committed, false);
+  });
+}
+
+test("attempt rejects changed mailbox configuration", async () => {
+  const h = attemptHarness({
+    onEvent(name, context) {
+      if (name === "conversation") {
+        context.config.mailbox = "changed@example.test";
+      }
+    },
+  });
+
+  await assert.rejects(() => h.runAttempt());
+
+  assert.equal(h.state.mutations.length, 0);
+});
+
+test("attempt rejects changed administrator configuration", async () => {
+  const h = attemptHarness({
+    onEvent(name, context) {
+      if (name === "readback") {
+        context.env.ADMIN_USERNAME = "changed-admin";
+      }
+    },
+  });
+
+  await assert.rejects(() => h.runAttempt());
+
+  assert.equal(h.state.rolledBack, true);
+});
+
+test("attempt rejects authority expiration before mutation", async () => {
+  const h = attemptHarness({
+    onEvent(name, context) {
+      if (name === "conversation") {
+        context.state.now =
+          (NOW_SECONDS + 3601) * 1000;
+      }
+    },
+  });
+
+  await assert.rejects(() => h.runAttempt());
+
+  assert.equal(h.state.mutations.length, 0);
+});
+
+test("attempt uncertain commit performs no automatic retry", async () => {
+  const h = attemptHarness({
+    failAt: "commit",
+  });
+
+  await assert.rejects(() => h.runAttempt());
+
+  assert.equal(h.state.mutations.length, 1);
+
+  assert.equal(
+    h.state.events.filter(
+      event => event === "commit"
+    ).length,
+    1
+  );
+});
+
+test("attempt rejects fabricated transaction return", async () => {
+  const h = attemptHarness({
+    replaceCommitResult(result) {
+      return Object.freeze({
+        ...result,
+        commitConfirmed: true,
+      });
+    },
+  });
+
+  await assert.rejects(() => h.runAttempt());
+
+  assert.equal(h.state.mutations.length, 1);
+});
+
+test("post-commit cancellation retains durable attempt", async () => {
+  const h = attemptHarness({
+    abortAt: "commit",
+  });
+
+  await assert.rejects(() => h.runAttempt());
+
+  assert.equal(h.state.committed, true);
+  assert.equal(h.state.mutations.length, 1);
+  assert.equal(h.state.row.attemptReservationId, RES_A);
+});
+
+test("post-commit expiration retains durable attempt", async () => {
+  const h = attemptHarness({
+    onEvent(name, context) {
+      if (name === "commit") {
+        context.state.now =
+          (NOW_SECONDS + 3601) * 1000;
+      }
+    },
+  });
+
+  await assert.rejects(() => h.runAttempt());
+
+  assert.equal(h.state.committed, true);
+  assert.equal(h.state.mutations.length, 1);
+  assert.equal(h.state.row.attemptReservationId, RES_A);
+});
+
+test("attempt receipt excludes credentials and correspondence", async () => {
+  const h = attemptHarness();
+
+  const result = await h.runAttempt();
+
+  assertRecorded(result);
+
+  const serialized = JSON.stringify(result);
+
+  for (const value of [
+    "isolated-client",
+    "isolated-secret",
+    "isolated-scope",
+    MAILBOX,
+    "member@example.test",
+    "outbound101",
+  ]) {
+    assert.ok(!serialized.includes(value));
   }
 });
