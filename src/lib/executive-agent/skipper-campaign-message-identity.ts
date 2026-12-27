@@ -1,6 +1,8 @@
 import "server-only";
 
-import { createHash } from "node:crypto";
+import {
+  deriveSkipperCampaignSubjectDigest,
+} from "./skipper-campaign-message-subject";
 
 import type {
   CampaignConversationThread,
@@ -355,6 +357,11 @@ export function validateSkipperCampaignMessageIdentity(
     subjects[0].length > 998
   ) return null;
 
+  const subjectDigest =
+    deriveSkipperCampaignSubjectDigest(subjects[0]);
+
+  if (subjectDigest === null) return null;
+
   const references = values("References");
 
   const inReplyTo = values("In-Reply-To");
@@ -386,15 +393,7 @@ export function validateSkipperCampaignMessageIdentity(
     senderEmail: expected.recipientEmail,
     recipientMailbox: mailbox,
     internetMessageId: messageIds[0],
-    subjectDigest: createHash("sha256")
-      .update(
-        JSON.stringify([
-          "skipper-campaign-message-subject-v1",
-          subjects[0],
-        ]),
-        "utf8"
-      )
-      .digest("hex"),
+    subjectDigest,
     metadataOnly: true as const,
     senderAddressMatched: true as const,
     recipientMailboxMatched: true as const,

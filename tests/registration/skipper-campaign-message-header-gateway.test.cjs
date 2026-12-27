@@ -95,9 +95,15 @@ const normalizer = load(
   compile("skipper-correspondence-identity")
 );
 
+const subjectExtractor = load(
+  compile("skipper-campaign-message-subject")
+);
+
 const identityValidator = load(
   compile("skipper-campaign-message-identity"),
   {
+    "./skipper-campaign-message-subject":
+      subjectExtractor,
     "./skipper-correspondence-identity":
       normalizer,
   }

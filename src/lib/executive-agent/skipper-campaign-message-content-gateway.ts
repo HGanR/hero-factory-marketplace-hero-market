@@ -48,6 +48,12 @@ import {
 } from "./skipper-campaign-message-body";
 
 import {
+  deriveSkipperCampaignSubjectDigest,
+  extractSkipperCampaignMessageSubject,
+  type CampaignMessageSubject,
+} from "./skipper-campaign-message-subject";
+
+import {
   retrieveSkipperCampaignMessageHeaders,
 } from "./skipper-campaign-message-header-gateway";
 
@@ -69,6 +75,7 @@ export type CampaignMessageContentGatewayReceipt =
     reservationId: string;
     identity: CampaignMessageIdentity;
     body: CampaignMessageBody;
+    subject: CampaignMessageSubject;
     providerContentRetrieved: true;
     untrustedContent: true;
     persistedRevalidationConfirmed: true;
@@ -493,6 +500,11 @@ retrieveSkipperCampaignMessageContent(
       config.mailbox ||
     headerReceipt.identity.internalDateMs !==
       candidate.internalDateMs ||
+    typeof headerReceipt.identity.subjectDigest !== "string" ||
+    headerReceipt.identity.subjectDigest.length !== 64 ||
+    !/^[a-f0-9]{64}$/.test(
+      headerReceipt.identity.subjectDigest
+    ) ||
     headerReceipt.identity.metadataOnly !== true ||
     headerReceipt.identity.senderAddressMatched !== true ||
     headerReceipt.identity.recipientMailboxMatched !== true ||
@@ -656,6 +668,29 @@ retrieveSkipperCampaignMessageContent(
   const message =
     payload as Record<string, unknown>;
 
+  const subject =
+    extractSkipperCampaignMessageSubject(
+      message.payload,
+      headerReceipt.identity.subjectDigest
+    );
+
+  if (
+    !subject ||
+    !Object.isFrozen(subject) ||
+    subject.subjectDigestVersion !== 1 ||
+    subject.subjectBindingConfirmed !== true ||
+    subject.subjectDigest !== identity.subjectDigest ||
+    deriveSkipperCampaignSubjectDigest(subject.subject)
+      !== identity.subjectDigest ||
+    subject.untrustedContent !== true ||
+    subject.senderIdentityVerified !== false ||
+    subject.cryptographicAuthenticationVerified !== false ||
+    subject.replyAuthorized !== false ||
+    subject.notificationAuthorized !== false ||
+    subject.transmissionAuthorized !== false ||
+    subject.ownershipReleaseAllowed !== false
+  ) return null;
+
   const body =
     extractSkipperCampaignMessageBody(message.payload);
 
@@ -702,6 +737,7 @@ retrieveSkipperCampaignMessageContent(
     reservationId,
     identity,
     body,
+    subject,
     providerContentRetrieved: true as const,
     untrustedContent: true as const,
     persistedRevalidationConfirmed: true as const,

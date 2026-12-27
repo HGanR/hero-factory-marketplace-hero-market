@@ -108,9 +108,15 @@ const normalizer = load(
   compile("skipper-correspondence-identity")
 );
 
+const subjectExtractor = load(
+  compile("skipper-campaign-message-subject")
+);
+
 const identityValidator = load(
   compile("skipper-campaign-message-identity"),
   {
+    "./skipper-campaign-message-subject":
+      subjectExtractor,
     "./skipper-correspondence-identity":
       normalizer,
   }
@@ -397,6 +403,9 @@ function harness(options = {}) {
 
   dependencies["./skipper-campaign-message-body"] =
     bodyExtractor;
+
+  dependencies["./skipper-campaign-message-subject"] =
+    options.subjectExtractor || subjectExtractor;
 
   const globals = {
       process: { env: state.env },
@@ -1179,5 +1188,177 @@ test("content gateway accepts matching subject digest",
     assert.equal(result.replyAuthorized, false);
     assert.equal(result.notificationAuthorized, false);
     assert.equal(result.transmissionAuthorized, false);
+  }
+);
+
+test("full content receipt includes validated subject evidence",
+  async () => {
+    const h = harness();
+
+    const result = await h.run();
+
+    assert.ok(result);
+    assert.ok(Object.isFrozen(result.subject));
+
+    assert.equal(
+      result.subject.subject,
+      "Private test subject"
+    );
+
+    assert.equal(
+      result.subject.subjectDigest,
+      result.identity.subjectDigest
+    );
+
+    assert.equal(
+      result.subject.subjectDigestVersion,
+      1
+    );
+
+    assert.equal(
+      result.subject.subjectBindingConfirmed,
+      true
+    );
+
+    assert.equal(result.subject.untrustedContent, true);
+
+    assert.equal(
+      Object.prototype.hasOwnProperty.call(
+        result.identity, "subject"
+      ),
+      false
+    );
+
+    for (const field of [
+      "senderIdentityVerified",
+      "cryptographicAuthenticationVerified",
+      "replyAuthorized",
+      "notificationAuthorized",
+      "transmissionAuthorized",
+      "ownershipReleaseAllowed",
+    ]) {
+      assert.equal(result.subject[field], false, field);
+    }
+
+    assert.equal(h.requests.length, 2);
+    assert.equal(h.revalidations.length, 8);
+  }
+);
+
+test("content gateway rejects missing subject extraction evidence",
+  async () => {
+    const h = harness({
+      subjectExtractor: {
+        ...subjectExtractor,
+
+        extractSkipperCampaignMessageSubject() {
+          return null;
+        },
+      },
+    });
+
+    assert.equal(await h.run(), null);
+    assert.equal(h.requests.length, 2);
+  }
+);
+
+for (const [field, value] of [
+  ["subject", "Substituted plaintext subject"],
+  ["subjectDigest", "b".repeat(64)],
+  ["subjectDigestVersion", 2],
+  ["subjectBindingConfirmed", false],
+  ["untrustedContent", false],
+  ["senderIdentityVerified", true],
+  ["cryptographicAuthenticationVerified", true],
+  ["replyAuthorized", true],
+  ["notificationAuthorized", true],
+  ["transmissionAuthorized", true],
+  ["ownershipReleaseAllowed", true],
+]) {
+  test(`content gateway rejects substituted subject evidence: ${field}`,
+    async () => {
+      const h = harness({
+        subjectExtractor: {
+          ...subjectExtractor,
+
+          extractSkipperCampaignMessageSubject(...args) {
+            const result =
+              subjectExtractor
+                .extractSkipperCampaignMessageSubject(...args);
+
+            assert.ok(result);
+
+            return Object.freeze({
+              ...result,
+              [field]: value,
+            });
+          },
+        },
+      });
+
+      assert.equal(await h.run(), null);
+      assert.equal(h.requests.length, 2);
+    }
+  );
+}
+
+test("content gateway rejects mutable subject evidence",
+  async () => {
+    const h = harness({
+      subjectExtractor: {
+        ...subjectExtractor,
+
+        extractSkipperCampaignMessageSubject(...args) {
+          const result =
+            subjectExtractor
+              .extractSkipperCampaignMessageSubject(...args);
+
+          assert.ok(result);
+
+          return { ...result };
+        },
+      },
+    });
+
+    assert.equal(await h.run(), null);
+    assert.equal(h.requests.length, 2);
+  }
+);
+
+test("full content receipt preserves exact unicode subject",
+  async () => {
+    const subject = " Registration — café — 日本語 ";
+
+    const h = harness({
+      fetch(state, url) {
+        const format = url.searchParams.get("format");
+
+        const payload = format === "full"
+          ? contentPayload()
+          : messagePayload();
+
+        payload.payload.headers =
+          payload.payload.headers.map(header =>
+            header.name.toLowerCase() === "subject"
+              ? { ...header, value: subject }
+              : header
+          );
+
+        return response(payload);
+      },
+    });
+
+    const result = await h.run();
+
+    assert.ok(result);
+    assert.equal(result.subject.subject, subject);
+
+    assert.equal(
+      result.subject.subjectDigest,
+      result.identity.subjectDigest
+    );
+
+    assert.equal(result.subject.untrustedContent, true);
+    assert.equal(h.requests.length, 2);
   }
 );

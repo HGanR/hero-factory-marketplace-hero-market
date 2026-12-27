@@ -52,9 +52,14 @@ const identity = load(
   DIR + "/skipper-correspondence-identity.ts"
 );
 
+const subjectExtractor = load(
+  DIR + "/skipper-campaign-message-subject.ts"
+);
+
 const {
   validateSkipperCampaignMessageIdentity: validate,
 } = load(SOURCE, {
+  "./skipper-campaign-message-subject": subjectExtractor,
   "./skipper-correspondence-identity": identity,
 });
 
