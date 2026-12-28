@@ -1,3 +1,8 @@
+
+import {
+  captureCampaignDatabaseBinding,
+  campaignDatabaseBindingIsCurrent,
+} from "./skipper-campaign-database-binding";
 import "server-only";
 
 import { createHash, randomUUID } from "node:crypto";
@@ -1770,7 +1775,7 @@ recordSkipperCampaignIncomingScanProgress(
     if (!adminUsername) return progressReject();
 
     const config = configuration();
-    const databaseUrl=process.env.DATABASE_URL;
+    const databaseUrl = captureCampaignDatabaseBinding();
 
     if (
       normalizeCorrespondenceAddress(config.mailbox)
@@ -1800,7 +1805,7 @@ recordSkipperCampaignIncomingScanProgress(
         !enabled() ||
         (process.env.ADMIN_USERNAME ?? "").trim()
           !== adminUsername ||
-        !sameConfiguration(configuration(), config) || process.env.DATABASE_URL!==databaseUrl
+        !sameConfiguration(configuration(), config) || !campaignDatabaseBindingIsCurrent(databaseUrl)
       ) progressReject();
     }
 

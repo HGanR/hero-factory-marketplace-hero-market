@@ -1,3 +1,8 @@
+
+import {
+  captureCampaignDatabaseBinding,
+  campaignDatabaseBindingIsCurrent,
+} from "./skipper-campaign-database-binding";
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
@@ -67,8 +72,8 @@ type Binding = Readonly<{
 export type CampaignReplyAttemptReceipt = Readonly<Binding & typeof restricted & {
   status:"intent_recorded"; commitConfirmed:true;
 }>;
-// Keep the exact database target process-local; never put credentials in a receipt.
-const fresh = new WeakMap<object,string|undefined>();
+// Keep the database configuration fingerprint process-local; never put credentials in a receipt.
+const fresh = new WeakMap<object,string>();
 
 /** Use the existing text-only MIME builder. This request is deterministic,
  * has exactly one recipient, no attachment or arbitrary To/Cc/Bcc/headers,
@@ -134,18 +139,18 @@ export async function recordSkipperCampaignReplyAttempt(
       draft.providerMessageId !== claim.providerMessageId || draft.providerThreadId !== claim.providerThreadId ||
       draft.persistedAuthorityRevalidated !== true || draft.transmissionAuthorized !== false ||
       !digest.test(draft.authorityFingerprint) || !digest.test(draft.contentDigest)) return reject();
-  const databaseUrl = process.env.DATABASE_URL;
+  const databaseBinding = captureCampaignDatabaseBinding();
   const deadline = AbortSignal.timeout(30000);
   const signal = parentSignal ? AbortSignal.any([parentSignal,deadline]) : deadline;
   if (draft.specialistEvidence) await revalidateSkipperCampaignSpecialistEvidence(claim,draft.specialistEvidence,signal);
   signal.throwIfAborted();
-  if (!enabled() || process.env.DATABASE_URL !== databaseUrl) return reject();
+  if (!enabled() || !campaignDatabaseBindingIsCurrent(databaseBinding)) return reject();
   const request = buildSkipperCampaignReplyAttemptRequest(draft);
   const binding = await withLockedSkipperCampaignReplyContent(claim,async (tx,verified,assertClaimCurrent)=>{
     function current() {
       assertClaimCurrent();
       signal.throwIfAborted();
-      if (!enabled() || process.env.DATABASE_URL !== databaseUrl) reject();
+      if (!enabled() || !campaignDatabaseBindingIsCurrent(databaseBinding)) reject();
     }
     current();
     const {content,grant} = verified;
@@ -193,9 +198,9 @@ export async function recordSkipperCampaignReplyAttempt(
     return b;
   },signal);
   signal.throwIfAborted();
-  if (!enabled() || process.env.DATABASE_URL !== databaseUrl) return reject();
+  if (!enabled() || !campaignDatabaseBindingIsCurrent(databaseBinding)) return reject();
   const receipt = Object.freeze({...binding,...restricted,status:"intent_recorded" as const,commitConfirmed:true as const});
-  fresh.set(receipt,databaseUrl);
+  fresh.set(receipt,databaseBinding);
   return receipt;
 }
 
@@ -219,13 +224,14 @@ async function accountSkipperCampaignReplyAcceptance(
   const accepted = Object.freeze({id,threadId});
   // An accounting error or uncertain commit requires human reconciliation.
   // Consume the process receipt before the first asynchronous boundary.
-  const databaseUrl = fresh.get(receipt);
+  const databaseBinding = fresh.get(receipt);
   fresh.delete(receipt);
+  if (databaseBinding === undefined) return reject();
   const b = bindingFromReceipt(receipt);
   const signal = AbortSignal.timeout(10000);
   const current = () => {
     signal.throwIfAborted();
-    if (process.env.DATABASE_URL !== databaseUrl) return reject();
+    if (!campaignDatabaseBindingIsCurrent(databaseBinding)) return reject();
   };
   current();
   const observed:{result?:object} = {};
@@ -421,10 +427,10 @@ export async function executeSkipperCampaignReplySingleTransmission(
   if (!guard) return reject();
   const mailbox = getSkipperGoogleConfig().mailbox.trim().toLowerCase();
   const mailboxGuard = guard;
-  const databaseUrl = process.env.DATABASE_URL;
+  const databaseBinding = captureCampaignDatabaseBinding();
   const current = () => {
     signal.throwIfAborted();
-    if (!dispatchEnabled() || process.env.DATABASE_URL !== databaseUrl) return reject();
+    if (!dispatchEnabled() || !campaignDatabaseBindingIsCurrent(databaseBinding)) return reject();
     mailboxGuard.assertIdentity(claim.mailboxKey,claim.agentId);
   };
   current();
@@ -566,7 +572,7 @@ export async function executeSkipperCampaignReplySingleTransmission(
   let accounted:Awaited<ReturnType<typeof accountSkipperCampaignReplyAcceptance>>;
   try {
     // Never account against a newly substituted database configuration.
-    if (process.env.DATABASE_URL !== databaseUrl) return reject();
+    if (!campaignDatabaseBindingIsCurrent(databaseBinding)) return reject();
     accounted = await accountSkipperCampaignReplyAcceptance(attempt,state.acceptance);
   }catch{
     throw new Error("CAMPAIGN_REPLY_PROVIDER_ACCOUNTING_REQUIRED");

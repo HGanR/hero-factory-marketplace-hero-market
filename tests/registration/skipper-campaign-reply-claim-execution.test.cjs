@@ -42,7 +42,7 @@ function harness(options = {}) {
     "./skipper-campaign-reply-claim":{async claimLockedSkipperCampaignReply(t,r,i){assert.equal(t,tx);assert.equal(i,ID);boundary("claim");return options.noClaim?null:claim;}}
   };
   const mod={exports:{}};
-  new Function("require","module","exports","process",compiled)(id=>{if(!Object.hasOwn(deps,id))throw Error("Unexpected dependency "+id);return deps[id];},mod,mod.exports,{env});
+  new Function("require","module","exports","process",compiled)(id=>{if(id==="./skipper-campaign-database-binding")return require("./skipper-campaign-database-binding-fixture.cjs")(env);if(!Object.hasOwn(deps,id))throw Error("Unexpected dependency "+id);return deps[id];},mod,mod.exports,{env});
   return {calls,page,run:(id=RUN,expected)=>mod.exports.claimSkipperCampaignReply(id,controller.signal,expected)};
 }
 test("committed claim retains restricted permissions",async()=>{const h=harness();const r=await h.run();assert.equal(r.claimId,CLAIM);assert.equal(r.commitConfirmed,true);assert.equal(r.transmissionAuthorized,false);assert.equal(r.decryptionAuthorized,false);assert.equal(Object.isFrozen(r),true);assert.deepEqual(h.calls,["db","transaction","select","recipient","prepare","claim","readback","commit"]);});
@@ -73,3 +73,78 @@ test("claim refuses database target drift",async()=>{
  const h=harness({env:{DATABASE_URL:"synthetic-a"},boundary(s,e){if(s==="select")e.DATABASE_URL="synthetic-b";}});
  await assert.rejects(h.run());assert.ok(!h.calls.includes("prepare"));
 });
+
+// Dedicated validation-mode substitution security.
+const validationModeKey =
+  "SKIPPER_CAMPAIGN_VALIDATION_MODE";
+
+const validationUrlKey =
+  "SKIPPER_CAMPAIGN_VALIDATION_DATABASE_URL";
+
+const validationTestUrl =
+  "mysql://3NgLFcqZxAxMK2Q.skipper_app:synthetic-password@" +
+  "gateway01.us-east-1.prod.aws.tidbcloud.com:4000/skipper_validation";
+
+function dedicatedValidationEnv() {
+  return {
+    DATABASE_URL: undefined,
+    VERCEL_ENV: "preview",
+    [validationModeKey]: "true",
+    [validationUrlKey]: validationTestUrl
+  };
+}
+
+const validationSubstitutions = {
+  password(e) {
+    e[validationUrlKey] =
+      validationTestUrl.replace(
+        "synthetic-password",
+        "substituted-password"
+      );
+  },
+  schema(e) {
+    e[validationUrlKey] =
+      validationTestUrl.replace(
+        "/skipper_validation",
+        "/hero-market"
+      );
+  },
+  disabled(e) {
+    e[validationModeKey] = "false";
+  },
+  removed(e) {
+    delete e[validationModeKey];
+    delete e[validationUrlKey];
+  },
+  production(e) {
+    e.VERCEL_ENV = "production";
+  }
+};
+
+
+test("dedicated validation mode permits verified claim",
+async () => {
+  const h = harness({env: dedicatedValidationEnv()});
+  const r = await h.run();
+  assert.equal(r.commitConfirmed, true);
+  assert.equal(r.transmissionAuthorized, false);
+});
+
+for (const [reason, mutate] of
+  Object.entries(validationSubstitutions)) {
+
+  test("validation substitution blocks claim: " +
+    reason, async () => {
+
+    const h = harness({
+      env: dedicatedValidationEnv(),
+      boundary(s,e) {
+        if (s === "select") mutate(e);
+      }
+    });
+
+    await assert.rejects(h.run());
+    assert.ok(!h.calls.includes("prepare"));
+    assert.ok(!h.calls.includes("claim"));
+  });
+}

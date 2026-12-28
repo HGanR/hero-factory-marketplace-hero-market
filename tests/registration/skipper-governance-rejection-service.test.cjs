@@ -16,6 +16,7 @@ const allowed = new Set([
   "skipper-governance-historical-audit",
   "skipper-governance-reconciliation-evidence",
   "skipper-governance-fingerprint",
+  "skipper-campaign-scope",
   "skipper-database-integer",
   "skipper-authority-generation"
 ]);

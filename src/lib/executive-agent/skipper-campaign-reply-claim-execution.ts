@@ -1,3 +1,8 @@
+
+import {
+  captureCampaignDatabaseBinding,
+  campaignDatabaseBindingIsCurrent,
+} from "./skipper-campaign-database-binding";
 import "server-only";
 
 import { isSkipperAuthorityGeneration } from "./skipper-authority-generation";
@@ -66,7 +71,7 @@ export async function claimSkipperCampaignReply(
   if (!isSkipperAuthorityGeneration(runId)) return reject();
   if (!enabled()) return null;
   const admin = (process.env.ADMIN_USERNAME ?? "").trim();
-  const databaseUrl = process.env.DATABASE_URL;
+  const databaseBinding = captureCampaignDatabaseBinding();
   if (!admin) return reject();
   const deadline = AbortSignal.timeout(10000);
   const signal = parentSignal
@@ -76,7 +81,7 @@ export async function claimSkipperCampaignReply(
   let expiresAt: number | undefined;
   function assertCurrent() {
     signal.throwIfAborted();
-    if (!enabled() || process.env.DATABASE_URL !== databaseUrl ||
+    if (!enabled() || !campaignDatabaseBindingIsCurrent(databaseBinding) ||
         (expectedPage && process.env.SKIPPER_CAMPAIGN_REPLY_STAGE_ENABLED !== "true") ||
         (process.env.ADMIN_USERNAME ?? "").trim() !== admin ||
         (expiresAt !== undefined && expiresAt <= Math.floor(Date.now() / 1000))) reject();

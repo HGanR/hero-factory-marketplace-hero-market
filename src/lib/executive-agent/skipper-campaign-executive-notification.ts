@@ -1,3 +1,8 @@
+
+import {
+  captureCampaignDatabaseBinding,
+  campaignDatabaseBindingIsCurrent,
+} from "./skipper-campaign-database-binding";
 import "server-only";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
@@ -63,11 +68,11 @@ export async function recordLockedSkipperCampaignExecutiveNotification(
   tx:Tx, previous:Scope, input:CampaignIncomingEncryptionBinding, signal:AbortSignal
 ) {
   const admin=(process.env.ADMIN_USERNAME??"").trim();
-  const databaseUrl=process.env.DATABASE_URL;
+  const databaseUrl = captureCampaignDatabaseBinding();
   const current=()=>{
     signal.throwIfAborted();
     if (!campaignExecutiveNotificationsEnabled() || !admin ||
-        (process.env.ADMIN_USERNAME??"").trim()!==admin || process.env.DATABASE_URL!==databaseUrl ||
+        (process.env.ADMIN_USERNAME??"").trim()!==admin || !campaignDatabaseBindingIsCurrent(databaseUrl) ||
         previous.authorizedAfter>Math.floor(Date.now()/1000) || previous.expiresAt<=Math.floor(Date.now()/1000)) reject();
   };
   if (!previous || !Object.isFrozen(previous) || previous.status!=="selected" ||

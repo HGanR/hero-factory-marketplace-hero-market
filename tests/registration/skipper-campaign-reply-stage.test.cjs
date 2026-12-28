@@ -54,7 +54,7 @@ function fixture(o={}){
  "./skipper-campaign-reply-preparation":{async prepareSkipperCampaignReply(c,s){assert.equal(c,claim);assert.ok(s);hit("prepare");return o.disposition?disposition:draft;}},
  "./skipper-campaign-reply-draft":{isSkipperGeneratedCampaignReplyDraft:d=>d===draft&&!o.forgedDraft},
  "./skipper-campaign-reply-attempt":{async executeSkipperCampaignReplySingleTransmission(c,d,s){assert.equal(c,claim);assert.equal(d,draft);assert.ok(s);hit("dispatch");return accepted;}}};
- const m={exports:{}};new Function("require","module","exports","process",compiled)(id=>{if(!Object.hasOwn(deps,id))throw Error("Unexpected dependency "+id);return deps[id];},m,m.exports,{env});
+ const m={exports:{}};new Function("require","module","exports","process",compiled)(id=>{if(id==="./skipper-campaign-database-binding")return require("./skipper-campaign-database-binding-fixture.cjs")(env);if(!Object.hasOwn(deps,id))throw Error("Unexpected dependency "+id);return deps[id];},m,m.exports,{env});
  return {calls,env,ctrl,queries,api:m.exports,run:(runId=RUN)=>m.exports.runSkipperCampaignReplyStage(runId,ctrl.signal),configured:()=>m.exports.campaignReplyStageConfigured()};
 }
 function verify(r,status,sent=0){
@@ -147,3 +147,86 @@ for(const [name,opts,expected,sent] of [["sent",{},"completed",1],["suppressed",
  assert.ok(f.events.indexOf("scan")<f.events.indexOf("registration"));assert.ok(f.events.indexOf("registration")<f.events.indexOf("incoming_replies"));
  assert.ok(f.calls.includes("scope"));assert.equal(f.calls.filter(x=>x==="dispatch").length,name==="sent"||name==="uncertain provider"?1:0);
 });
+
+// Dedicated validation-mode substitution security.
+const validationModeKey =
+  "SKIPPER_CAMPAIGN_VALIDATION_MODE";
+
+const validationUrlKey =
+  "SKIPPER_CAMPAIGN_VALIDATION_DATABASE_URL";
+
+const validationTestUrl =
+  "mysql://3NgLFcqZxAxMK2Q.skipper_app:synthetic-password@" +
+  "gateway01.us-east-1.prod.aws.tidbcloud.com:4000/skipper_validation";
+
+function dedicatedValidationEnv() {
+  return {
+    DATABASE_URL: undefined,
+    VERCEL_ENV: "preview",
+    [validationModeKey]: "true",
+    [validationUrlKey]: validationTestUrl
+  };
+}
+
+const validationSubstitutions = {
+  password(e) {
+    e[validationUrlKey] =
+      validationTestUrl.replace(
+        "synthetic-password",
+        "substituted-password"
+      );
+  },
+  schema(e) {
+    e[validationUrlKey] =
+      validationTestUrl.replace(
+        "/skipper_validation",
+        "/hero-market"
+      );
+  },
+  disabled(e) {
+    e[validationModeKey] = "false";
+  },
+  removed(e) {
+    delete e[validationModeKey];
+    delete e[validationUrlKey];
+  },
+  production(e) {
+    e.VERCEL_ENV = "production";
+  }
+};
+
+
+test("dedicated validation mode permits verified reply stage",
+async () => {
+  const f = fixture({env: dedicatedValidationEnv()});
+  verify(await f.run(), "completed", 1);
+});
+
+for (const [reason, mutate] of
+  Object.entries(validationSubstitutions)) {
+
+  for (const stage of ["prepare", "dispatch"]) {
+
+    test("validation substitution in reply stage: " +
+      reason + " at " + stage, async () => {
+
+      const f = fixture({
+        env: dedicatedValidationEnv(),
+        boundary(s,e) {
+          if (s === stage) mutate(e);
+        }
+      });
+
+      verify(
+        await f.run(),
+        "review",
+        stage === "dispatch" ? 1 : 0
+      );
+
+      assert.equal(
+        f.calls.filter(x => x === "dispatch").length,
+        stage === "dispatch" ? 1 : 0
+      );
+    });
+  }
+}

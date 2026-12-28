@@ -348,6 +348,9 @@ function harness(options = {}) {
     process:{env},
 
     require(name){
+      if (name === "./skipper-campaign-database-binding")
+        return require("./skipper-campaign-database-binding-fixture.cjs")(env);
+
       assert.ok(Object.hasOwn(deps,name),
         "Unexpected import: "+name);
       return deps[name];

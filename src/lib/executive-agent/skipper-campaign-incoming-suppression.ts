@@ -1,3 +1,8 @@
+
+import {
+  captureCampaignDatabaseBinding,
+  campaignDatabaseBindingIsCurrent,
+} from "./skipper-campaign-database-binding";
 import "server-only";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
@@ -58,7 +63,7 @@ function idFor(incomingId:string) {
   return h.slice(0,8)+"-"+h.slice(8,12)+"-8"+h.slice(13,16)+"-8"+h.slice(17,20)+"-"+h.slice(20,32);
 }
 function currentScope(scope:Scope,signal:AbortSignal) {
-  const admin=(process.env.ADMIN_USERNAME??"").trim(),db=process.env.DATABASE_URL,
+  const admin=(process.env.ADMIN_USERNAME??"").trim(),db = captureCampaignDatabaseBinding(),
     key=process.env.SKIPPER_CORRESPONDENCE_ENCRYPTION_KEY;
   if (!frozen(scope) || scope.status!=="selected" || scope.stage!=="incoming_sync" ||
       scope.scopeVerified!==true || scope.schedulerLockedInTransaction!==true ||
@@ -75,7 +80,7 @@ function currentScope(scope:Scope,signal:AbortSignal) {
     signal.throwIfAborted();
     const now=Math.floor(Date.now()/1000);
     if (!campaignIncomingSuppressionEnabled() || scope.authorizedAfter>now || scope.expiresAt<=now ||
-        (process.env.ADMIN_USERNAME??"").trim()!==admin || process.env.DATABASE_URL!==db ||
+        (process.env.ADMIN_USERNAME??"").trim()!==admin || !campaignDatabaseBindingIsCurrent(db) ||
         process.env.SKIPPER_CORRESPONDENCE_ENCRYPTION_KEY!==key) return reject();
   };
   current();return current;
@@ -235,12 +240,12 @@ export async function assertLockedSkipperCampaignIncomingSuppressionCoverage(
 ) {
   if (!isSkipperAuthorityGeneration(runId) || !frozen(scope) ||
       (scope.status==="selected" && scope.campaignRunId!==runId)) return reject();
-  const admin=(process.env.ADMIN_USERNAME??"").trim(),db=process.env.DATABASE_URL;
+  const admin=(process.env.ADMIN_USERNAME??"").trim(),db = captureCampaignDatabaseBinding();
   const current=scope.status==="selected" ? currentScope(scope,signal) : ()=>{
     signal.throwIfAborted();
     if (scope.status!=="none" || Reflect.ownKeys(scope).length!==1 || !admin ||
         !campaignIncomingSuppressionEnabled() || (process.env.ADMIN_USERNAME??"").trim()!==admin ||
-        process.env.DATABASE_URL!==db) return reject();
+        !campaignDatabaseBindingIsCurrent(db)) return reject();
   };
   current();
   const [rows]=await tx.execute(sql`

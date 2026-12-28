@@ -83,6 +83,14 @@ function compile(name) {
 }
 
 function load(compiled, dependencies = {}, globals = {}) {
+  if (globals.process?.env) {
+    dependencies = {
+      ...dependencies,
+      "./skipper-campaign-database-binding":
+        require("./skipper-campaign-database-binding-fixture.cjs")(globals.process.env),
+    };
+  }
+
   const module = { exports: {} };
 
   const execute = vm.runInThisContext(

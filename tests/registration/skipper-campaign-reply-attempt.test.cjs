@@ -9,7 +9,7 @@ const source=name=>fs.readFileSync(path.resolve(__dirname,"../../src/lib/executi
 function load(name,deps,env={},fetchFn=()=>{throw Error("Unexpected real provider request");}){
  const js=ts.transpileModule(source(name),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
  const m={exports:{}};
- new Function("require","module","exports","process","fetch",js+(name==="skipper-campaign-reply-attempt"?"\nmodule.exports.testOnlyAccount=accountSkipperCampaignReplyAcceptance;":""))(id=>{if(!Object.hasOwn(deps,id))throw Error("Unexpected dependency "+id);return deps[id];},m,m.exports,{env},fetchFn);
+ new Function("require","module","exports","process","fetch",js+(name==="skipper-campaign-reply-attempt"?"\nmodule.exports.testOnlyAccount=accountSkipperCampaignReplyAcceptance;":""))(id=>{if(id==="./skipper-campaign-database-binding")return require("./skipper-campaign-database-binding-fixture.cjs")(env);if(!Object.hasOwn(deps,id))throw Error("Unexpected dependency "+id);return deps[id];},m,m.exports,{env},fetchFn);
  return m.exports;
 }
 const flags=["SKIPPER_CAMPAIGN_REPLY_ATTEMPT_ENABLED","SKIPPER_CAMPAIGN_REPLY_DISPOSITION_ENABLED",
@@ -250,3 +250,168 @@ test("historical accounting rejects provider IDs already owned by incoming or in
  assert.match(q.text,/NOT EXISTS \([\s\S]*?FROM skipper_campaign_transmission_attempts original[\s\S]*?original.providerMessageId = BINARY \?/);
  assert.equal(q.values.filter(v=>v==="accepted").length,2);
 });
+
+// Dedicated validation-mode substitution security.
+const validationModeKey =
+  "SKIPPER_CAMPAIGN_VALIDATION_MODE";
+
+const validationUrlKey =
+  "SKIPPER_CAMPAIGN_VALIDATION_DATABASE_URL";
+
+const validationTestUrl =
+  "mysql://3NgLFcqZxAxMK2Q.skipper_app:synthetic-password@" +
+  "gateway01.us-east-1.prod.aws.tidbcloud.com:4000/skipper_validation";
+
+function dedicatedValidationEnv() {
+  return {
+    DATABASE_URL: undefined,
+    VERCEL_ENV: "preview",
+    [validationModeKey]: "true",
+    [validationUrlKey]: validationTestUrl
+  };
+}
+
+const validationSubstitutions = {
+  password(e) {
+    e[validationUrlKey] =
+      validationTestUrl.replace(
+        "synthetic-password",
+        "substituted-password"
+      );
+  },
+  schema(e) {
+    e[validationUrlKey] =
+      validationTestUrl.replace(
+        "/skipper_validation",
+        "/hero-market"
+      );
+  },
+  disabled(e) {
+    e[validationModeKey] = "false";
+  },
+  removed(e) {
+    delete e[validationModeKey];
+    delete e[validationUrlKey];
+  },
+  production(e) {
+    e.VERCEL_ENV = "production";
+  }
+};
+
+
+test("dedicated validation mode permits synthetic transmission",
+async () => {
+  const f = fixture({env: dedicatedValidationEnv()});
+  const r = await f.execute();
+  assert.equal(r.status, "provider_accepted");
+  assert.equal(f.state.queueStatus, "sent");
+  assert.equal(
+    f.requests.filter(x => x.stage === "send").length, 1
+  );
+});
+
+for (const [reason, mutate] of
+  Object.entries(validationSubstitutions)) {
+
+  for (const stage of ["insert", "thread"]) {
+    test("validation substitution before send: " +
+      reason + " at " + stage, async () => {
+      const f = fixture({
+        env: dedicatedValidationEnv(),
+        boundary(s,e) {
+          if (s === stage) mutate(e);
+        }
+      });
+
+      await assert.rejects(f.execute());
+
+      assert.equal(
+        f.requests.some(x => x.stage === "send"), false
+      );
+
+      if (stage === "insert") {
+        assert.equal(f.state.journal, null);
+      } else {
+        assert.equal(
+          f.state.journal.status, "intent_recorded"
+        );
+      }
+    });
+  }
+
+  test("validation substitution after provider acceptance: " +
+    reason, async () => {
+
+    const f = fixture({
+      env: dedicatedValidationEnv(),
+      boundary(s,e) {
+        if (s === "send") mutate(e);
+      }
+    });
+
+    await assert.rejects(
+      f.execute(), /ACCOUNTING_REQUIRED/
+    );
+
+    assert.equal(f.state.queueStatus, "processing");
+    assert.equal(
+      f.state.journal.status, "intent_recorded"
+    );
+
+    assert.equal(
+      f.requests.filter(x => x.stage === "send").length, 1
+    );
+
+    assert.equal(
+      f.queries.some(q =>
+        q.text.includes(
+          "UPDATE skipper_campaign_reply_attempts"
+        )
+      ), false
+    );
+  });
+
+  test("validation substitution consumes receipt: " +
+    reason, async () => {
+
+    const f = fixture({env: dedicatedValidationEnv()});
+    const receipt = await f.record();
+
+    mutate(f.env);
+
+    await assert.rejects(f.accept(receipt));
+
+    assert.equal(f.queries.length, 2);
+    assert.equal(f.state.queueStatus, "processing");
+
+    Object.assign(f.env, dedicatedValidationEnv());
+
+    await assert.rejects(f.accept(receipt));
+
+    assert.equal(f.queries.length, 2);
+  });
+
+  test("validation substitution during accounting: " +
+    reason, async () => {
+
+    const f = fixture({
+      env: dedicatedValidationEnv(),
+      boundary(s,e) {
+        if (s === "accept") mutate(e);
+      }
+    });
+
+    await assert.rejects(
+      f.execute(), /ACCOUNTING_REQUIRED/
+    );
+
+    assert.equal(f.state.queueStatus, "processing");
+    assert.equal(
+      f.state.journal.status, "intent_recorded"
+    );
+
+    assert.equal(
+      f.requests.filter(x => x.stage === "send").length, 1
+    );
+  });
+}

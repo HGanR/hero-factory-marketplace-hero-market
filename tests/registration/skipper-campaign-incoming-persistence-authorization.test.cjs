@@ -147,6 +147,9 @@ function harness(options = {}) {
       exports: module.exports,
       process: { env },
       require(name) {
+        if (name === "./skipper-campaign-database-binding")
+          return require("./skipper-campaign-database-binding-fixture.cjs")(env);
+
         if (name === "server-only") return {};
 
         if (

@@ -1,3 +1,8 @@
+
+import {
+  captureCampaignDatabaseBinding,
+  campaignDatabaseBindingIsCurrent,
+} from "./skipper-campaign-database-binding";
 import "server-only";
 
 import { createHash } from "node:crypto";
@@ -230,7 +235,7 @@ export async function persistSkipperCampaignIncoming(
   if (!adminUsername) return reject();
 
   const config = configuration();
-  const databaseUrl = process.env.DATABASE_URL;
+  const databaseUrl = captureCampaignDatabaseBinding();
 
   if (
     normalizeCorrespondenceAddress(config.mailbox)
@@ -263,7 +268,7 @@ export async function persistSkipperCampaignIncoming(
       !enabled() ||
       (process.env.ADMIN_USERNAME ?? "").trim()
         !== adminUsername ||
-      !sameRecord(configuration(), config) || process.env.DATABASE_URL !== databaseUrl
+      !sameRecord(configuration(), config) || !campaignDatabaseBindingIsCurrent(databaseUrl)
     ) reject();
   }
 

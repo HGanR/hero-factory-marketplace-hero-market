@@ -81,7 +81,7 @@ function harness(o={}){
  "./skipper-campaign-reply-draft":{async draftSkipperCampaignReply(c,signal){boundary("draft");assert.equal(c,claim);if(o.draftFailure)throw Error("DRAFT_UNAVAILABLE");return Object.freeze({status:"drafted",claimId:CLAIM,incomingId:ID,executionRunId:RUN,memberId:101,persistedAuthorityRevalidated:true,replyAuthorized:false,transmissionAuthorized:false,notificationAuthorized:false,delegationAuthorized:false,automaticRetryAllowed:false,...o.draftResult});}}
  };
  const mod={exports:{}},shared={exports:{}},disp={exports:{}},classifier={exports:{}},prep={exports:{}};
- const requireDependency=id=>{if(!Object.hasOwn(deps,id))throw Error("Unexpected dependency "+id);return deps[id];};
+ const requireDependency=id=>{if(id==="./skipper-campaign-database-binding")return require("./skipper-campaign-database-binding-fixture.cjs")(env);if(!Object.hasOwn(deps,id))throw Error("Unexpected dependency "+id);return deps[id];};
  new Function("require","module","exports","process",locked)(requireDependency,shared,shared.exports,{env});
  deps["./skipper-campaign-reply-locked-content"]=shared.exports;
  new Function("require","module","exports","process",compiled)(requireDependency,mod,mod.exports,{env});
@@ -200,3 +200,77 @@ test("dispatch-only reader uses the exact own-intent checker and shared transpor
 for(const o of [{dispatchReconciliation:{unresolvedAttemptsPresent:true}},{dispatchReconciliation:{runId:CLAIM}},{grantFailure:true},{noRecipient:true},{scope:{expiresAt:1}},{env:{[DISPATCH_FLAG]:"false"}},{substitute:true}])test("dispatch content fail-closed "+JSON.stringify(o),async()=>{await assert.rejects(harness(o).dispatch());});
 test("foreign own intent rejected before DB",async()=>{const h=harness();await assert.rejects(h.dispatch(Object.freeze({...INTENT,claimId:RUN})));assert.equal(h.calls.length,0);});
 for(const stage of ["dispatchReconcile","grant","read","decrypt","dispatchCallback"])test("dispatch authorization loss at "+stage,async()=>{const h=harness({boundary(s,e){if(s===stage)e[DISPATCH_FLAG]="false";}});await assert.rejects(h.dispatch());});
+
+// Dedicated validation-mode substitution security.
+const validationModeKey =
+  "SKIPPER_CAMPAIGN_VALIDATION_MODE";
+
+const validationUrlKey =
+  "SKIPPER_CAMPAIGN_VALIDATION_DATABASE_URL";
+
+const validationTestUrl =
+  "mysql://3NgLFcqZxAxMK2Q.skipper_app:synthetic-password@" +
+  "gateway01.us-east-1.prod.aws.tidbcloud.com:4000/skipper_validation";
+
+function dedicatedValidationEnv() {
+  return {
+    DATABASE_URL: undefined,
+    VERCEL_ENV: "preview",
+    [validationModeKey]: "true",
+    [validationUrlKey]: validationTestUrl
+  };
+}
+
+const validationSubstitutions = {
+  password(e) {
+    e[validationUrlKey] =
+      validationTestUrl.replace(
+        "synthetic-password",
+        "substituted-password"
+      );
+  },
+  schema(e) {
+    e[validationUrlKey] =
+      validationTestUrl.replace(
+        "/skipper_validation",
+        "/hero-market"
+      );
+  },
+  disabled(e) {
+    e[validationModeKey] = "false";
+  },
+  removed(e) {
+    delete e[validationModeKey];
+    delete e[validationUrlKey];
+  },
+  production(e) {
+    e.VERCEL_ENV = "production";
+  }
+};
+
+
+test("dedicated validation mode permits verified recovery",
+async () => {
+  const h = harness({env: dedicatedValidationEnv()});
+  const r = await h.run();
+  assert.equal(r.commitConfirmed, true);
+  assert.equal(r.transmissionAuthorized, false);
+});
+
+for (const [reason, mutate] of
+  Object.entries(validationSubstitutions)) {
+
+  test("validation substitution blocks content recovery: " +
+    reason, async () => {
+
+    const h = harness({
+      env: dedicatedValidationEnv(),
+      boundary(s,e) {
+        if (s === "recipient") mutate(e);
+      }
+    });
+
+    await assert.rejects(h.run());
+    assert.ok(!h.calls.includes("decrypt"));
+  });
+}

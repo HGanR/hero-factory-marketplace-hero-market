@@ -1,3 +1,8 @@
+
+import {
+  captureCampaignDatabaseBinding,
+  campaignDatabaseBindingIsCurrent,
+} from "./skipper-campaign-database-binding";
 import "server-only";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
@@ -88,7 +93,7 @@ async function withContent<T extends object>(
       !/^[a-f0-9]{64}$/.test(claim.incomingId)) return reject();
   const admin = (process.env.ADMIN_USERNAME ?? "").trim();
   if (!admin) return reject();
-  const databaseUrl = process.env.DATABASE_URL;
+  const databaseBinding = captureCampaignDatabaseBinding();
   const deadline = AbortSignal.timeout(ownIntent ? 45000 : 10000);
   const signal = parentSignal ? AbortSignal.any([parentSignal,deadline]) : deadline;
   const guard = createSkipperCampaignReplyMailboxGuard(signal);
@@ -99,7 +104,7 @@ async function withContent<T extends object>(
   let expiresAt: number | undefined;
   function current() {
     signal.throwIfAborted();
-    if (!enabled() || process.env.DATABASE_URL !== databaseUrl || (ownIntent && process.env.SKIPPER_CAMPAIGN_REPLY_DISPATCH_ENABLED !== "true") ||
+    if (!enabled() || !campaignDatabaseBindingIsCurrent(databaseBinding) || (ownIntent && process.env.SKIPPER_CAMPAIGN_REPLY_DISPATCH_ENABLED !== "true") ||
         (process.env.ADMIN_USERNAME ?? "").trim() !== admin ||
         (expiresAt !== undefined && expiresAt <= Math.floor(Date.now()/1000))) reject();
     guard!.assertIdentity(claim.mailboxKey,claim.agentId);

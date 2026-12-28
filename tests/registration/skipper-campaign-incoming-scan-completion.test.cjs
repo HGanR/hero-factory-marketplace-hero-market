@@ -42,6 +42,7 @@ const FLAGS = [
   "SKIPPER_CAMPAIGN_INCOMING_DISCOVERY_ENABLED",
   "SKIPPER_CAMPAIGN_INCOMING_THREAD_PROCESSING_ENABLED",
   "SKIPPER_CAMPAIGN_INCOMING_SCAN_CHECKPOINT_ENABLED",
+  "SKIPPER_CAMPAIGN_INCOMING_SUPPRESSION_ENABLED",
 ];
 
 const DENIED = Object.freeze({
@@ -75,6 +76,14 @@ function compile(name) {
 }
 
 function load(code, dependencies, globals = {}) {
+  if (globals.process?.env) {
+    dependencies = {
+      ...dependencies,
+      "./skipper-campaign-database-binding":
+        require("./skipper-campaign-database-binding-fixture.cjs")(globals.process.env),
+    };
+  }
+
   const module = { exports: {} };
 
   const execute = new Function(
@@ -573,6 +582,50 @@ function harness(options = {}) {
       "./skipper-campaign-incoming-scan-progress-policy": {
         planSkipperCampaignIncomingScanProgress:
           unexpected,
+      },
+
+      "./skipper-campaign-incoming-suppression": {
+        screenLockedSkipperCampaignIncomingSuppression:
+          unexpected,
+
+        async assertLockedSkipperCampaignIncomingSuppressionCoverage(
+          tx, runId, reviewedScope, signal
+        ) {
+          assert.equal(tx, transaction);
+          assert.equal(runId, RUN);
+          assert.ok(signal instanceof AbortSignal);
+          signal.throwIfAborted();
+
+          assert.equal(reviewedScope.status, "selected");
+          assert.equal(
+            reviewedScope.campaignRequestId,
+            selectedScope.campaignRequestId
+          );
+
+          if (
+            state.env.SKIPPER_CAMPAIGN_INCOMING_SUPPRESSION_ENABLED !== "true"
+          ) {
+            throw new Error("Suppression coverage disabled");
+          }
+
+          if (options.coverageFailure === true) {
+            throw new Error("Suppression coverage unavailable");
+          }
+
+          if (has(options, "coverageResult")) {
+            return options.coverageResult;
+          }
+
+          return Object.freeze({
+            campaignRunId: runId,
+            campaignRequestId:
+              reviewedScope.campaignRequestId,
+            suppressionCoverageVerified: true,
+            commitConfirmed: false,
+            automaticRetryAllowed: false,
+            ...DENIED,
+          });
+        },
       },
 
       "./skipper-campaign-incoming-scan-persistence-evidence": {
@@ -1275,4 +1328,78 @@ test("committed scan cannot be completed again using stale claim", async () => {
 
   assert.equal(h.state.commits, 1);
   assert.equal(h.state.mutations, 1);
+});
+
+
+test("missing suppression coverage blocks completion", async () => {
+  await rejectWithoutMutation(
+    harness({ coverageResult: null })
+  );
+});
+
+test("unavailable suppression coverage blocks completion", async () => {
+  await rejectWithoutMutation(
+    harness({ coverageFailure: true })
+  );
+});
+
+for (const [name, overrides] of [
+  ["unverified coverage", {
+    suppressionCoverageVerified: false
+  }],
+  ["incorrect campaign request", {
+    campaignRequestId: OLD_RUN
+  }],
+  ["incorrect campaign run", {
+    campaignRunId: OLD_RUN
+  }],
+  ["premature commit confirmation", {
+    commitConfirmed: true
+  }],
+  ["automatic retry authorization", {
+    automaticRetryAllowed: true
+  }],
+  ["reply authorization", {
+    replyAuthorized: true
+  }],
+  ["notification authorization", {
+    notificationAuthorized: true
+  }],
+  ["transmission authorization", {
+    transmissionAuthorized: true
+  }],
+  ["ownership release authorization", {
+    ownershipReleaseAllowed: true
+  }]
+]) {
+  test(`suppression coverage rejects ${name}`, async () => {
+    const coverage = Object.freeze({
+      campaignRunId: RUN,
+      campaignRequestId: REQUEST,
+      suppressionCoverageVerified: true,
+      commitConfirmed: false,
+      automaticRetryAllowed: false,
+      ...DENIED,
+      ...overrides,
+    });
+
+    await rejectWithoutMutation(
+      harness({ coverageResult: coverage })
+    );
+  });
+}
+
+test("mutable suppression evidence blocks completion", async () => {
+  await rejectWithoutMutation(
+    harness({
+      coverageResult: {
+        campaignRunId: RUN,
+        campaignRequestId: REQUEST,
+        suppressionCoverageVerified: true,
+        commitConfirmed: false,
+        automaticRetryAllowed: false,
+        ...DENIED,
+      }
+    })
+  );
 });

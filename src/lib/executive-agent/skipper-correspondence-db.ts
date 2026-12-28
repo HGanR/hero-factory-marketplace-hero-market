@@ -10,8 +10,26 @@ import {
   mysql2ConnectionOptionsFromUrl,
 } from "@/lib/db/mysql2-connection-options";
 
+import {
+  CAMPAIGN_VALIDATION_MODE_ENV,
+  CAMPAIGN_VALIDATION_DATABASE_ENV,
+  resolveCampaignValidationConfig,
+} from "./skipper-campaign-validation-config";
+
+import {
+  CAMPAIGN_IDENTITY_QUERY,
+  CAMPAIGN_TLS_QUERY,
+  verifyCampaignDatabaseIdentity,
+} from "./skipper-campaign-validation-identity";
+
+import {
+  captureCampaignDatabaseBinding,
+  campaignDatabaseBindingIsCurrent,
+} from "./skipper-campaign-database-binding";
+
 export const SKIPPER_DB_CONNECT_TIMEOUT_MS = 5_000;
 export const SKIPPER_DB_CLEANUP_TIMEOUT_MS = 5_000;
+export const SKIPPER_DB_SESSION_TIMEOUT_MS = 5_000;
 
 type DestroyableTransport = {
   destroy(): unknown;
@@ -35,6 +53,40 @@ function activeTransport(
 
 function createSkipperDb(conn: PromiseConnection) {
   return drizzle(conn, { schema, mode: "default" });
+}
+
+function databaseConnectionUnavailable(): Error {
+  return new Error(
+    "SKIPPER database connection unavailable."
+  );
+}
+
+function initializeDatabaseBoundary<T>(
+  operation: () => T
+): T {
+  try {
+    return operation();
+  } catch {
+    throw databaseConnectionUnavailable();
+  }
+}
+
+async function awaitDatabaseInitialization<T>(
+  operation: () => Promise<T>,
+  signal: AbortSignal
+): Promise<T> {
+  signal.throwIfAborted();
+
+  try {
+    return await awaitWithCancellation(
+      operation(),
+      signal
+    );
+  } catch {
+    signal.throwIfAborted();
+
+    throw databaseConnectionUnavailable();
+  }
 }
 
 function awaitWithCancellation<T>(
@@ -79,13 +131,34 @@ export async function withSkipperCorrespondenceDb<T>(
 ): Promise<T> {
   signal.throwIfAborted();
 
-  const url = process.env.DATABASE_URL;
+  const validationRequested =
+    process.env[CAMPAIGN_VALIDATION_MODE_ENV] !== undefined ||
+    process.env[CAMPAIGN_VALIDATION_DATABASE_ENV] !== undefined;
 
-  if (!url) {
-    throw new Error("SKIPPER database unavailable.");
-  }
+  const databaseBinding = captureCampaignDatabaseBinding();
+  const originalGeneralUrl = process.env.DATABASE_URL;
 
-  const options = mysql2ConnectionOptionsFromUrl(url);
+  const assertDatabaseConfigurationUnchanged = () => {
+    if (!campaignDatabaseBindingIsCurrent(databaseBinding)) {
+      throw new Error(
+        "SKIPPER database configuration changed."
+      );
+    }
+  };
+
+  const options = validationRequested
+    ? resolveCampaignValidationConfig(process.env)
+    : (() => {
+        if (!originalGeneralUrl) {
+          throw new Error("SKIPPER database unavailable.");
+        }
+
+        return initializeDatabaseBoundary(
+          () => mysql2ConnectionOptionsFromUrl(
+            originalGeneralUrl
+          )
+        );
+      })();
 
   // Preserve local non-production connection compatibility.
   // Production correspondence requires authenticated TLS.
@@ -129,14 +202,14 @@ export async function withSkipperCorrespondenceDb<T>(
   ]);
 
   handshakeSignal.throwIfAborted();
+  assertDatabaseConfigurationUnchanged();
 
-  const core = mysql.createConnection(connectionOptions);
+  const core = initializeDatabaseBoundary(
+    () => mysql.createConnection(connectionOptions)
+  );
 
   let initialTransport: DestroyableTransport | undefined;
   let disposed = false;
-
-  // Transport errors must not become unhandled emitter errors.
-  core.on("error", () => {});
 
   const dispose = () => {
     if (disposed) return;
@@ -161,8 +234,16 @@ export async function withSkipperCorrespondenceDb<T>(
     }
   };
 
+  let operationCompleted = false;
+
   try {
-    initialTransport = activeTransport(core);
+    initializeDatabaseBoundary(
+      () => core.on("error", () => {})
+    );
+
+    initialTransport = initializeDatabaseBoundary(
+      () => activeTransport(core)
+    );
 
     signal.addEventListener("abort", onAbort, {
       once: true,
@@ -174,13 +255,17 @@ export async function withSkipperCorrespondenceDb<T>(
 
     handshakeSignal.throwIfAborted();
 
-    const connection = core.promise();
+    const connection = initializeDatabaseBoundary(
+      () => core.promise()
+    );
 
-    connection.on("error", () => {});
+    initializeDatabaseBoundary(
+      () => connection.on("error", () => {})
+    );
 
     try {
-      await awaitWithCancellation(
-        connection.connect(),
+      await awaitDatabaseInitialization(
+        () => connection.connect(),
         handshakeSignal
       );
 
@@ -193,22 +278,96 @@ export async function withSkipperCorrespondenceDb<T>(
     }
 
     signal.throwIfAborted();
+    assertDatabaseConfigurationUnchanged();
+
+    if (validationRequested) {
+
+      const identitySignal = AbortSignal.any([
+        signal,
+        AbortSignal.timeout(SKIPPER_DB_CONNECT_TIMEOUT_MS),
+      ]);
+
+      identitySignal.addEventListener("abort", onAbort, {
+        once: true,
+      });
+
+      try {
+        identitySignal.throwIfAborted();
+
+        const [identityRows] = await awaitDatabaseInitialization(
+          () => connection.query(CAMPAIGN_IDENTITY_QUERY),
+          identitySignal
+        );
+
+        identitySignal.throwIfAborted();
+        assertDatabaseConfigurationUnchanged();
+
+        const [tlsRows] = await awaitDatabaseInitialization(
+          () => connection.query(CAMPAIGN_TLS_QUERY),
+          identitySignal
+        );
+
+        identitySignal.throwIfAborted();
+
+        verifyCampaignDatabaseIdentity(
+          identityRows,
+          tlsRows
+        );
+
+        assertDatabaseConfigurationUnchanged();
+      } finally {
+        identitySignal.removeEventListener(
+          "abort",
+          onAbort
+        );
+      }
+    }
+
+    assertDatabaseConfigurationUnchanged();
 
     // Keep DATETIME comparisons and authorization
     // timestamp conversions consistently in UTC.
-    await awaitWithCancellation(
-      connection.query("SET SESSION time_zone = '+00:00'"),
-      signal
-    );
+    const sessionSignal = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(SKIPPER_DB_SESSION_TIMEOUT_MS),
+    ]);
+
+    sessionSignal.addEventListener("abort", onAbort, {
+      once: true,
+    });
+
+    try {
+      sessionSignal.throwIfAborted();
+
+      await awaitDatabaseInitialization(
+        () => connection.query("SET SESSION time_zone = '+00:00'"),
+        sessionSignal
+      );
+
+      sessionSignal.throwIfAborted();
+      assertDatabaseConfigurationUnchanged();
+    } finally {
+      sessionSignal.removeEventListener("abort", onAbort);
+    }
 
     signal.throwIfAborted();
+
+    assertDatabaseConfigurationUnchanged();
+
+    const db = initializeDatabaseBoundary(
+      () => createSkipperDb(connection)
+    );
 
     const result = await awaitWithCancellation(
-      run(createSkipperDb(connection)),
+      run(db),
       signal
     );
 
+    assertDatabaseConfigurationUnchanged();
+
     signal.throwIfAborted();
+
+    operationCompleted = true;
 
     return result;
   } finally {
@@ -219,6 +378,14 @@ export async function withSkipperCorrespondenceDb<T>(
       onAbort
     );
 
-    dispose();
+    try {
+      dispose();
+    } catch {
+      // Preserve the original operation failure.
+      // Never propagate raw transport cleanup errors.
+      if (operationCompleted) {
+        throw databaseConnectionUnavailable();
+      }
+    }
   }
 }

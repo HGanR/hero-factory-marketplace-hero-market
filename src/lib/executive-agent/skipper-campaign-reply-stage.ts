@@ -1,3 +1,8 @@
+
+import {
+  captureCampaignDatabaseBinding,
+  campaignDatabaseBindingIsCurrent,
+} from "./skipper-campaign-database-binding";
 import "server-only";
 import { sql } from "drizzle-orm";
 import { isSkipperAuthorityGeneration } from "./skipper-authority-generation";
@@ -87,7 +92,7 @@ export async function runSkipperCampaignReplyStage(runId:string,parentSignal?:Ab
     parentSignal?.throwIfAborted();
     if (!campaignReplyStageConfigured() || !isSkipperAuthorityGeneration(runId)) return reject();
     const admin=(process.env.ADMIN_USERNAME??"").trim();
-    const databaseUrl=process.env.DATABASE_URL;
+    const databaseBinding = captureCampaignDatabaseBinding();
     const model=process.env.SKIPPER_COMMERCIAL_AI_MODEL, key=process.env.SKIPPER_COMMERCIAL_AI_API_KEY;
     if (!admin) return reject();
     const deadline=AbortSignal.timeout(170000);
@@ -97,7 +102,7 @@ export async function runSkipperCampaignReplyStage(runId:string,parentSignal?:Ab
     let window:Readonly<{expiresAt:number;notificationsEnabled:boolean}>|undefined;
     const current=()=>{
       signal.throwIfAborted();
-      if (!campaignReplyStageConfigured() || (process.env.ADMIN_USERNAME??"").trim()!==admin || process.env.DATABASE_URL!==databaseUrl ||
+      if (!campaignReplyStageConfigured() || (process.env.ADMIN_USERNAME??"").trim()!==admin || !campaignDatabaseBindingIsCurrent(databaseBinding) ||
           process.env.SKIPPER_COMMERCIAL_AI_MODEL!==model || process.env.SKIPPER_COMMERCIAL_AI_API_KEY!==key ||
           (window && (window.expiresAt<=Math.floor(Date.now()/1000) ||
             (window.notificationsEnabled && process.env.SKIPPER_CAMPAIGN_EXECUTIVE_NOTIFICATION_ENABLED!=="true")))) return reject();

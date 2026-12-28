@@ -47,6 +47,9 @@ function fixture(options = {}) {
   const generation = load("src/lib/executive-agent/skipper-authority-generation.ts", unexpected);
   const fingerprint = load("src/lib/executive-agent/skipper-governance-fingerprint.ts", name => {
     if (name === "./skipper-authority-generation") return generation;
+    if (name === "./skipper-campaign-scope") {
+      return load("src/lib/executive-agent/skipper-campaign-scope.ts", unexpected);
+    }
     return unexpected(name);
   });
 

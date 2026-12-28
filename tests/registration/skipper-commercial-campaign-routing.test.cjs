@@ -29,6 +29,9 @@ function compile(name, dependencies, env) {
     process: { env },
     AbortSignal,
     require(name) {
+      if (name === "./skipper-campaign-database-binding")
+        return require("./skipper-campaign-database-binding-fixture.cjs")(env);
+
       if (name === "server-only") return {};
 
       if (!Object.hasOwn(dependencies, name)) {
