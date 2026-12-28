@@ -124,7 +124,7 @@ function singleAddress(
  */
 export function validateSkipperCampaignMessageIdentity(
   input: unknown,
-  expected: CampaignConversationThread,
+  expected: Pick<CampaignConversationThread,"reservationId"|"providerThreadId"|"providerMessageId"|"providerAcceptedAtMs"|"recipientEmail"|"memberId"|"campaignRequestId"|"authorityGeneration">,
   metadata: CampaignThreadMetadata,
   candidateMessageId: string,
   mailbox: string

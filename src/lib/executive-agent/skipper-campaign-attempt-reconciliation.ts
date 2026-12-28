@@ -49,6 +49,39 @@ inspectLockedSkipperCampaignAttemptReconciliation(
   runId: string,
   signal?: AbortSignal
 ): Promise<CampaignAttemptReconciliationEvidence> {
+  return inspect(transaction,runId,signal);
+}
+
+export type CampaignReplyOwnIntent = Readonly<{
+  incomingId:string; attemptId:string; claimId:string; executionRunId:string; messageDigest:string;
+}>;
+
+/** Dispatch-only exception for the exact locked, unresolved intent of this
+ * run. Never use for discovery, recovery, disposition, scheduler release or
+ * retry. All registration attempts, unrelated reply attempts and orphan
+ * sent rows still block. Full binding is independently checked by dispatch. */
+export async function inspectLockedSkipperCampaignReplyDispatchReconciliation(
+  transaction: ReconciliationTransaction,
+  runId: string,
+  ownIntent: CampaignReplyOwnIntent,
+  signal: AbortSignal
+): Promise<CampaignAttemptReconciliationEvidence> {
+  if (!ownIntent || !Object.isFrozen(ownIntent) ||
+      !/^[a-f0-9]{64}$/.test(ownIntent.incomingId) ||
+      !/^[a-f0-9]{64}$/.test(ownIntent.messageDigest) ||
+      !isSkipperAuthorityGeneration(ownIntent.attemptId) ||
+      !isSkipperAuthorityGeneration(ownIntent.claimId) ||
+      ownIntent.executionRunId !== runId ||
+      ownIntent.attemptId === ownIntent.claimId || ownIntent.attemptId === runId) {
+    throw new Error("CAMPAIGN_REPLY_DISPATCH_INTENT_INVALID");
+  }
+  return inspect(transaction,runId,signal,ownIntent);
+}
+
+async function inspect(
+  transaction: ReconciliationTransaction, runId:string, signal?:AbortSignal,
+  ownIntent?:CampaignReplyOwnIntent
+): Promise<CampaignAttemptReconciliationEvidence> {
   signal?.throwIfAborted();
 
   if (!isSkipperAuthorityGeneration(runId)) {
@@ -98,6 +131,36 @@ inspectLockedSkipperCampaignAttemptReconciliation(
     throw new Error(
       "CAMPAIGN_RECONCILIATION_OWNERSHIP_MISMATCH"
     );
+  }
+
+  if (ownIntent) {
+    const [rows] = await transaction.execute(sql`
+      SELECT j.incomingId, j.attemptId, j.claimId, j.executionRunId, j.messageDigest
+      FROM skipper_campaign_reply_attempts j
+      INNER JOIN skipper_campaign_reply_queue q
+        ON BINARY q.incomingId = BINARY j.incomingId
+        AND BINARY q.claimId = BINARY j.claimId
+        AND BINARY q.executionRunId = BINARY j.executionRunId
+      WHERE BINARY j.incomingId = BINARY ${ownIntent.incomingId}
+        AND BINARY j.attemptId = BINARY ${ownIntent.attemptId}
+        AND BINARY j.claimId = BINARY ${ownIntent.claimId}
+        AND BINARY j.executionRunId = BINARY ${runId}
+        AND BINARY j.messageDigest = BINARY ${ownIntent.messageDigest}
+        AND j.journalVersion = 1 AND j.status = 'intent_recorded'
+        AND j.recordedAt <= UTC_TIMESTAMP(6)
+        AND j.providerAcceptedAt IS NULL
+        AND j.acceptedProviderMessageId IS NULL AND j.acceptedProviderThreadId IS NULL
+        AND q.status = 'processing' AND q.completedAt IS NULL
+        AND q.claimedAt IS NOT NULL AND q.claimedAt <= j.recordedAt
+      LIMIT 2 FOR UPDATE
+    `);
+    signal?.throwIfAborted();
+    if (!Array.isArray(rows) || rows.length !== 1 ||
+        !rows[0] || typeof rows[0] !== "object" || Array.isArray(rows[0]) ||
+        !["incomingId","attemptId","claimId","executionRunId","messageDigest"].every(key =>
+          Object.getOwnPropertyDescriptor(rows[0],key)?.value === ownIntent[key as keyof CampaignReplyOwnIntent])) {
+      throw new Error("CAMPAIGN_REPLY_DISPATCH_INTENT_UNCONFIRMED");
+    }
   }
 
   // Positive delivery evidence is required.
@@ -328,7 +391,7 @@ inspectLockedSkipperCampaignAttemptReconciliation(
   // to the reply checks when registration evidence is clear.
   let replyBlocked = false;
   if (unresolved.length === 0) {
-    const [replyAttempts] = await transaction.execute(sql`
+    const replyQuery = sql`
       SELECT 1 AS blocked
       FROM skipper_campaign_reply_attempts j
       WHERE NOT EXISTS (
@@ -393,6 +456,15 @@ inspectLockedSkipperCampaignAttemptReconciliation(
           AND j.acceptedProviderMessageId REGEXP '^[A-Za-z0-9_-]{1,191}$'
           AND j.acceptedProviderMessageId <> j.incomingProviderMessageId
           AND j.acceptedProviderMessageId <> j.originalProviderMessageId
+          AND NOT EXISTS (
+            SELECT 1 FROM skipper_campaign_incoming_correspondence other
+            WHERE BINARY other.mailboxKey = BINARY j.mailboxKey
+              AND BINARY other.providerMessageId = BINARY j.acceptedProviderMessageId
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM skipper_campaign_transmission_attempts original
+            WHERE BINARY original.providerMessageId = BINARY j.acceptedProviderMessageId
+          )
           AND BINARY j.acceptedProviderThreadId = BINARY j.providerThreadId
           AND j.providerThreadId REGEXP '^[A-Za-z0-9_-]{1,191}$'
           AND q.status = 'sent' AND q.claimedAt IS NOT NULL
@@ -401,8 +473,23 @@ inspectLockedSkipperCampaignAttemptReconciliation(
           AND q.completedAt <= UTC_TIMESTAMP(6)
           AND q.updatedAt = q.completedAt
       )
+    `;
+    // Only the already locked exact own intent can be excluded, with its
+    // complete identity and unresolved shape repeated in the predicate.
+    const otherReplies = ownIntent ? sql`${replyQuery}
+      AND NOT (
+        BINARY j.incomingId = BINARY ${ownIntent.incomingId}
+        AND BINARY j.attemptId = BINARY ${ownIntent.attemptId}
+        AND BINARY j.claimId = BINARY ${ownIntent.claimId}
+        AND BINARY j.executionRunId = BINARY ${runId}
+        AND BINARY j.messageDigest = BINARY ${ownIntent.messageDigest}
+        AND j.status = 'intent_recorded' AND j.journalVersion = 1
+        AND j.providerAcceptedAt IS NULL
+        AND j.acceptedProviderMessageId IS NULL AND j.acceptedProviderThreadId IS NULL
+      )
       LIMIT 1 FOR UPDATE
-    `);
+    ` : sql`${replyQuery} LIMIT 1 FOR UPDATE`;
+    const [replyAttempts] = await transaction.execute(otherReplies);
     signal?.throwIfAborted();
     function blocked(rows: unknown): boolean {
       if (!Array.isArray(rows) || rows.length > 1) {

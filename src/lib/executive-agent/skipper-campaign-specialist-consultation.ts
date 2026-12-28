@@ -4,7 +4,7 @@ import { recoverSkipperCampaignReplyContent } from "./skipper-campaign-reply-con
 import { createSkipperCampaignReplyMailboxGuard } from "./skipper-campaign-reply-mailbox";
 import { invokeSkipperCommercialAi, isSkipperCommercialProviderConfigured } from "./skipper-commercial-ai-provider";
 import { requestsSkipperCampaignReplySuppression } from "./skipper-correspondence-suppression";
-import { classifyCampaignSpecialistTopic, selectCampaignSpecialistProfile, type CampaignSpecialistTopic } from "./workforce/workforce-campaign-specialist-profile";
+import { classifyCampaignSpecialistTopic, selectCampaignSpecialistProfile, selectLockedCampaignSpecialistProfile, type CampaignSpecialistTopic } from "./workforce/workforce-campaign-specialist-profile";
 
 type Claim = Parameters<typeof recoverSkipperCampaignReplyContent>[0];
 type Profile = Awaited<ReturnType<typeof selectCampaignSpecialistProfile>>;
@@ -48,7 +48,7 @@ function identity(claim: Claim, recovered: Recovered) {
   return classifyCampaignSpecialistTopic(recovered.content.subject,recovered.content.bodyText);
 }
 
-function evidence(claim: Claim, recovered: Recovered, profile: Profile, topic: CampaignSpecialistTopic) {
+function evidence(claim: Claim, recovered: Pick<Recovered,"authorityFingerprint"|"content">, profile: Profile, topic: CampaignSpecialistTopic) {
   return Object.freeze({claimId:claim.claimId,incomingId:claim.incomingId,executionRunId:claim.executionRunId,
     authorityGeneration:claim.authorityGeneration,authorityFingerprint:recovered.authorityFingerprint,
     contentDigest:createHash("sha256").update(JSON.stringify([recovered.content.subject,recovered.content.bodyText]),"utf8").digest("hex"),
@@ -129,4 +129,25 @@ export async function revalidateSkipperCampaignSpecialistEvidence(
   const profile = await selectCampaignSpecialistProfile(claim.authorizedBy,topic,signal);
   current();
   same(evidence(claim,recovered,profile,topic),prior);
+}
+
+/** Reconcile the exact specialist design under the dispatch transaction.
+ * The content/grant were already independently locked and decrypted by the
+ * reply reader. No nested DB transaction, new advisory or customer-data use. */
+export async function revalidateLockedSkipperCampaignSpecialistEvidence(
+  tx:Parameters<typeof selectLockedCampaignSpecialistProfile>[0],
+  claim:Claim,prior:CampaignSpecialistEvidence,
+  verified:Pick<Recovered,"authorityFingerprint"|"content">,signal:AbortSignal
+) {
+  const current = currentGuard(claim,signal);
+  current();
+  if (!Object.isFrozen(verified.content) || verified.content.id !== claim.incomingId ||
+      verified.content.authenticatedDecryptionConfirmed !== true ||
+      verified.content.untrustedContent !== true ||
+      requestsSkipperCampaignReplySuppression(verified.content.subject,verified.content.bodyText)) return reject();
+  const topic = classifyCampaignSpecialistTopic(verified.content.subject,verified.content.bodyText);
+  const profile = await selectLockedCampaignSpecialistProfile(tx,claim.authorizedBy,topic,signal);
+  current();
+  same(evidence(claim,verified,profile,topic),prior);
+  return current;
 }

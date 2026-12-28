@@ -8,10 +8,12 @@ const compile=name=>ts.transpileModule(fs.readFileSync(path.resolve(__dirname,".
 const compiled=compile("skipper-campaign-reply-content-recovery"),locked=compile("skipper-campaign-reply-locked-content"),disposition=compile("skipper-campaign-reply-disposition"),suppression=compile("skipper-correspondence-suppression"),preparation=compile("skipper-campaign-reply-preparation");
 const RUN="11111111-1111-4111-8111-111111111111", REQUEST="22222222-2222-4222-8222-222222222222", GENERATION="33333333-3333-4333-8333-333333333333", CLAIM="44444444-4444-4444-8444-444444444444";
 const ID="a".repeat(64), MAIL="skipper@example.test", KEY=createHash("sha256").update(MAIL).digest("hex");
+const INTENT=Object.freeze({incomingId:ID,claimId:CLAIM,executionRunId:RUN,attemptId:"55555555-5555-4555-8555-555555555555",messageDigest:"e".repeat(64)});
+const DISPATCH_FLAG="SKIPPER_CAMPAIGN_REPLY_DISPATCH_ENABLED";
 const DISPOSITION_FLAG="SKIPPER_CAMPAIGN_REPLY_DISPOSITION_ENABLED";
 const FLAGS=["CONTENT_RECOVERY","CLAIM_EXECUTION","MAILBOX","SCOPE","RECIPIENT","OWNERSHIP"].map(x=>"SKIPPER_CAMPAIGN_REPLY_"+x+"_ENABLED");
 function harness(o={}){
- const env={ADMIN_USERNAME:"executive",[DISPOSITION_FLAG]:"true",...Object.fromEntries(FLAGS.map(x=>[x,"true"])),...o.env};
+ const env={ADMIN_USERNAME:"executive",[DISPOSITION_FLAG]:"true",[DISPATCH_FLAG]:"true",...Object.fromEntries(FLAGS.map(x=>[x,"true"])),...o.env};
  const controller=new AbortController(),calls=[];
  const boundary=s=>{calls.push(s);o.boundary?.(s,env,controller);};
  const identity={mailboxKey:KEY,agentId:"skipper",providerMessageId:"message",providerThreadId:"thread",campaignRequestId:REQUEST};
@@ -21,7 +23,7 @@ function harness(o={}){
  const recipient=Object.freeze({...times,incomingId:ID,memberId:101,recipientEmail:"client@example.test",recipientVerified:true,messageOwnershipVerified:true,commitConfirmed:false,replyScope:{scope},ownership:{ownership:{...identity,ownerRecordId:ID,ownerKind:"campaign",...o.owner}},...o.recipient});
  const row={...identity,...times,id:ID,authorityGeneration:GENERATION,authorizedBy:1,memberId:101,incomingRunId:RUN,outboundReservationId:"skipper-"+"c".repeat(64),registrationAttemptId:CLAIM,originalProviderMessageId:"original",contentEncrypted:"synthetic",...o.row};
  const content=Object.freeze({...times,id:ID,providerMessageId:"message",providerThreadId:"thread",senderEmail:"client@example.test",recipientMailbox:MAIL,authenticatedDecryptionConfirmed:true,untrustedContent:true,replyAuthorized:false,transmissionAuthorized:false,notificationAuthorized:false,subject:"Question",bodyText:"synthetic message",...o.content});
- let durable={suppressed:false,status:"processing"},working={...durable};
+ let durable={suppressed:false,status:"processing"},working={...durable},transportSignal;
  const tx={async execute(q){
    if(q.text.includes("UPDATE skipper_correspondence_preferences")){
      boundary("suppress");assert.match(q.text,/suppressedAt IS NULL/);assert.match(q.text,/BINARY recipientEmail = BINARY/);
@@ -54,6 +56,10 @@ function harness(o={}){
    boundary("read");assert.match(q.text,/q.status = 'processing'/);assert.ok(q.values.includes(CLAIM));return [o.rows??[row],[]];
  }};
  const deps={
+ "./skipper-correspondence-db":{async withSkipperCorrespondenceDb(s,fn){
+   transportSignal=s;boundary("dispatchDb");working={...durable};
+   const result=await fn({transaction:cb=>cb(tx)});boundary("commit");return o.substitute?{...result}:result;
+ }},
  "server-only":{},"node:crypto":require("node:crypto"),
  "drizzle-orm":{sql:(strings,...values)=>({text:strings.join("?"),values})},
  "./skipper-commercial-db":{async withSkipperCommercialDb(fn){boundary("db");working={...durable};let r;try{r=await fn({transaction:cb=>cb(tx)});}catch(e){working={...durable};throw e;}durable={...working};boundary("commit");if(o.commitFailure)throw Error("UNCERTAIN_COMMIT");return o.substitute?{...r}:r;}},
@@ -61,7 +67,12 @@ function harness(o={}){
  "./skipper-campaign-reply-mailbox":{createSkipperCampaignReplyMailboxGuard:()=>({assertIdentity(k,a){assert.equal(k,KEY);assert.equal(a,"skipper");}})},
  "./skipper-google-config":{getSkipperGoogleConfig:()=>({mailbox:MAIL})},
  "./skipper-campaign-reply-recipient":{async inspectLockedSkipperCampaignReplyRecipient(t,r,i){assert.equal(t,tx);assert.equal(r,RUN);assert.equal(i,ID);boundary("recipient");return o.noRecipient||working.suppressed||working.status!=="processing"?null:recipient;}},
- "./skipper-campaign-attempt-reconciliation":{async inspectLockedSkipperCampaignAttemptReconciliation(){boundary("reconcile");return Object.freeze({runId:RUN,ownershipVerified:true,schedulerLockedInTransaction:true,unresolvedAttemptsPresent:false,transmissionAuthorized:false,...o.reconciliation});}},
+ "./skipper-campaign-attempt-reconciliation":{async inspectLockedSkipperCampaignAttemptReconciliation(){boundary("reconcile");return Object.freeze({runId:RUN,ownershipVerified:true,schedulerLockedInTransaction:true,unresolvedAttemptsPresent:false,transmissionAuthorized:false,...o.reconciliation});},
+ async inspectLockedSkipperCampaignReplyDispatchReconciliation(t,r,i,s){
+  assert.equal(t,tx);assert.equal(r,RUN);assert.equal(i,INTENT);assert.equal(s,transportSignal);
+  boundary("dispatchReconcile");
+  return Object.freeze({runId:RUN,ownershipVerified:true,schedulerLockedInTransaction:true,unresolvedAttemptsPresent:false,transmissionAuthorized:false,...o.dispatchReconciliation});
+ }},
  "./skipper-campaign-incoming-encryption-binding":{normalizeSkipperCampaignIncomingBinding:x=>Object.freeze(x)},
  "./skipper-campaign-incoming-content-envelope":{decryptSkipperCampaignIncomingContent(b,c,s,m){boundary("decrypt");assert.equal(b.id,ID);assert.equal(c,"synthetic");assert.equal(s,"client@example.test");assert.equal(m,MAIL);if(o.decryptFailure)throw Error("INVALID_CIPHERTEXT");return content;}},
  "./skipper-campaign-reply-grant-evidence":{async inspectLockedSkipperCampaignReplyGrant(t,s){assert.equal(t,tx);assert.equal(s,scope);boundary("grant");if(o.grantFailure)throw Error("INVALID_GRANT");return Object.freeze({requestFingerprint:"f".repeat(64),specialistConsultationRequired:s.specialistConsultationEnabled,grantVerified:true,transmissionAuthorized:false});}},
@@ -79,7 +90,10 @@ function harness(o={}){
  new Function("require","module","exports","process",disposition)(requireDependency,disp,disp.exports,{env});
  deps["./skipper-campaign-reply-disposition"]=disp.exports;
  new Function("require","module","exports","process",preparation)(requireDependency,prep,prep.exports,{env});
- return {calls,state:()=>({...durable}),run:()=>mod.exports.recoverSkipperCampaignReplyContent(claim,controller.signal),
+ return {calls,dispatch:(i=INTENT)=>shared.exports.withLockedSkipperCampaignReplyDispatch(claim,i,async(t,v,current,s)=>{
+   assert.equal(t,tx);assert.equal(s,transportSignal);assert.equal(v.content,content);assert.equal(v.outboundReservationId,row.outboundReservationId);assert.equal(v.providerAcceptedAtMs,row.providerAcceptedAtMs);
+   current();boundary("dispatchCallback");current();return Object.freeze({ready:true});
+ },controller.signal),state:()=>({...durable}),run:()=>mod.exports.recoverSkipperCampaignReplyContent(claim,controller.signal),
    screen:()=>disp.exports.screenSkipperCampaignReplyClaim(claim,controller.signal),
    review:()=>disp.exports.markSkipperCampaignReplyForReview(claim,controller.signal),
    prepare:()=>prep.exports.prepareSkipperCampaignReply(claim,controller.signal),
@@ -177,3 +191,12 @@ test("draft opt-out status must be independently verified; inconsistent status b
 for(const o of [{draftResult:{claimId:RUN}},{draftResult:{transmissionAuthorized:true}},{draftResult:{persistedAuthorityRevalidated:false}}])test("untrusted draft result is never delivered",async()=>{const h=harness(o);assert.equal((await h.prepare()).status,"review");assert.deepEqual(h.state(),REVIEW);});
 test("revocation during drafting retains processing claim for reconciliation",async()=>{const h=harness({draftFailure:true,boundary(s,e){if(s==="draft")e[DISPOSITION_FLAG]="false";}});await assert.rejects(h.prepare());assert.deepEqual(h.state(),START);assert.equal(h.calls.includes("queueUpdate"),false);});
 test("review mutation failure remains processing and is never retried",async()=>{const h=harness({draftFailure:true,queueMutation:{affectedRows:0}});await assert.rejects(h.prepare());assert.deepEqual(h.state(),START);assert.equal(h.calls.filter(s=>s==="queueUpdate").length,1);});
+
+test("dispatch-only reader uses the exact own-intent checker and shared transport signal",async()=>{
+ const h=harness({reconciliation:{unresolvedAttemptsPresent:true}});assert.equal((await h.dispatch()).ready,true);
+ assert.deepEqual(h.calls,["dispatchDb","recipient","dispatchReconcile","grant","read","decrypt","dispatchCallback","commit"]);
+ await assert.rejects(h.run());assert.ok(h.calls.includes("reconcile"));
+});
+for(const o of [{dispatchReconciliation:{unresolvedAttemptsPresent:true}},{dispatchReconciliation:{runId:CLAIM}},{grantFailure:true},{noRecipient:true},{scope:{expiresAt:1}},{env:{[DISPATCH_FLAG]:"false"}},{substitute:true}])test("dispatch content fail-closed "+JSON.stringify(o),async()=>{await assert.rejects(harness(o).dispatch());});
+test("foreign own intent rejected before DB",async()=>{const h=harness();await assert.rejects(h.dispatch(Object.freeze({...INTENT,claimId:RUN})));assert.equal(h.calls.length,0);});
+for(const stage of ["dispatchReconcile","grant","read","decrypt","dispatchCallback"])test("dispatch authorization loss at "+stage,async()=>{const h=harness({boundary(s,e){if(s===stage)e[DISPATCH_FLAG]="false";}});await assert.rejects(h.dispatch());});

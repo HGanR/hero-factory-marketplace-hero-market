@@ -11,6 +11,10 @@ const runId =
 const otherId =
   "44444444-4444-4444-8444-444444444444";
 
+const ownIntent = Object.freeze({
+ incomingId:"a".repeat(64),attemptId:"11111111-1111-4111-8111-111111111111",
+ claimId:"22222222-2222-4222-8222-222222222222",executionRunId:runId,messageDigest:"b".repeat(64)
+});
 const owner = Object.freeze({
   lockId: "skipper-commercial",
   ownerId: runId,
@@ -56,7 +60,11 @@ function fixture(options = {}) {
         ];
       }
 
-      if (index === 1) {
+      if (options.dispatch && index === 1) {
+        return [Object.hasOwn(options,"intentRows")?options.intentRows:[ownIntent]];
+      }
+      const stage = options.dispatch?index-1:index;
+      if (stage === 1) {
         return [
           Object.hasOwn(options, "unresolved")
             ? options.unresolved
@@ -64,8 +72,8 @@ function fixture(options = {}) {
         ];
       }
 
-      if (index === 2 || index === 3) {
-        const key = index === 2 ? "replyAttempts" : "orphaned";
+      if (stage === 2 || stage === 3) {
+        const key = stage === 2 ? "replyAttempts" : "orphaned";
         return [Object.hasOwn(options, key) ? options[key] : []];
       }
       throw new Error("Unexpected database query");
@@ -77,8 +85,8 @@ function fixture(options = {}) {
 
     "drizzle-orm": {
       sql: (strings, ...values) => ({
-        text: strings.join("?"),
-        values
+        text: strings.reduce((acc,part,i)=>acc+part+(i<values.length?(values[i]?.text??"?"):""),""),
+        values: values.flatMap(v=>v?.text?v.values:[v])
       })
     },
 
@@ -108,6 +116,9 @@ function fixture(options = {}) {
   return {
     queries,
 
+    dispatch(intent=ownIntent, signal=new AbortController().signal) {
+      return module.exports.inspectLockedSkipperCampaignReplyDispatchReconciliation(transaction,runId,intent,signal);
+    },
     run(identity = runId, signal) {
       return module.exports
         .inspectLockedSkipperCampaignAttemptReconciliation(
@@ -492,4 +503,27 @@ test("reply journal requires positive historical proof independently of current 
   assert.doesNotMatch(sql,/expiresAt|revokedAt|isApproved/);
   assert.match(f.queries[3].text,/q.status = 'sent'[\s\S]*?NOT EXISTS[\s\S]*?j.status = 'provider_accepted'/);
   assert.equal(f.queries[3].values.length,0);
+});
+
+test("own intent exclusion only after exact locked journal and queue proof",async()=>{
+ const f=fixture({dispatch:true});const r=await f.dispatch();
+ assert.equal(r.unresolvedAttemptsPresent,false);assert.equal(r.transmissionAuthorized,false);assert.equal(r.ownershipReleaseAllowed,false);
+ assert.equal(f.queries.length,5);
+ assert.match(f.queries[1].text,/INNER JOIN skipper_campaign_reply_queue q/);
+ assert.match(f.queries[1].text,/j.status = 'intent_recorded'/);
+ assert.match(f.queries[1].text,/q.status = 'processing'/);
+ assert.match(f.queries[1].text,/LIMIT 2 FOR UPDATE/);
+ const q=f.queries[3];
+ assert.match(q.text,/AND NOT \([\s\S]*?BINARY j.incomingId = BINARY \?[\s\S]*?BINARY j.attemptId = BINARY \?[\s\S]*?BINARY j.claimId = BINARY \?[\s\S]*?BINARY j.executionRunId = BINARY \?[\s\S]*?BINARY j.messageDigest = BINARY \?/);
+ assert.deepEqual(q.values,[ownIntent.incomingId,ownIntent.attemptId,ownIntent.claimId,runId,ownIntent.messageDigest]);
+ assert.equal(f.queries[2].values.length,0);assert.equal(f.queries[4].values.length,0);
+});
+for(const rows of [null,[],[{}],[ownIntent,ownIntent],[{...ownIntent,attemptId:otherId}],[{...ownIntent,messageDigest:"c".repeat(64)}]])test("wrong own intent proof "+JSON.stringify(rows),async()=>{
+ const f=fixture({dispatch:true,intentRows:rows});await assert.rejects(f.dispatch(),/CAMPAIGN_REPLY_DISPATCH_INTENT_UNCONFIRMED/);assert.equal(f.queries.length,2);
+});
+for(const key of ["unresolved","replyAttempts","orphaned"])test("other evidence still holds dispatch: "+key,async()=>{
+ const f=fixture({dispatch:true,[key]:[{blocked:1}]});assert.equal((await f.dispatch()).unresolvedAttemptsPresent,true);
+});
+for(const bad of [null,{},Object.freeze({...ownIntent,claimId:ownIntent.attemptId}),Object.freeze({...ownIntent,executionRunId:otherId}),Object.freeze({...ownIntent,messageDigest:"x"})])test("invalid own intent before DB "+JSON.stringify(bad),async()=>{
+ const f=fixture({dispatch:true});await assert.rejects(f.dispatch(bad),/CAMPAIGN_REPLY_DISPATCH_INTENT_INVALID/);assert.equal(f.queries.length,0);
 });

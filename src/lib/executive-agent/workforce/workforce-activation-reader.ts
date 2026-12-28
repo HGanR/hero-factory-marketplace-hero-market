@@ -21,7 +21,7 @@ import {
   type WorkforceActivationEvidenceDecision,
 } from "./workforce-activation-evidence";
 
-type Db = MySql2Database<typeof schema>;
+type Db = Pick<MySql2Database<typeof schema>,"select">;
 
 const GovernanceSchema = z.object({
   agentId: z.string().uuid().refine(isWorkforceAgentId),
@@ -51,7 +51,8 @@ function deny(
  */
 export async function readWorkforceActivationEvidence(
   db: Db,
-  rawGovernance: unknown
+  rawGovernance: unknown,
+  locked = false
 ): Promise<WorkforceActivationEvidenceDecision> {
   const parsed =
     GovernanceSchema.safeParse(rawGovernance);
@@ -71,7 +72,7 @@ export async function readWorkforceActivationEvidence(
   }
 
   try {
-    const rows = await db
+    const query = db
       .select({
         id: executiveAgentApprovals.id,
         adminUserId:
@@ -123,6 +124,7 @@ export async function readWorkforceActivationEvidence(
         )
       ))
       .limit(2);
+    const rows = await (locked ? query.for("update") : query);
 
     if (rows.length !== 1) {
       return deny("unresolved-activation-evidence");

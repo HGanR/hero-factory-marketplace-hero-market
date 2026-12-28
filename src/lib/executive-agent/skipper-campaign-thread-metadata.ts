@@ -63,7 +63,7 @@ function providerId(
  */
 export function validateSkipperCampaignThreadMetadata(
   input: unknown,
-  expected: CampaignConversationThread,
+  expected: Pick<CampaignConversationThread,"reservationId"|"providerThreadId"|"providerMessageId"|"providerAcceptedAtMs">,
   nowMs: number = Date.now()
 ): CampaignThreadMetadata | null {
   if (

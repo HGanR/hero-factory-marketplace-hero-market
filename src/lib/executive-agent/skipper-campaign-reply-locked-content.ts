@@ -1,12 +1,13 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
+import { withSkipperCorrespondenceDb } from "./skipper-correspondence-db";
 import { withSkipperCommercialDb } from "./skipper-commercial-db";
 import { isSkipperAuthorityGeneration } from "./skipper-authority-generation";
 import { createSkipperCampaignReplyMailboxGuard } from "./skipper-campaign-reply-mailbox";
 import { getSkipperGoogleConfig } from "./skipper-google-config";
 import { inspectLockedSkipperCampaignReplyRecipient } from "./skipper-campaign-reply-recipient";
-import { inspectLockedSkipperCampaignAttemptReconciliation } from "./skipper-campaign-attempt-reconciliation";
+import { inspectLockedSkipperCampaignAttemptReconciliation, inspectLockedSkipperCampaignReplyDispatchReconciliation, type CampaignReplyOwnIntent } from "./skipper-campaign-attempt-reconciliation";
 import { normalizeSkipperCampaignIncomingBinding } from "./skipper-campaign-incoming-encryption-binding";
 import { decryptSkipperCampaignIncomingContent } from "./skipper-campaign-incoming-content-envelope";
 import { inspectLockedSkipperCampaignReplyGrant } from "./skipper-campaign-reply-grant-evidence";
@@ -22,6 +23,8 @@ type Verified = Readonly<{
   expiresAt: number;
   incomingCiphertextDigest: string;
   originalProviderMessageId: string;
+  outboundReservationId: string;
+  providerAcceptedAtMs: number;
 }>;
 const flags = [
   "SKIPPER_CAMPAIGN_REPLY_CONTENT_RECOVERY_ENABLED",
@@ -52,6 +55,30 @@ export async function withLockedSkipperCampaignReplyContent<T extends object>(
   complete: (tx: Tx, verified: Verified, assertCurrent: () => void) => Promise<T>,
   parentSignal?: AbortSignal
 ): Promise<T> {
+  return withContent(claim,complete,parentSignal);
+}
+
+/** Internal dispatch-only boundary. All normal recovery checks remain
+ * unchanged, but the explicitly bound, independently locked own intent
+ * may be excluded from the global unresolved inspection. Provider I/O
+ * is bounded by the SAME signal as the DB transport/locks. Only trusted
+ * single-dispatch code may invoke this; never a route or user callback. */
+export async function withLockedSkipperCampaignReplyDispatch<T extends object>(
+  claim: Claim, ownIntent: CampaignReplyOwnIntent,
+  complete: (tx: Tx, verified: Verified, assertCurrent: () => void, signal:AbortSignal) => Promise<T>,
+  signal: AbortSignal
+): Promise<T> {
+  if (!ownIntent || !Object.isFrozen(ownIntent) || ownIntent.incomingId !== claim.incomingId ||
+      ownIntent.claimId !== claim.claimId || ownIntent.executionRunId !== claim.executionRunId ||
+      process.env.SKIPPER_CAMPAIGN_REPLY_DISPATCH_ENABLED !== "true") return reject();
+  return withContent(claim,complete,signal,ownIntent);
+}
+
+async function withContent<T extends object>(
+  claim:Claim,
+  complete:(tx:Tx,verified:Verified,assertCurrent:()=>void,signal:AbortSignal)=>Promise<T>,
+  parentSignal?:AbortSignal,ownIntent?:CampaignReplyOwnIntent
+):Promise<T> {
   parentSignal?.throwIfAborted();
   if (!enabled() || !claim || !Object.isFrozen(claim) ||
       claim.commitConfirmed !== true || claim.claimWrittenInTransaction !== true ||
@@ -61,7 +88,8 @@ export async function withLockedSkipperCampaignReplyContent<T extends object>(
       !/^[a-f0-9]{64}$/.test(claim.incomingId)) return reject();
   const admin = (process.env.ADMIN_USERNAME ?? "").trim();
   if (!admin) return reject();
-  const deadline = AbortSignal.timeout(10000);
+  const databaseUrl = process.env.DATABASE_URL;
+  const deadline = AbortSignal.timeout(ownIntent ? 45000 : 10000);
   const signal = parentSignal ? AbortSignal.any([parentSignal,deadline]) : deadline;
   const guard = createSkipperCampaignReplyMailboxGuard(signal);
   if (!guard) return reject();
@@ -71,13 +99,14 @@ export async function withLockedSkipperCampaignReplyContent<T extends object>(
   let expiresAt: number | undefined;
   function current() {
     signal.throwIfAborted();
-    if (!enabled() || (process.env.ADMIN_USERNAME ?? "").trim() !== admin ||
+    if (!enabled() || process.env.DATABASE_URL !== databaseUrl || (ownIntent && process.env.SKIPPER_CAMPAIGN_REPLY_DISPATCH_ENABLED !== "true") ||
+        (process.env.ADMIN_USERNAME ?? "").trim() !== admin ||
         (expiresAt !== undefined && expiresAt <= Math.floor(Date.now()/1000))) reject();
     guard!.assertIdentity(claim.mailboxKey,claim.agentId);
   }
   const observed: {receipt?: T} = {};
   current();
-  const result = await withSkipperCommercialDb(db => db.transaction(async tx => {
+  const run = async (tx:Tx) => {
     current();
     const recipient = await inspectLockedSkipperCampaignReplyRecipient(tx,claim.executionRunId,claim.incomingId,signal);
     current();
@@ -99,7 +128,9 @@ export async function withLockedSkipperCampaignReplyContent<T extends object>(
         owner.providerThreadId !== claim.providerThreadId) return reject();
     expiresAt = scope.expiresAt;
     current();
-    const reconciliation = await inspectLockedSkipperCampaignAttemptReconciliation(tx,claim.executionRunId,signal);
+    const reconciliation = ownIntent
+      ? await inspectLockedSkipperCampaignReplyDispatchReconciliation(tx,claim.executionRunId,ownIntent,signal)
+      : await inspectLockedSkipperCampaignAttemptReconciliation(tx,claim.executionRunId,signal);
     current();
     if (!Object.isFrozen(reconciliation) || reconciliation.runId !== claim.executionRunId ||
         reconciliation.ownershipVerified !== true || reconciliation.schedulerLockedInTransaction !== true ||
@@ -163,13 +194,17 @@ export async function withLockedSkipperCampaignReplyContent<T extends object>(
         content.transmissionAuthorized !== false || content.notificationAuthorized !== false) return reject();
     const verified = Object.freeze({content,grant,expiresAt:scope.expiresAt,
       incomingCiphertextDigest:createHash("sha256").update(ciphertext,"utf8").digest("hex"),
-      originalProviderMessageId:binding.originalProviderMessageId});
-    const receipt = await complete(tx,verified,current);
+      originalProviderMessageId:binding.originalProviderMessageId,
+      outboundReservationId:binding.outboundReservationId,providerAcceptedAtMs:binding.providerAcceptedAtMs});
+    const receipt = await complete(tx,verified,current,signal);
     current();
     if (!receipt || !Object.isFrozen(receipt)) return reject();
     observed.receipt = receipt;
     return receipt;
-  }),signal);
+  };
+  const result = ownIntent
+    ? await withSkipperCorrespondenceDb(signal,db=>db.transaction(run))
+    : await withSkipperCommercialDb(db=>db.transaction(run),signal);
   current();
   if (!observed.receipt || result !== observed.receipt) return reject();
   return result;

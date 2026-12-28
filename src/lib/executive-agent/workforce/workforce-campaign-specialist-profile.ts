@@ -1,6 +1,8 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
+import type { MySql2Database } from "drizzle-orm/mysql2";
+import type * as schema from "@/lib/db/schema";
 import { withSkipperCommercialDb } from "../skipper-commercial-db";
 import { parseSkipperDatabaseInteger } from "../skipper-database-integer";
 import { isSkipperAuthorityGeneration } from "../skipper-authority-generation";
@@ -41,10 +43,27 @@ export async function selectCampaignSpecialistProfile(
   adminUserId: number, topic: CampaignSpecialistTopic, signal: AbortSignal
 ): Promise<Profile> {
   signal.throwIfAborted();
+  if (!topics.some(([key])=>key===topic) || !Number.isSafeInteger(adminUserId) || adminUserId <= 0 || adminUserId > 2147483647) return reject();
+  return withSkipperCommercialDb(db=>readProfile(db,adminUserId,topic,signal,false),signal);
+}
+
+/** Caller must own the active reply dispatch transaction. Re-read and lock
+ * the selected design plus lifecycle/activation evidence before provider I/O. */
+export async function selectLockedCampaignSpecialistProfile(
+  tx:Pick<MySql2Database<typeof schema>,"execute"|"select">,
+  adminUserId:number,topic:CampaignSpecialistTopic,signal:AbortSignal
+):Promise<Profile> {
+  return readProfile(tx,adminUserId,topic,signal,true);
+}
+
+async function readProfile(
+  db:Pick<MySql2Database<typeof schema>,"execute"|"select">,
+  adminUserId:number,topic:CampaignSpecialistTopic,signal:AbortSignal,locked:boolean
+):Promise<Profile> {
+  signal.throwIfAborted();
   const pattern = topics.find(([key])=>key===topic)?.[1];
   if (!pattern || !Number.isSafeInteger(adminUserId) || adminUserId <= 0 || adminUserId > 2147483647) return reject();
-  return withSkipperCommercialDb(async db => {
-    const [rows] = await db.execute(sql`
+    const query = sql`
       SELECT a.id AS agentId, a.userId AS ownerId, a.name, a.description, a.agentRuntimeType,
         CASE WHEN OCTET_LENGTH(a.systemPrompt) <= 16384 THEN a.systemPrompt ELSE NULL END AS designPrompt,
         g.adminUserId, g.revision, g.creationApprovalId, g.activationApprovalId, g.lifecycleStatus,
@@ -60,7 +79,8 @@ export async function selectCampaignSpecialistProfile(
         AND p.targetId IS NULL AND p.status = 'executed'
         AND p.executedAt >= p.createdAt AND p.executedAt <= UTC_TIMESTAMP(6)
       ORDER BY BINARY a.id ASC LIMIT 65
-    `);
+    `;
+    const [rows] = await db.execute(locked ? sql`${query} FOR UPDATE` : query);
     signal.throwIfAborted();
     if (!Array.isArray(rows) || rows.length > 64) return reject();
     let previous = "";
@@ -92,7 +112,7 @@ export async function selectCampaignSpecialistProfile(
           row.designPrompt !== draft.systemPrompt || row.agentRuntimeType !== draft.agentRuntimeType) return reject();
       // Role relevance is selected locally from the approved design only.
       if (!pattern.test(design.role + "\n" + design.purpose)) continue;
-      const eligibility = await verifyCampaignSpecialistEligibility(db,adminUserId,id,signal);
+      const eligibility = await verifyCampaignSpecialistEligibility(db,adminUserId,id,signal,locked);
       signal.throwIfAborted();
       if (!eligibility || !Object.isFrozen(eligibility) || eligibility.agentId !== id ||
           eligibility.adminUserId !== adminUserId || eligibility.revision !== parseSkipperDatabaseInteger(row.revision) ||
@@ -107,5 +127,4 @@ export async function selectCampaignSpecialistProfile(
         role:design.role,purpose:design.purpose,duties:Object.freeze([...design.duties])});
     }
     return reject();
-  },signal);
 }

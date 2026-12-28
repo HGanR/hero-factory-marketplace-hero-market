@@ -1,15 +1,24 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { withLockedSkipperCampaignReplyContent, type CampaignReplyCommittedClaim } from "./skipper-campaign-reply-locked-content";
+import { withLockedSkipperCampaignReplyContent, withLockedSkipperCampaignReplyDispatch, type CampaignReplyCommittedClaim } from "./skipper-campaign-reply-locked-content";
 import { isSkipperGeneratedCampaignReplyDraft, type CampaignGeneratedReplyDraft } from "./skipper-campaign-reply-draft";
-import { revalidateSkipperCampaignSpecialistEvidence } from "./skipper-campaign-specialist-consultation";
+import { revalidateSkipperCampaignSpecialistEvidence, revalidateLockedSkipperCampaignSpecialistEvidence } from "./skipper-campaign-specialist-consultation";
 import { requestsSkipperCampaignReplySuppression } from "./skipper-correspondence-suppression";
 import { buildSkipperThreadedReply } from "./skipper-threaded-reply-mime";
 import { isSkipperAuthorityGeneration } from "./skipper-authority-generation";
 import { parseSkipperDatabaseInteger } from "./skipper-database-integer";
 import { withSkipperCommercialDb } from "./skipper-commercial-db";
 import { inspectLockedSkipperCampaignIncomingExecutionFence } from "./skipper-campaign-incoming-execution-fence";
+import { campaignRegistrationEnabled } from "./skipper-campaign-registration-claim";
+import { createSkipperCampaignReplyMailboxGuard } from "./skipper-campaign-reply-mailbox";
+import { getSkipperGoogleConfig } from "./skipper-google-config";
+import { getValidSkipperGoogleAccessToken } from "@/lib/agent-plugins/google-token";
+import { readSkipperBoundedJson } from "./skipper-bounded-json";
+import { validateSkipperCampaignThreadMetadata } from "./skipper-campaign-thread-metadata";
+import { validateSkipperCampaignMessageIdentity } from "./skipper-campaign-message-identity";
+import { deriveSkipperCampaignSubjectDigest } from "./skipper-campaign-message-subject";
+
 
 type Claim = CampaignReplyCommittedClaim;
 type Tx = Parameters<typeof inspectLockedSkipperCampaignIncomingExecutionFence>[0];
@@ -58,7 +67,8 @@ type Binding = Readonly<{
 export type CampaignReplyAttemptReceipt = Readonly<Binding & typeof restricted & {
   status:"intent_recorded"; commitConfirmed:true;
 }>;
-const fresh = new WeakSet<object>();
+// Keep the exact database target process-local; never put credentials in a receipt.
+const fresh = new WeakMap<object,string|undefined>();
 
 /** Use the existing text-only MIME builder. This request is deterministic,
  * has exactly one recipient, no attachment or arbitrary To/Cc/Bcc/headers,
@@ -124,17 +134,18 @@ export async function recordSkipperCampaignReplyAttempt(
       draft.providerMessageId !== claim.providerMessageId || draft.providerThreadId !== claim.providerThreadId ||
       draft.persistedAuthorityRevalidated !== true || draft.transmissionAuthorized !== false ||
       !digest.test(draft.authorityFingerprint) || !digest.test(draft.contentDigest)) return reject();
+  const databaseUrl = process.env.DATABASE_URL;
   const deadline = AbortSignal.timeout(30000);
   const signal = parentSignal ? AbortSignal.any([parentSignal,deadline]) : deadline;
   if (draft.specialistEvidence) await revalidateSkipperCampaignSpecialistEvidence(claim,draft.specialistEvidence,signal);
   signal.throwIfAborted();
-  if (!enabled()) return reject();
+  if (!enabled() || process.env.DATABASE_URL !== databaseUrl) return reject();
   const request = buildSkipperCampaignReplyAttemptRequest(draft);
   const binding = await withLockedSkipperCampaignReplyContent(claim,async (tx,verified,assertClaimCurrent)=>{
     function current() {
       assertClaimCurrent();
       signal.throwIfAborted();
-      if (!enabled()) reject();
+      if (!enabled() || process.env.DATABASE_URL !== databaseUrl) reject();
     }
     current();
     const {content,grant} = verified;
@@ -182,19 +193,19 @@ export async function recordSkipperCampaignReplyAttempt(
     return b;
   },signal);
   signal.throwIfAborted();
-  if (!enabled()) return reject();
+  if (!enabled() || process.env.DATABASE_URL !== databaseUrl) return reject();
   const receipt = Object.freeze({...binding,...restricted,status:"intent_recorded" as const,commitConfirmed:true as const});
-  fresh.add(receipt);
+  fresh.set(receipt,databaseUrl);
   return receipt;
 }
 
 /** INTERNAL accounting only, for a positive HTTP provider response received
- * by the future trusted single-dispatch coordinator. Syntactically valid
+ * by the private single-dispatch coordinator below. Syntactically valid
  * IDs alone are not evidence of a successful provider call. Never expose
  * through a request/API. The committed attempt must originate in this
  * process, and accounting itself can never cause a provider request.
  * Revocation/expiry after delivery must not erase positive acceptance. */
-export async function accountSkipperCampaignReplyAcceptance(
+async function accountSkipperCampaignReplyAcceptance(
   attempt: unknown, provider: unknown
 ) {
   if (!attempt || typeof attempt !== "object" || !fresh.has(attempt) ||
@@ -208,22 +219,24 @@ export async function accountSkipperCampaignReplyAcceptance(
   const accepted = Object.freeze({id,threadId});
   // An accounting error or uncertain commit requires human reconciliation.
   // Consume the process receipt before the first asynchronous boundary.
+  const databaseUrl = fresh.get(receipt);
   fresh.delete(receipt);
-  // Extract only the persisted binding, not capability flags/status.
-  const {status:_status,commitConfirmed:_commit,...rest} = receipt;
-  const {transmissionAuthorized:_transmission,replyAuthorized:_reply,notificationAuthorized:_notification,
-    ownershipReleaseAllowed:_release,automaticRetryAllowed:_retry,...fields} = rest;
-  const b:Binding = Object.freeze(fields);
+  const b = bindingFromReceipt(receipt);
   const signal = AbortSignal.timeout(10000);
+  const current = () => {
+    signal.throwIfAborted();
+    if (process.env.DATABASE_URL !== databaseUrl) return reject();
+  };
+  current();
   const observed:{result?:object} = {};
   const outcome = await withSkipperCommercialDb(db=>db.transaction(async tx=>{
     const fence = await inspectLockedSkipperCampaignIncomingExecutionFence(tx,b.executionRunId,"incoming_replies",signal);
-    signal.throwIfAborted();
+    current();
     if (!fence || !Object.isFrozen(fence) || fence.runId !== b.executionRunId || fence.stage !== "incoming_replies" ||
         fence.ownershipVerified !== true || fence.schedulerLockedInTransaction !== true ||
         fence.commitConfirmed !== false || fence.transmissionAuthorized !== false) return reject();
     await inspectAttempt(tx,b,"intent_recorded");
-    signal.throwIfAborted();
+    current();
     // Confirm the historical linkage, not current consent or standing authority.
     const [queue] = await tx.execute(sql`
       SELECT q.incomingId, q.claimId, q.executionRunId
@@ -270,12 +283,21 @@ export async function accountSkipperCampaignReplyAcceptance(
           OR (s.fingerprintVersion = 3 AND s.specialistConsultationEnabled = 0 AND j.specialistDigest IS NULL)
           OR (s.fingerprintVersion = 3 AND s.specialistConsultationEnabled = 1 AND j.specialistDigest IS NOT NULL)
         )
+        AND NOT EXISTS (
+          SELECT 1 FROM skipper_campaign_incoming_correspondence other
+          WHERE BINARY other.mailboxKey = BINARY q.mailboxKey
+            AND BINARY other.providerMessageId = BINARY ${accepted.id}
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM skipper_campaign_transmission_attempts original
+          WHERE BINARY original.providerMessageId = BINARY ${accepted.id}
+        )
         AND BINARY j.attemptId = BINARY ${b.attemptId} AND j.status = 'intent_recorded'
         AND q.status = 'processing' AND q.completedAt IS NULL
         AND q.claimedAt IS NOT NULL AND q.createdAt <= q.claimedAt AND q.claimedAt <= j.recordedAt
       LIMIT 2 FOR UPDATE
     `);
-    signal.throwIfAborted();
+    current();
     const q = row(queue);
     if (own(q,"incomingId") !== b.incomingId || own(q,"claimId") !== b.claimId ||
         own(q,"executionRunId") !== b.executionRunId) return reject();
@@ -289,10 +311,10 @@ export async function accountSkipperCampaignReplyAcceptance(
         AND BINARY messageDigest = BINARY ${b.messageDigest} AND status = 'intent_recorded'
         AND providerAcceptedAt IS NULL AND acceptedProviderMessageId IS NULL AND acceptedProviderThreadId IS NULL
     `);
-    signal.throwIfAborted();
+    current();
     oneMutation(updated);
     await inspectAttempt(tx,b,"provider_accepted",accepted);
-    signal.throwIfAborted();
+    current();
     const [completed] = await tx.execute(sql`
       UPDATE skipper_campaign_reply_queue q
       SET q.status = 'sent', q.completedAt = UTC_TIMESTAMP(6), q.updatedAt = UTC_TIMESTAMP(6)
@@ -318,7 +340,7 @@ export async function accountSkipperCampaignReplyAcceptance(
             AND j.providerAcceptedAt <= UTC_TIMESTAMP(6)
         )
     `);
-    signal.throwIfAborted();
+    current();
     oneMutation(completed);
     const [confirmed] = await tx.execute(sql`
       SELECT q.incomingId, q.claimId, q.executionRunId, q.status,
@@ -332,7 +354,7 @@ export async function accountSkipperCampaignReplyAcceptance(
         AND BINARY j.attemptId = BINARY ${b.attemptId}
       LIMIT 2 FOR UPDATE
     `);
-    signal.throwIfAborted();
+    current();
     const final = row(confirmed);
     if (own(final,"incomingId") !== b.incomingId || own(final,"claimId") !== b.claimId ||
         own(final,"executionRunId") !== b.executionRunId || own(final,"status") !== "sent" ||
@@ -342,7 +364,209 @@ export async function accountSkipperCampaignReplyAcceptance(
     observed.result = result;
     return result;
   }),signal);
-  signal.throwIfAborted();
+  current();
   if (!observed.result || outcome !== observed.result) return reject();
   return Object.freeze({...outcome,commitConfirmed:true as const});
+}
+
+function bindingFromReceipt(receipt:CampaignReplyAttemptReceipt):Binding {
+  const {status:_status,commitConfirmed:_commit,...rest} = receipt;
+  const {transmissionAuthorized:_transmission,replyAuthorized:_reply,notificationAuthorized:_notification,
+    ownershipReleaseAllowed:_release,automaticRetryAllowed:_retry,...fields} = rest;
+  return Object.freeze(fields);
+}
+
+const dispatchFlags = [
+  "SKIPPER_CAMPAIGN_REPLY_DISPATCH_ENABLED",
+  "SKIPPER_CORRESPONDENCE_SYNC_ENABLED",
+  "SKIPPER_CAMPAIGN_THREAD_GATEWAY_ENABLED",
+  "SKIPPER_CAMPAIGN_MESSAGE_HEADER_GATEWAY_ENABLED",
+] as const;
+function dispatchEnabled() {
+  return enabled() && campaignRegistrationEnabled() &&
+    dispatchFlags.every(flag=>process.env[flag]==="true");
+}
+const headersToVerify = [
+  "From","Reply-To","Sender","To","Cc","Delivered-To","Message-ID","Subject",
+  "References","In-Reply-To","Auto-Submitted","Precedence","Return-Path","List-Id",
+  "List-Unsubscribe","X-Autoreply","X-Autorespond","X-Auto-Response-Suppress",
+  "X-Failed-Recipients","Resent-From","Resent-Sender","Resent-To","Resent-Cc","Resent-Bcc",
+] as const;
+type Acceptance = Readonly<{id:string;threadId:string}>;
+
+/** Single-dispatch reply gateway. No caller-supplied transport, OAuth token,
+ * raw MIME, provider response, URL or previous attempt receipt. A fresh
+ * committed intent is mandatory and never reused. All external I/O occurs
+ * with dedicated mailbox config and bounded signals. Thread/message
+ * consistency is checked immediately before the sole POST, under DB locks.
+ * Gmail cannot make thread changes atomic with the send: a new provider
+ * message can arrive after the last read. Never retry an uncertain outcome.
+ * No scheduler/API consumer until isolated validation and authorization. */
+export async function executeSkipperCampaignReplySingleTransmission(
+  claim:Claim,draft:unknown,parentSignal?:AbortSignal
+) {
+  parentSignal?.throwIfAborted();
+  if (!dispatchEnabled() || !isSkipperGeneratedCampaignReplyDraft(draft) ||
+      !claim || !Object.isFrozen(claim) || claim.commitConfirmed !== true ||
+      claim.claimWrittenInTransaction !== true || claim.transmissionAuthorized !== false) return reject();
+  const signal = parentSignal
+    ? AbortSignal.any([parentSignal,AbortSignal.timeout(90000)])
+    : AbortSignal.timeout(90000);
+  const guard = createSkipperCampaignReplyMailboxGuard(signal);
+  if (!guard) return reject();
+  const mailbox = getSkipperGoogleConfig().mailbox.trim().toLowerCase();
+  const mailboxGuard = guard;
+  const databaseUrl = process.env.DATABASE_URL;
+  const current = () => {
+    signal.throwIfAborted();
+    if (!dispatchEnabled() || process.env.DATABASE_URL !== databaseUrl) return reject();
+    mailboxGuard.assertIdentity(claim.mailboxKey,claim.agentId);
+  };
+  current();
+  // This also revalidates grant, recipient and specialist before consuming
+  // the unique intent. No provider token or metadata requested beforehand.
+  const attempt = await recordSkipperCampaignReplyAttempt(claim,draft,signal);
+  current();
+  if (!fresh.has(attempt) || !Object.isFrozen(attempt) || attempt.commitConfirmed !== true ||
+      attempt.status !== "intent_recorded") return reject();
+  const b = bindingFromReceipt(attempt);
+  const request = buildSkipperCampaignReplyAttemptRequest(draft);
+  if (request.messageDigest !== b.messageDigest) return reject();
+  const intent = Object.freeze({incomingId:b.incomingId,attemptId:b.attemptId,claimId:b.claimId,
+    executionRunId:b.executionRunId,messageDigest:b.messageDigest});
+  const state:{started:boolean;acceptance?:Acceptance;entered:boolean}={started:false,entered:false};
+  let boundaryFailed = false;
+  try {
+    const token = await getValidSkipperGoogleAccessToken(signal);
+    current();
+    if (typeof token !== "string" || token.length === 0 || token.length > 16384 ||
+        /[\s\x00-\x1f\x7f]/.test(token)) return reject();
+    const auth = "Bearer " + token;
+    async function metadata(url:string|URL,scopeSignal:AbortSignal,assertCurrent:()=>void,maxBytes:number){
+      assertCurrent();
+      const providerSignal = AbortSignal.any([scopeSignal,AbortSignal.timeout(10000)]);
+      providerSignal.throwIfAborted();
+      const response = await fetch(url,{method:"GET",headers:{Authorization:auth,Accept:"application/json"},
+        cache:"no-store",redirect:"error",signal:providerSignal});
+      try {
+        const result = await readSkipperBoundedJson(response,maxBytes,providerSignal);
+        assertCurrent();
+        return result;
+      } catch {
+        if (response.body && !response.body.locked) void response.body.cancel().catch(()=>{});
+        return reject();
+      }
+    }
+    // Confirm the specific authenticated mailbox before taking the final
+    // locks. OAuth helper also uses the dedicated mailbox, never fallback.
+    const profile = await metadata("https://gmail.googleapis.com/gmail/v1/users/me/profile",signal,current,65536);
+    if (typeof own(profile,"emailAddress") !== "string" ||
+        (own(profile,"emailAddress") as string).trim().toLowerCase() !== mailbox) return reject();
+
+    await withLockedSkipperCampaignReplyDispatch(claim,intent,async(tx,verified,assertClaimCurrent,lockedSignal)=>{
+      if (state.entered) return reject();
+      state.entered=true;
+      const check = () => {current();assertClaimCurrent();lockedSignal.throwIfAborted();};
+      check();
+      await inspectAttempt(tx,b,"intent_recorded");
+      check();
+      const {content,grant}=verified;
+      if (requestsSkipperCampaignReplySuppression(content.subject,content.bodyText) ||
+          content.senderEmail !== draft.recipientEmail || content.recipientMailbox !== mailbox ||
+          content.internetMessageId !== draft.internetMessageId || content.subject !== draft.originalSubject ||
+          content.id !== b.incomingId || content.providerMessageId !== b.incomingProviderMessageId ||
+          content.providerThreadId !== b.providerThreadId ||
+          hash(content.senderEmail) !== b.recipientDigest ||
+          hash(JSON.stringify([content.subject,content.bodyText])) !== b.contentDigest ||
+          verified.incomingCiphertextDigest !== b.incomingCiphertextDigest ||
+          verified.originalProviderMessageId !== b.originalProviderMessageId ||
+          grant.requestFingerprint !== b.authorityFingerprint ||
+          grant.specialistConsultationRequired !== Boolean(draft.specialistEvidence) ||
+          (draft.specialistEvidence ? hash(JSON.stringify(draft.specialistEvidence)) : null) !== b.specialistDigest ||
+          buildSkipperCampaignReplyAttemptRequest(draft).messageDigest !== b.messageDigest) return reject();
+
+      // Recheck the approved specialist under this same transaction, not
+      // through the generic recovery path (which must hold on our intent).
+      const specialistCurrent = draft.specialistEvidence
+        ? await revalidateLockedSkipperCampaignSpecialistEvidence(tx,claim,draft.specialistEvidence,
+            {content,authorityFingerprint:grant.requestFingerprint},lockedSignal)
+        : undefined;
+      const finalCheck = () => {check();specialistCurrent?.();};
+      finalCheck();
+      const expected = Object.freeze({reservationId:verified.outboundReservationId,
+        providerMessageId:b.originalProviderMessageId,providerThreadId:b.providerThreadId,
+        providerAcceptedAtMs:verified.providerAcceptedAtMs,recipientEmail:content.senderEmail,
+        memberId:b.memberId,campaignRequestId:b.campaignRequestId,authorityGeneration:b.authorityGeneration});
+
+      // Metadata only. Verify the exact incoming sender, subject and RFC
+      // Message-ID with the existing conservative identity validator.
+      const messageUrl = new URL("https://gmail.googleapis.com/gmail/v1/users/me/messages/"+encodeURIComponent(b.incomingProviderMessageId));
+      messageUrl.searchParams.set("format","metadata");
+      messageUrl.searchParams.set("fields","id,threadId,internalDate,labelIds,payload(headers(name,value))");
+      for(const name of headersToVerify)messageUrl.searchParams.append("metadataHeaders",name);
+      const header = await metadata(messageUrl,lockedSignal,finalCheck,262144);
+
+      // Last provider read: any later (or ambiguously simultaneous) message
+      // in this thread, including a manual reply, makes this draft stale.
+      const threadUrl = new URL("https://gmail.googleapis.com/gmail/v1/users/me/threads/"+encodeURIComponent(b.providerThreadId));
+      threadUrl.searchParams.set("format","metadata");
+      threadUrl.searchParams.set("fields","id,messages(id,threadId,internalDate,labelIds)");
+      const thread = await metadata(threadUrl,lockedSignal,finalCheck,262144);
+      const threadEvidence = validateSkipperCampaignThreadMetadata(thread,expected);
+      if (!threadEvidence) return reject();
+      const messages = own(thread,"messages");
+      if (!Array.isArray(messages) || messages.some(m=>own(m,"id")!==b.incomingProviderMessageId &&
+          Number(own(m,"internalDate")) >= content.receivedAtMs)) return reject();
+      const identity = validateSkipperCampaignMessageIdentity(header,expected,threadEvidence,b.incomingProviderMessageId,mailbox);
+      if (!identity || identity.senderEmail !== content.senderEmail ||
+          identity.recipientMailbox !== mailbox || identity.internetMessageId !== content.internetMessageId ||
+          identity.internalDateMs !== content.receivedAtMs ||
+          identity.subjectDigest !== deriveSkipperCampaignSubjectDigest(content.subject)) return reject();
+      finalCheck();
+
+      const providerSignal = AbortSignal.any([lockedSignal,AbortSignal.timeout(15000)]);
+      if (state.started) return reject();
+      providerSignal.throwIfAborted();
+      state.started=true;
+      const response = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send",{
+        method:"POST",headers:{Authorization:auth,"Content-Type":"application/json"},
+        body:request.body,cache:"no-store",redirect:"error",signal:providerSignal,
+      });
+      // Only a bounded positive HTTP response with a fresh provider ID on
+      // the exact thread is accepted; accounting must survive later revocation.
+      let payload:unknown;
+      try {
+        payload = await readSkipperBoundedJson(response,65536,providerSignal);
+      } catch {
+        if (response.body && !response.body.locked) void response.body.cancel().catch(()=>{});
+        return reject();
+      }
+      const id = own(payload,"id"), threadId=own(payload,"threadId");
+      if (typeof id !== "string" || !providerId.test(id) || id === b.incomingProviderMessageId ||
+          id === b.originalProviderMessageId || messages.some(m=>own(m,"id")===id) ||
+          threadId !== b.providerThreadId) return reject();
+      state.acceptance=Object.freeze({id,threadId});
+      finalCheck();
+      return Object.freeze({dispatchBoundaryConfirmed:true as const});
+    },signal);
+  } catch {
+    boundaryFailed=true;
+  }
+  if (!state.started || !state.acceptance) {
+    fresh.delete(attempt);
+    throw new Error("CAMPAIGN_REPLY_PROVIDER_RECONCILIATION_REQUIRED");
+  }
+  // Never pass cancellation to positive accounting. It is a distinct
+  // bounded transaction, not another provider invocation.
+  let accounted:Awaited<ReturnType<typeof accountSkipperCampaignReplyAcceptance>>;
+  try {
+    // Never account against a newly substituted database configuration.
+    if (process.env.DATABASE_URL !== databaseUrl) return reject();
+    accounted = await accountSkipperCampaignReplyAcceptance(attempt,state.acceptance);
+  }catch{
+    throw new Error("CAMPAIGN_REPLY_PROVIDER_ACCOUNTING_REQUIRED");
+  }
+  if (boundaryFailed) throw new Error("CAMPAIGN_REPLY_PROVIDER_BOUNDARY_REVIEW_REQUIRED");
+  current();
+  return accounted;
 }

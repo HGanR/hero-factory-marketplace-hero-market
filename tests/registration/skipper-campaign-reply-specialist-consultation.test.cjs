@@ -30,7 +30,7 @@ function loader(mocks={},env={}) {
   }
   return load;
 }
-const sql={sql:(strings,...values)=>({text:strings.join("?"),values})};
+const sql={sql:(strings,...values)=>({text:strings.reduce((a,p,i)=>a+p+(i<values.length?(values[i]?.text??"?"):""),""),values:values.flatMap(v=>v?.text?v.values:[v])})};
 const REQUEST="11111111-1111-4111-8111-111111111111",GEN="22222222-2222-4222-8222-222222222222",
   AUDIT="33333333-3333-4333-8333-333333333333",RUN="44444444-4444-4444-8444-444444444444",
   CLAIM="55555555-5555-4555-8555-555555555555",AGENT="5a1f2026-6666-4666-8666-666666666666",
@@ -111,9 +111,11 @@ function profileHarness(o={}) {
   const db={async execute(q){calls.push("roster");assert.match(q.text,/ORDER BY BINARY a.id ASC LIMIT 65/);
     assert.match(q.text,/a.userId = \?/);assert.match(q.text,/g.adminUserId = \?/);
     assert.doesNotMatch(q.text,/llmApiKeyEnc|toolsJson|llmEndpoint|workspaceId/);
+    if(o.locked)assert.match(q.text,/FOR UPDATE$/);
     return [o.rows??[row],[]];}};
   const load=loader({"drizzle-orm":sql,"../skipper-commercial-db":{withSkipperCommercialDb:fn=>fn(db)},
-    "./workforce-campaign-specialist-eligibility":{async verifyCampaignSpecialistEligibility(d,owner,id,s){
+    "./workforce-campaign-specialist-eligibility":{async verifyCampaignSpecialistEligibility(d,owner,id,s,locked){
+      assert.equal(locked,!!o.locked);
       calls.push("eligibility");assert.equal(d,db);assert.equal(owner,1);assert.equal(id,AGENT);
       if(o.abort)controller.abort();return o.ineligible?null:Object.freeze({agentId:AGENT,adminUserId:1,revision:2,
         creationApprovalId:CREATE,activationApprovalId:ACTIVATE,lifecycleVerified:true,activationEvidenceVerified:true,
@@ -125,7 +127,9 @@ function profileHarness(o={}) {
     targetType:"workforce_creation",targetId:null,approvalStatus:"executed",approvalCreatedAt:new Date(NOW*1000-1000),executedAt:new Date(NOW*1000),
     payloadJson:JSON.stringify({design:DESIGN}),name:draft.name,description:draft.description,
     designPrompt:draft.systemPrompt,agentRuntimeType:draft.agentRuntimeType,...o.row};
-  return {calls,load,run:()=>load("workforce/workforce-campaign-specialist-profile").selectCampaignSpecialistProfile(1,o.topic??"trust_education",controller.signal)};
+  return {calls,load,run:()=>o.locked
+    ? load("workforce/workforce-campaign-specialist-profile").selectLockedCampaignSpecialistProfile(db,1,o.topic??"trust_education",controller.signal)
+    : load("workforce/workforce-campaign-specialist-profile").selectCampaignSpecialistProfile(1,o.topic??"trust_education",controller.signal)};
 }
 test("approved role design and activation verified before returning bounded profile",async()=>{
   const h=profileHarness();const r=await h.run();assert.equal(r.agentId,AGENT);assert.equal(r.role,DESIGN.role);
@@ -179,11 +183,13 @@ function consultationHarness(o={}) {
     }},
     "./skipper-correspondence-suppression":{requestsSkipperCampaignReplySuppression:()=>!!o.optOut},
     "./workforce/workforce-campaign-specialist-profile":{classifyCampaignSpecialistTopic:()=> "trust_education",
-      async selectCampaignSpecialistProfile(owner,topic,s){boundary("select"+(++select));assert.equal(owner,1);assert.equal(topic,"trust_education");assert.ok(s);if(o.noProfile)throw Error("NO_SPECIALIST");return select===1?profile:Object.freeze({...profile,...(select>=3?o.changedAfterInference:o.changedProfile)});}},
+      async selectCampaignSpecialistProfile(owner,topic,s){boundary("select"+(++select));assert.equal(owner,1);assert.equal(topic,"trust_education");assert.ok(s);if(o.noProfile)throw Error("NO_SPECIALIST");return select===1?profile:Object.freeze({...profile,...(select>=3?o.changedAfterInference:o.changedProfile)});},
+      async selectLockedCampaignSpecialistProfile(tx,owner,topic,s){boundary("lockedSelect");assert.equal(owner,1);assert.equal(topic,"trust_education");assert.ok(s);return Object.freeze({...profile,...o.lockedProfile});}},
   },env);
   const api=load("skipper-campaign-specialist-consultation");
   return {calls,run:()=>api.consultSkipperCampaignSpecialist(claim,controller.signal),
-    revalidate:a=>api.revalidateSkipperCampaignSpecialistAdvice(claim,a,controller.signal)};
+    revalidate:a=>api.revalidateSkipperCampaignSpecialistAdvice(claim,a,controller.signal),
+    locked:a=>api.revalidateLockedSkipperCampaignSpecialistEvidence({},claim,a.evidence,{content,authorityFingerprint:HASH},controller.signal)};
 }
 test("restricted specialist advisory only; no customer text or runtime tools",async()=>{
   const h=consultationHarness();const result=await h.run();assert.ok(Object.isFrozen(result)&&Object.isFrozen(result.evidence));
@@ -269,3 +275,16 @@ for(const [name,o] of Object.entries({
 }))test("actual activation evidence rejects "+name,async()=>{await assert.rejects(realActivationProfile(o).run());});
 
 test("specialist changed during claim revalidation is rejected before provider",async()=>{const h=consultationHarness({changedProfile:{revision:3}});await assert.rejects(h.run());assert.equal(h.calls.includes("provider"),false);});
+
+test("dispatch locks roster and existing activation evidence",async()=>{const h=profileHarness({locked:true});assert.equal((await h.run()).agentId,AGENT);assert.deepEqual(h.calls,["roster","eligibility"]);});
+test("locked consultation revalidation never starts another advisory or generic recovery",async()=>{const h=consultationHarness();const r=await h.run();const before=h.calls.length;const current=await h.locked(r);current();assert.deepEqual(h.calls.slice(before),["lockedSelect"]);});
+for(const lockedProfile of [{revision:3},{activationApprovalId:CREATE},{profileDigest:"e".repeat(64)}])test("locked consultation rejects changed evidence "+JSON.stringify(lockedProfile),async()=>{const h=consultationHarness({lockedProfile});const r=await h.run();await assert.rejects(h.locked(r));});
+test("activation reader locks positive approval evidence in dispatch mode",async()=>{
+ const governance={agentId:AGENT,adminUserId:1,creationApprovalId:CREATE,activationApprovalId:ACTIVATE,lifecycleStatus:"active",revision:2};
+ const approval={id:ACTIVATE,adminUserId:1,proposedAction:"activateWorkforceAgent",targetType:"workforce_agent",targetId:AGENT,payloadJson:JSON.stringify({agentId:AGENT,expectedRevision:1,activationRevision:2}),status:"executed",createdAt:new Date(NOW*1000-1000),executedAt:new Date(NOW*1000)};
+ const calls=[];
+ const db={select(){return {from(){return this;},where(){return this;},limit(){return this;},async for(mode){calls.push(mode);return [approval];}};}};
+ const load=loader({"drizzle-orm":{...sql,eq:(a,b)=>[a,b],and:(...a)=>a},"@/lib/db/schema":{executiveAgentApprovals:Object.fromEntries(Object.keys(approval).map(k=>[k,k]))}});
+ const r=await load("workforce/workforce-activation-reader").readWorkforceActivationEvidence(db,governance,true);
+ assert.equal(r.verified,true);assert.deepEqual(calls,["update"]);
+});

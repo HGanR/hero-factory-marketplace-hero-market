@@ -8,7 +8,7 @@ import { isWorkforceAgentId } from "./workforce-identity";
 import { evaluateWorkforceRuntimeAuthority } from "./workforce-runtime-authority";
 import { readWorkforceActivationEvidence } from "./workforce-activation-reader";
 
-type Db = MySql2Database<typeof schema>;
+type Db = Pick<MySql2Database<typeof schema>,"select">;
 const enabled = () => process.env.SKIPPER_CAMPAIGN_SPECIALIST_VERIFICATION_ENABLED === "true";
 
 /** Additional eligibility evidence only. Does not grant runtime access,
@@ -16,7 +16,7 @@ const enabled = () => process.env.SKIPPER_CAMPAIGN_SPECIALIST_VERIFICATION_ENABL
  * Caller must resolve the executive from current persisted campaign authority.
  */
 export async function verifyCampaignSpecialistEligibility(
-  db: Db, adminUserId: number, agentId: string, signal?: AbortSignal
+  db: Db, adminUserId: number, agentId: string, signal?: AbortSignal, locked = false
 ) {
   signal?.throwIfAborted();
   if (!enabled() || !Number.isSafeInteger(adminUserId) || adminUserId <= 0 ||
@@ -28,7 +28,8 @@ export async function verifyCampaignSpecialistEligibility(
     if (!enabled() || (process.env.ADMIN_USERNAME ?? "").trim() !== admin)
       throw new Error("CAMPAIGN_SPECIALIST_VERIFICATION_UNCONFIRMED");
   }
-  const read = () => db.select({
+  const read = () => {
+    const query = db.select({
     agentId: aiAgents.id, ownerId: aiAgents.userId,
     governance: {
       agentId: skipperWorkforceGovernance.agentId,
@@ -41,6 +42,8 @@ export async function verifyCampaignSpecialistEligibility(
   }).from(aiAgents).innerJoin(skipperWorkforceGovernance,
     eq(aiAgents.id,skipperWorkforceGovernance.agentId))
     .where(eq(aiAgents.id,agentId)).limit(2);
+    return locked ? query.for("update") : query;
+  };
   current();
   const rows = await read();
   current();
@@ -50,7 +53,7 @@ export async function verifyCampaignSpecialistEligibility(
   const g = Object.freeze({...row.governance});
   const lifecycle = evaluateWorkforceRuntimeAuthority({agentId,adminUserId},{kind:"governed",record:g});
   if (lifecycle.decision !== "allow-governed-lifecycle") return null;
-  const evidence = await readWorkforceActivationEvidence(db,g);
+  const evidence = await readWorkforceActivationEvidence(db,g,locked);
   current();
   if (evidence.verified !== true || evidence.reason !== "activation-evidence-verified") return null;
   const confirmed = await read();
