@@ -270,6 +270,7 @@ function harness(options = {}) {
 
   const env = {
     ADMIN_USERNAME: "executive-test",
+      SKIPPER_CAMPAIGN_EXECUTIVE_NOTIFICATION_ENABLED: "true",
     ...Object.fromEntries(
       FLAGS.map(flag => [flag, "true"])
     ),
@@ -3867,4 +3868,13 @@ test("progress receipt excludes correspondence and credentials", async () => {
   ]) {
     assert.ok(!serialized.includes(value));
   }
+});
+
+test("notification-enabled scope cannot acquire checkpoint while notification component is disabled",async()=>{
+ const h=harness({env:{SKIPPER_CAMPAIGN_EXECUTIVE_NOTIFICATION_ENABLED:"false"}});
+ await assert.rejects(h.run());assert.equal(h.state.mutations.length,0);
+});
+test("explicit notification-disabled scope can acquire checkpoint without notification component",async()=>{
+ const h=harness({scope:scope({notificationsEnabled:false}),env:{SKIPPER_CAMPAIGN_EXECUTIVE_NOTIFICATION_ENABLED:"false"}});
+ assertClaimed(await h.run());assert.equal(h.state.mutations.length,1);
 });

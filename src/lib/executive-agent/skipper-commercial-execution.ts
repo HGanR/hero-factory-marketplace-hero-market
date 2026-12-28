@@ -52,6 +52,8 @@ import {
   runSkipperCampaignIncomingScanStage,
 } from "./skipper-campaign-incoming-scan-stage";
 
+import { campaignReplyStageConfigured, runSkipperCampaignReplyStage } from "./skipper-campaign-reply-stage";
+
 const EXECUTION_DEADLINE_MS = 180000;
 
 const INCOMING_DEFERRED =
@@ -205,6 +207,35 @@ function confirmedIncomingOutcome(
   }
 }
 
+/** Treat only an exact, restricted, bounded stage receipt as a worker
+ * summary. A malformed or uncertain receipt never establishes completion. */
+function confirmedReplyOutcome(runId:string,input:unknown) {
+  const reject=():never=>{throw new Error("CAMPAIGN_REPLY_STAGE_RECEIPT_UNCONFIRMED");};
+  const restricted=["replyAuthorized","notificationAuthorized","transmissionAuthorized","ownershipReleaseAllowed","automaticRetryAllowed"];
+  const fields=["campaignRunId","status","outcomeCode","sent","review","errors",...restricted];
+  if (!input || typeof input!=="object" || Array.isArray(input) || !Object.isFrozen(input) ||
+      Reflect.ownKeys(input).length!==fields.length || !fields.every(key=>{
+        const d=Object.getOwnPropertyDescriptor(input,key);
+        return !!d && d.enumerable && "value" in d;
+      })) return reject();
+  const v=input as Record<string,unknown>;
+  if (v.campaignRunId!==runId || !restricted.every(k=>v[k]===false) ||
+      (v.sent!==0 && v.sent!==1) || Object.is(v.sent,-0) ||
+      (v.review!==0 && v.review!==1) || Object.is(v.review,-0) ||
+      (v.errors!==0 && v.errors!==1) || Object.is(v.errors,-0)) return reject();
+  const ok=v.review===0 && v.errors===0;
+  if (v.status==="none" && ok && v.sent===0 &&
+      typeof v.outcomeCode==="string" &&
+      ["CAMPAIGN_NOT_ACTIVE","CAMPAIGN_REPLIES_NOT_AUTHORIZED","CAMPAIGN_NO_ELIGIBLE_REPLY"].includes(v.outcomeCode)) return {sent:0,review:0,errors:0,confirmed:true};
+  if (v.status==="completed" && ok &&
+      ((v.outcomeCode==="CAMPAIGN_REPLY_SENT" && v.sent===1) ||
+       (v.outcomeCode==="CAMPAIGN_REPLY_SUPPRESSED" && v.sent===0))) return {sent:v.sent,review:0,errors:0,confirmed:true};
+  if (v.status==="review" && v.review===1 &&
+      ((v.outcomeCode==="CAMPAIGN_REPLY_REVIEW_REQUIRED" && v.sent===0 && v.errors===0) ||
+       (v.outcomeCode==="CAMPAIGN_REPLY_STAGE_UNCONFIRMED" && v.errors===1))) return {sent:v.sent,review:1,errors:v.errors,confirmed:false};
+  return reject();
+}
+
 /**
  * Internal execution adapter.
  * HTTP execution requires dedicated authorization and activation.
@@ -214,16 +245,22 @@ export async function runSkipperCommercialExecution(
   parentSignal?: AbortSignal
 ) {
   const mode = readSkipperCommercialExecutionMode();
+  // Default remains the old fail-closed integration interlock. A malformed
+  // flag never opts into campaign work, nor falls back into pilot mode.
+  const replyIntegration = process.env.SKIPPER_CAMPAIGN_REPLY_STAGE_ENABLED;
+  const replyStageSelected = replyIntegration === "true";
+  let confirmedCampaignReplyStage = false;
 
   function selectedModeEnabled(): boolean {
     return (
       mode !== "blocked" &&
       readSkipperCommercialExecutionMode() === mode &&
       executionEnabled() &&
-      (
-        mode !== "campaign" ||
-        campaignRegistrationEnabled()
-      )
+      process.env.SKIPPER_CAMPAIGN_REPLY_STAGE_ENABLED === replyIntegration &&
+      (replyIntegration === undefined || replyIntegration === "false" || replyStageSelected) &&
+      (mode === "campaign"
+        ? campaignRegistrationEnabled() && (!replyStageSelected || campaignReplyStageConfigured())
+        : !replyStageSelected)
     );
   }
 
@@ -357,13 +394,26 @@ export async function runSkipperCommercialExecution(
       await assertOwnership();
 
       if (mode === "campaign") {
-        // Campaign reply execution is not yet connected.
-        // Never substitute the legacy pilot reply worker.
-        return {
-          sent: 0,
-          review: 0,
-          errors: 0,
-        };
+        // Never substitute the pilot worker. Until explicitly enabled,
+        // keep the existing integration-pending deferral below.
+        if (!replyStageSelected) return {sent:0,review:0,errors:0};
+        const receipt = await runSkipperCampaignReplyStage(runId,workerSignal);
+        const outcome = confirmedReplyOutcome(runId,receipt);
+        // A successful stage still does not grant release authority.
+        // The finalizer independently reconciles every unresolved attempt,
+        // scan and processing/review claim before releasing the scheduler.
+        if (outcome.confirmed) {
+          try {
+            workerSignal.throwIfAborted();
+            await assertOwnership();
+            workerSignal.throwIfAborted();
+            confirmedCampaignReplyStage = true;
+          } catch {
+            // Preserve a positively accounted count but force review.
+            return {sent:outcome.sent,review:1,errors:1};
+          }
+        }
+        return {sent:outcome.sent,review:outcome.review,errors:outcome.errors};
       }
 
       return runSkipperIncomingReplyWorker(
@@ -372,11 +422,11 @@ export async function runSkipperCommercialExecution(
     },
   });
 
-  // Campaign reply execution remains unconnected.
-  // A completed scan and registration stage do not
-  // establish completed correspondence execution.
+  // A completed scan and registration stage alone do not establish
+  // completed correspondence execution. Retain the prior interlock unless
+  // the independently gated campaign reply stage actually completed.
   if (
-    mode === "campaign" &&
+    mode === "campaign" && !confirmedCampaignReplyStage &&
     result.status === "completed"
   ) {
     result.status = "deferred";

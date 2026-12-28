@@ -28,7 +28,7 @@ const threadMetadata=load("skipper-campaign-thread-metadata",common);
 const subject=load("skipper-campaign-message-subject",common);
 const messageIdentity=load("skipper-campaign-message-identity",{...common,"./skipper-campaign-message-subject":subject,"./skipper-correspondence-identity":identity});
 const boundedJson=load("skipper-bounded-json",common);
-const dispatchFlags=["SKIPPER_CAMPAIGN_REPLY_DISPATCH_ENABLED","SKIPPER_CORRESPONDENCE_SYNC_ENABLED","SKIPPER_CAMPAIGN_THREAD_GATEWAY_ENABLED","SKIPPER_CAMPAIGN_MESSAGE_HEADER_GATEWAY_ENABLED"];
+const dispatchFlags=["SKIPPER_CAMPAIGN_REPLY_STAGE_ENABLED","SKIPPER_COMMERCIAL_SCHEDULER_ENABLED","SKIPPER_COMMERCIAL_HTTP_EXECUTION_ENABLED","SKIPPER_AUTOMATIC_REPLY_WORKER_ENABLED","SKIPPER_CAMPAIGN_REPLY_DISPATCH_ENABLED","SKIPPER_CORRESPONDENCE_SYNC_ENABLED","SKIPPER_CAMPAIGN_THREAD_GATEWAY_ENABLED","SKIPPER_CAMPAIGN_MESSAGE_HEADER_GATEWAY_ENABLED"];
 
 function fixture(o={}){
  const env=Object.fromEntries([...flags,...dispatchFlags].map(f=>[f,"true"]));

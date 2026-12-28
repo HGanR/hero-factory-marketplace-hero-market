@@ -61,6 +61,10 @@ function incomingReceipt(overrides = {}) {
   });
 }
 
+function replyReceipt(overrides={}) {
+  return Object.freeze({campaignRunId:runId,status:"completed",outcomeCode:"CAMPAIGN_REPLY_SENT",sent:1,review:0,errors:0,
+    replyAuthorized:false,notificationAuthorized:false,transmissionAuthorized:false,ownershipReleaseAllowed:false,automaticRetryAllowed:false,...overrides});
+}
 function fixture(options = {}) {
   const calls = [];
   const finalized = [];
@@ -82,6 +86,7 @@ function fixture(options = {}) {
 
   function record(name) {
     calls.push(name);
+    if (options.replyGateChangeAt === name) env.SKIPPER_CAMPAIGN_REPLY_STAGE_ENABLED = "false";
 
     if (options.changeModeAt === name) {
       mode = options.nextMode ?? "pilot";
@@ -101,6 +106,15 @@ function fixture(options = {}) {
   const deps = {
     "./skipper-commercial-orchestrator":
       orchestrator,
+    "./skipper-campaign-reply-stage": {
+      campaignReplyStageConfigured:()=>options.replyConfigured!==false,
+      async runSkipperCampaignReplyStage(id,signal) {
+        assert.equal(id,runId);assert.ok(signal);
+        record("campaign-replies");
+        if(options.replyFailure) throw Error("synthetic provider outcome unavailable");
+        return Object.hasOwn(options,"replyResult") ? options.replyResult : replyReceipt();
+      }
+    },
 
     "./skipper-campaign-incoming-scan-stage": {
       async runSkipperCampaignIncomingScanStage(
@@ -945,4 +959,51 @@ test("pilot mode never invokes campaign incoming stage", async () => {
   assert.ok(
     !f.calls.includes("campaign-incoming")
   );
+});
+
+
+const replyEnabled={SKIPPER_CAMPAIGN_REPLY_STAGE_ENABLED:"true"};
+test("enabled campaign routes precisely once through bounded reply stage and finalizes completed",async()=>{
+ const f=fixture({env:replyEnabled});const r=await f.run();
+ assert.equal(r.status,"completed");assert.equal(r.replySentCount,1);
+ assert.equal(f.calls.filter(x=>x==="campaign-replies").length,1);
+ assert.ok(f.calls.indexOf("campaign-registration")<f.calls.indexOf("campaign-replies"));
+ assert.ok(f.calls.indexOf("campaign-replies")<f.calls.indexOf("finalize"));assertNoPilot(f);
+});
+for(const code of ["CAMPAIGN_NOT_ACTIVE","CAMPAIGN_REPLIES_NOT_AUTHORIZED","CAMPAIGN_NO_ELIGIBLE_REPLY"])test("verified none "+code,async()=>{
+ const f=fixture({env:replyEnabled,replyResult:replyReceipt({status:"none",outcomeCode:code,sent:0})});const r=await f.run();
+ assert.equal(r.status,"completed");assert.equal(r.replySentCount,0);assertNoPilot(f);
+});
+test("verified suppression completes without transmission count",async()=>{
+ const f=fixture({env:replyEnabled,replyResult:replyReceipt({outcomeCode:"CAMPAIGN_REPLY_SUPPRESSED",sent:0})});
+ assert.equal((await f.run()).status,"completed");assert.equal(f.finalized[0].replySentCount,0);
+});
+for(const opts of [{status:"review",outcomeCode:"CAMPAIGN_REPLY_REVIEW_REQUIRED",sent:0,review:1},{status:"review",outcomeCode:"CAMPAIGN_REPLY_STAGE_UNCONFIRMED",sent:1,review:1,errors:1}])test("review receipt retains review "+JSON.stringify(opts),async()=>{
+ const f=fixture({env:replyEnabled,replyResult:replyReceipt(opts)});const r=await f.run();
+ assert.equal(r.status,"review");assert.equal(r.replySentCount,opts.sent);assert.equal(r.reviewCount,1);assertNoPilot(f);
+});
+for(const receipt of [null,{},replyReceipt({sent:2}),replyReceipt({sent:-0}),replyReceipt({status:"disabled"}),replyReceipt({campaignRunId:"other"}),replyReceipt({transmissionAuthorized:true}),replyReceipt({unexpected:"PII"}),replyReceipt({outcomeCode:"CAMPAIGN_NO_ELIGIBLE_REPLY"}),replyReceipt({review:1}),replyReceipt({errors:1})])test("invalid enabled reply receipt stops completion "+JSON.stringify(receipt),async()=>{
+ const f=fixture({env:replyEnabled,replyResult:receipt});const r=await f.run();
+ assert.equal(r.status,"review");assert.equal(f.calls.filter(x=>x==="campaign-replies").length,1);assertNoPilot(f);
+});
+test("unconfirmed dispatch never retries or substitutes pilot",async()=>{
+ const f=fixture({env:replyEnabled,replyFailure:true});assert.equal((await f.run()).status,"review");
+ assert.equal(f.calls.filter(x=>x==="campaign-replies").length,1);assertNoPilot(f);
+});
+for(const gate of ["TRUE","","0","partial"])test("malformed reply integration gate blocks campaign before acquiring "+JSON.stringify(gate),async()=>{
+ const f=fixture({env:{SKIPPER_CAMPAIGN_REPLY_STAGE_ENABLED:gate}});assert.equal((await f.run()).status,"disabled");assert.ok(!f.calls.includes("acquire"));
+});
+for(const change of ["campaign-incoming","campaign-registration","campaign-replies"])test("integration gate drift prevents completion at "+change,async()=>{
+ const f=fixture({env:replyEnabled,replyGateChangeAt:change});assert.equal((await f.run()).status,"review");assertNoPilot(f);
+ if(change!=="campaign-replies")assert.ok(!f.calls.includes("campaign-replies"));else assert.equal(f.finalized[0].replySentCount,1);
+});
+test("enabled reply integration cannot fall back to pilot mode",async()=>{
+ const f=fixture({mode:"pilot",env:replyEnabled});assert.equal((await f.run()).status,"disabled");assert.equal(f.calls.length,0);
+});
+test("partial reply stage configuration cannot acquire or send registration",async()=>{
+ const f=fixture({env:replyEnabled,replyConfigured:false});assert.equal((await f.run()).status,"disabled");assert.equal(f.calls.length,0);
+});
+test("incomplete incoming scan never calls enabled reply stage",async()=>{
+ const f=fixture({env:replyEnabled,incomingResult:incomingReceipt({status:"ready",nextPageToken:"CAMPAIGN_INCOMING_SCAN_PENDING"})});
+ assert.equal((await f.run()).status,"deferred");assert.ok(!f.calls.includes("campaign-replies"));
 });

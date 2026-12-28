@@ -253,6 +253,11 @@ function fixture(options = {}) {
                     ? "scan-ready"
                     : "scan-unresolved";
                 } else if (
+                  /^SELECT 1 AS blocked\s+FROM skipper_campaign_reply_queue/.test(text) &&
+                  !text.includes("UNION ALL")
+                ) {
+                  name = "reply-queue-inspection";
+                } else if (
                   /^SELECT 1 AS blocked/.test(text)
                 ) {
                   name = "legacy-inspection";
@@ -307,6 +312,10 @@ function fixture(options = {}) {
                   return Object.hasOwn(options, "scanReadyResult")
                     ? options.scanReadyResult
                     : [[]];
+                }
+
+                if (name === "reply-queue-inspection") {
+                  return [Object.hasOwn(options,"replyHolds") ? options.replyHolds : []];
                 }
 
                 if (name === "legacy-inspection") {
@@ -633,6 +642,7 @@ for (const status of ["completed", "deferred"]) {
       "begin",
       "owner",
       "guard",
+      "reply-queue-inspection",
       "finalize",
       "release",
       "commit"
@@ -1332,4 +1342,12 @@ test("cancellation after incoming inspection rolls back acquisition", async () =
 
   assert.equal(h.state.ownerId, null);
   assert.ok(!h.events.includes("journal"));
+});
+
+
+test("new reply queue inspection prevents release of uncertain pre-provider claim",async()=>{
+ const f=fixture({initial:running,replyHolds:[{blocked:1}]});
+ await assert.rejects(f.api.finalizeSkipperCommercialExecution(runId,completed),/CAMPAIGN_REPLY_QUEUE_RECONCILIATION_REQUIRED/);
+ assert.equal(f.state.status,"review");assert.equal(f.state.ownerId,runId);assert.ok(!f.events.includes("release"));
+ assert.ok(f.events.includes("reply-queue-inspection"));assert.ok(f.events.includes("commit"));
 });

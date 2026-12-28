@@ -24,24 +24,49 @@ function enabled() {
   return flags.every(flag => process.env[flag] === "true");
 }
 
+type CandidatePage = NonNullable<Awaited<ReturnType<typeof inspectLockedSkipperCampaignReplyCandidates>>>;
+
+// The scheduler may bind a previously committed discovery result. Reject a
+// changed page before any queue write, rather than switching campaigns or
+// selecting a newly substituted candidate during this run.
+function samePage(expected: CandidatePage, actual: CandidatePage): boolean {
+  if (!Object.isFrozen(expected) || !Object.isFrozen(expected.candidates) ||
+      !Object.isFrozen(actual) || !Object.isFrozen(actual.candidates) ||
+      expected.candidates.length !== actual.candidates.length) return false;
+  for (const key of ["campaignRunId","campaignRequestId","authorityGeneration","authorizedBy","mailboxKey","agentId","hasMore"] as const) {
+    if (Object.getOwnPropertyDescriptor(expected,key)?.value !== Object.getOwnPropertyDescriptor(actual,key)?.value) return false;
+  }
+  return expected.candidates.every((candidate,index) => {
+    const other = actual.candidates[index];
+    return Object.isFrozen(candidate) && Object.isFrozen(other) &&
+      Reflect.ownKeys(candidate).length === Reflect.ownKeys(other).length &&
+      Reflect.ownKeys(candidate).every(key => {
+        const a = Object.getOwnPropertyDescriptor(candidate,key), b = Object.getOwnPropertyDescriptor(other,key);
+        return !!a && !!b && a.enumerable && b.enumerable && "value" in a && "value" in b && Object.is(a.value,b.value);
+      });
+  });
+}
+
 function reject(): never {
   throw new Error("CAMPAIGN_REPLY_COMMITTED_CLAIM_UNCONFIRMED");
 }
 
 /**
  * Select, prepare and claim one candidate in one transaction.
- * No provider access or content processing. Do not invoke from
- * the scheduler until the downstream delivery lifecycle is ready.
+ * No provider access or content processing. The guarded scheduler
+ * binds its committed discovery page before any queue mutation.
  * Uncertain commits must not be retried automatically.
  */
 export async function claimSkipperCampaignReply(
   runId: string,
-  parentSignal?: AbortSignal
+  parentSignal?: AbortSignal,
+  expectedPage?: CandidatePage
 ) {
   parentSignal?.throwIfAborted();
   if (!isSkipperAuthorityGeneration(runId)) return reject();
   if (!enabled()) return null;
   const admin = (process.env.ADMIN_USERNAME ?? "").trim();
+  const databaseUrl = process.env.DATABASE_URL;
   if (!admin) return reject();
   const deadline = AbortSignal.timeout(10000);
   const signal = parentSignal
@@ -51,7 +76,9 @@ export async function claimSkipperCampaignReply(
   let expiresAt: number | undefined;
   function assertCurrent() {
     signal.throwIfAborted();
-    if (!enabled() || (process.env.ADMIN_USERNAME ?? "").trim() !== admin ||
+    if (!enabled() || process.env.DATABASE_URL !== databaseUrl ||
+        (expectedPage && process.env.SKIPPER_CAMPAIGN_REPLY_STAGE_ENABLED !== "true") ||
+        (process.env.ADMIN_USERNAME ?? "").trim() !== admin ||
         (expiresAt !== undefined && expiresAt <= Math.floor(Date.now() / 1000))) reject();
     guard!.assertCurrent();
   }
@@ -64,6 +91,7 @@ export async function claimSkipperCampaignReply(
       const page = await inspectLockedSkipperCampaignReplyCandidates(transaction, runId, signal);
       assertCurrent();
       if (!page) {
+        if (expectedPage) return reject();
         observed.result = null;
         return null;
       }
@@ -72,6 +100,7 @@ export async function claimSkipperCampaignReply(
           page.candidateSelectionVerified !== true ||
           page.mailboxConfigurationBound !== true ||
           page.transmissionAuthorized !== false) return reject();
+      if (expectedPage && !samePage(expectedPage,page)) return reject();
       guard.assertIdentity(page.mailboxKey, page.agentId);
       for (const candidate of page.candidates) {
         assertCurrent();

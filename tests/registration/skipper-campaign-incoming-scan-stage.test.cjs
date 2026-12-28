@@ -267,6 +267,7 @@ function harness(options = {}) {
     signal: null,
     env: {
       ADMIN_USERNAME: "isolated-executive",
+      SKIPPER_CAMPAIGN_EXECUTIVE_NOTIFICATION_ENABLED: "true",
       ...Object.fromEntries(
         FLAGS.map(flag => [flag, "true"])
       ),
@@ -1572,4 +1573,9 @@ test("completion cannot alter historical conversation accounting", async () => {
   await assert.rejects(() => h.run());
 
   assert.equal(h.state.completed, true);
+});
+
+test("authorized notification path disabled stops before provider processing",async()=>{
+ const h=harness({env:{SKIPPER_CAMPAIGN_EXECUTIVE_NOTIFICATION_ENABLED:"false"}});
+ await assert.rejects(h.run());assert.equal(h.state.attempted,false);assert.equal(h.state.recorded,false);
 });

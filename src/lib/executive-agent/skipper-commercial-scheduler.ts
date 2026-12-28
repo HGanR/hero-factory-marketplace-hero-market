@@ -6,6 +6,14 @@ export function inspectSkipperCommercialScheduler() {
       process.env.SKIPPER_COMMERCIAL_SCHEDULER_ENABLED === "true",
     httpExecution:
       process.env.SKIPPER_COMMERCIAL_HTTP_EXECUTION_ENABLED === "true",
+    campaignExecution:
+      process.env.SKIPPER_PENDING_CAMPAIGN_EXECUTION_ENABLED === "true",
+    campaignProviderExecution:
+      process.env.SKIPPER_CAMPAIGN_PROVIDER_EXECUTION_ENABLED === "true",
+    campaignReplyStage:
+      process.env.SKIPPER_CAMPAIGN_REPLY_STAGE_ENABLED === "true",
+    campaignExecutiveNotifications:
+      process.env.SKIPPER_CAMPAIGN_EXECUTIVE_NOTIFICATION_ENABLED === "true",
     automaticCorrespondence:
       process.env.SKIPPER_AUTOMATIC_CORRESPONDENCE_ENABLED === "true",
     registrationQueue:

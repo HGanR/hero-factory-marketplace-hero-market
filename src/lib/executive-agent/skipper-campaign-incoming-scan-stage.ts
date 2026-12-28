@@ -361,6 +361,7 @@ export async function runSkipperCampaignIncomingScanStage(
       Readonly<{
         authorizedAfter: number;
         expiresAt: number;
+        notificationsEnabled: boolean;
       }> | null = null;
 
     function assertCurrent(): void {
@@ -377,7 +378,8 @@ export async function runSkipperCampaignIncomingScanStage(
           scopeWindow !== null &&
           (
             scopeWindow.authorizedAfter > now ||
-            scopeWindow.expiresAt <= now
+            scopeWindow.expiresAt <= now ||
+            (scopeWindow.notificationsEnabled && process.env.SKIPPER_CAMPAIGN_EXECUTIVE_NOTIFICATION_ENABLED !== "true")
           )
         )
       ) reject();
@@ -502,6 +504,8 @@ export async function runSkipperCampaignIncomingScanStage(
       scope.authorityGeneration !==
         previous.authorityGeneration ||
       scope.authorizedBy !== previous.authorizedBy ||
+      typeof scope.notificationsEnabled !== "boolean" ||
+      (scope.notificationsEnabled && process.env.SKIPPER_CAMPAIGN_EXECUTIVE_NOTIFICATION_ENABLED !== "true") ||
       scope.scopeVerified !== true ||
       scope.schedulerLockedInTransaction !== true ||
       scope.incomingReadAuthorized !== false ||
@@ -519,6 +523,7 @@ export async function runSkipperCampaignIncomingScanStage(
     scopeWindow = Object.freeze({
       authorizedAfter: scope.authorizedAfter,
       expiresAt: scope.expiresAt,
+      notificationsEnabled: scope.notificationsEnabled,
     });
 
     assertCurrent();

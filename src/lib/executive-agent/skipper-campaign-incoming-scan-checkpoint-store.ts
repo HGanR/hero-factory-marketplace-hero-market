@@ -103,6 +103,7 @@ type ClaimEvidence =
       checkpoint: CampaignIncomingScanCheckpoint;
       continuation: CampaignIncomingScanContinuation;
       expiresAt: number;
+      notificationsEnabled: boolean;
     }>;
 
 export type CampaignIncomingScanClaimReceipt =
@@ -507,6 +508,11 @@ export async function claimSkipperCampaignIncomingScan(
           scope.expiresAt <= scope.authorizedAfter
         ) return reject();
 
+        // A notification-authorized scan must not acquire a fresh durable
+        // checkpoint if its atomic notification path is disabled.
+        if (typeof scope.notificationsEnabled !== "boolean" ||
+            (scope.notificationsEnabled && process.env.SKIPPER_CAMPAIGN_EXECUTIVE_NOTIFICATION_ENABLED !== "true")) return reject();
+
         function assertScopeCurrent(): void {
           assertCurrent();
 
@@ -515,7 +521,8 @@ export async function claimSkipperCampaignIncomingScan(
           if (
             scope.status !== "selected" ||
             scope.authorizedAfter > now ||
-            scope.expiresAt <= now
+            scope.expiresAt <= now ||
+            (scope.notificationsEnabled && process.env.SKIPPER_CAMPAIGN_EXECUTIVE_NOTIFICATION_ENABLED !== "true")
           ) reject();
         }
 
@@ -786,6 +793,7 @@ export async function claimSkipperCampaignIncomingScan(
           checkpoint: confirmed,
           continuation,
           expiresAt: scope.expiresAt,
+          notificationsEnabled: scope.notificationsEnabled,
         });
 
         assertScopeCurrent();
@@ -815,7 +823,8 @@ export async function claimSkipperCampaignIncomingScan(
 
     if (
       committed.expiresAt <=
-        Math.floor(Date.now() / 1000)
+        Math.floor(Date.now() / 1000) ||
+      (committed.notificationsEnabled && process.env.SKIPPER_CAMPAIGN_EXECUTIVE_NOTIFICATION_ENABLED !== "true")
     ) return reject();
 
     return Object.freeze({

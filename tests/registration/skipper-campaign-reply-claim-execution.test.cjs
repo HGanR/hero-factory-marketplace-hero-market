@@ -43,7 +43,7 @@ function harness(options = {}) {
   };
   const mod={exports:{}};
   new Function("require","module","exports","process",compiled)(id=>{if(!Object.hasOwn(deps,id))throw Error("Unexpected dependency "+id);return deps[id];},mod,mod.exports,{env});
-  return {calls,run:(id=RUN)=>mod.exports.claimSkipperCampaignReply(id,controller.signal)};
+  return {calls,page,run:(id=RUN,expected)=>mod.exports.claimSkipperCampaignReply(id,controller.signal,expected)};
 }
 test("committed claim retains restricted permissions",async()=>{const h=harness();const r=await h.run();assert.equal(r.claimId,CLAIM);assert.equal(r.commitConfirmed,true);assert.equal(r.transmissionAuthorized,false);assert.equal(r.decryptionAuthorized,false);assert.equal(Object.isFrozen(r),true);assert.deepEqual(h.calls,["db","transaction","select","recipient","prepare","claim","readback","commit"]);});
 for(const flag of FLAGS)test("disabled "+flag,async()=>{const h=harness({env:{[flag]:"false"}});assert.equal(await h.run(),null);assert.deepEqual(h.calls,[]);});
@@ -54,3 +54,22 @@ for(const stage of ["select","recipient","prepare","claim","readback","commit"])
 }
 for(const options of [{rows:[]},{rows:[{incomingId:ID},{incomingId:ID}]},{rows:[{incomingId:"wrong"}]},{substitute:true},{commitFailure:true},{page:{campaignRunId:REQUEST}},{prepared:{status:"sent"}},{claim:{memberId:999}},{claim:{transmissionAuthorized:true}}])test("reject "+JSON.stringify(options),async()=>{await assert.rejects(harness(options).run());});
 test("invalid run never opens database",async()=>{const h=harness();await assert.rejects(h.run("invalid"));assert.deepEqual(h.calls,[]);});
+
+
+test("scheduler-pinned page must match before any queue write",async()=>{
+ const h=harness({env:{SKIPPER_CAMPAIGN_REPLY_STAGE_ENABLED:"true"}});
+ const r=await h.run(RUN,h.page);assert.equal(r.commitConfirmed,true);
+});
+for(const change of [{campaignRequestId:GENERATION},{authorityGeneration:REQUEST},{authorizedBy:2},{mailboxKey:"c".repeat(64)},{hasMore:true},
+ {candidates:Object.freeze([])},{candidates:Object.freeze([Object.freeze({incomingId:ID,memberId:999})])}])test("changed scheduler page fails before recipient/queue/claim "+JSON.stringify(change),async()=>{
+ const h=harness({env:{SKIPPER_CAMPAIGN_REPLY_STAGE_ENABLED:"true"}});
+ await assert.rejects(h.run(RUN,Object.freeze({...h.page,...change})));
+ assert.ok(!h.calls.includes("recipient"));assert.ok(!h.calls.includes("prepare"));assert.ok(!h.calls.includes("claim"));
+});
+test("scheduler integration disabled rejects expected-page claim before database access",async()=>{
+ const h=harness();await assert.rejects(h.run(RUN,h.page));assert.deepEqual(h.calls,[]);
+});
+test("claim refuses database target drift",async()=>{
+ const h=harness({env:{DATABASE_URL:"synthetic-a"},boundary(s,e){if(s==="select")e.DATABASE_URL="synthetic-b";}});
+ await assert.rejects(h.run());assert.ok(!h.calls.includes("prepare"));
+});

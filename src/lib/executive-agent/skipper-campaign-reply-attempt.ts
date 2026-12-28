@@ -377,6 +377,10 @@ function bindingFromReceipt(receipt:CampaignReplyAttemptReceipt):Binding {
 }
 
 const dispatchFlags = [
+  "SKIPPER_CAMPAIGN_REPLY_STAGE_ENABLED",
+  "SKIPPER_COMMERCIAL_SCHEDULER_ENABLED",
+  "SKIPPER_COMMERCIAL_HTTP_EXECUTION_ENABLED",
+  "SKIPPER_AUTOMATIC_REPLY_WORKER_ENABLED",
   "SKIPPER_CAMPAIGN_REPLY_DISPATCH_ENABLED",
   "SKIPPER_CORRESPONDENCE_SYNC_ENABLED",
   "SKIPPER_CAMPAIGN_THREAD_GATEWAY_ENABLED",
@@ -401,7 +405,8 @@ type Acceptance = Readonly<{id:string;threadId:string}>;
  * consistency is checked immediately before the sole POST, under DB locks.
  * Gmail cannot make thread changes atomic with the send: a new provider
  * message can arrive after the last read. Never retry an uncertain outcome.
- * No scheduler/API consumer until isolated validation and authorization. */
+ * Scheduler integration is independently gated; no API consumer or live
+ * activation without isolated validation and authorization. */
 export async function executeSkipperCampaignReplySingleTransmission(
   claim:Claim,draft:unknown,parentSignal?:AbortSignal
 ) {
