@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import mysql from "mysql2/promise";
-import { mysql2ConnectionOptionsFromUrl } from "@/lib/db/mysql2-connection-options";
+import { createVerifiedApplicationConnection } from "@/lib/db/verified-application-connection";
 import { deliverSkipperVerification } from "@/lib/marketplace/skipper-verification-delivery";
 import { deliverAutonomousSkipperRegistration } from "@/lib/executive-agent/skipper-autonomous-registration-delivery";
 
@@ -33,8 +33,9 @@ export async function GET(req: NextRequest) {
     if (!process.env.DATABASE_URL) throw new Error("Storage unavailable.");
     if (process.env.SKIPPER_EMAIL_VERIFICATION_ENABLED === "true" &&
         process.env.SKIPPER_VERIFICATION_DELIVERY_ENABLED === "true") {
-      const options = mysql2ConnectionOptionsFromUrl(process.env.DATABASE_URL);
-      connection = typeof options === "string" ? await mysql.createConnection(options) : await mysql.createConnection(options);
+      connection = await createVerifiedApplicationConnection(
+        process.env.DATABASE_URL
+      );
       const verification = await deliverSkipperVerification(connection, signal);
       await connection.end();
       connection = undefined;

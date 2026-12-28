@@ -8,8 +8,8 @@ import {
 
 
 import {
-  mysql2ConnectionOptionsFromUrl
-} from "@/lib/db/mysql2-connection-options";
+  createVerifiedApplicationConnection
+} from "@/lib/db/verified-application-connection";
 
 import {
   redeemSkipperEmailVerification
@@ -113,13 +113,9 @@ export async function POST(request: NextRequest) {
       throw new Error("Storage unavailable.");
     }
 
-    const options = mysql2ConnectionOptionsFromUrl(
+    connection = await createVerifiedApplicationConnection(
       process.env.DATABASE_URL
     );
-
-    connection = typeof options === "string"
-      ? await mysql.createConnection(options)
-      : await mysql.createConnection(options);
 
     request.signal.throwIfAborted();
 

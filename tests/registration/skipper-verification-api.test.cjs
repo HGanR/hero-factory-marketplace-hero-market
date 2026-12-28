@@ -92,14 +92,21 @@ function fixture(options = {}) {
 
       "mysql2/promise": {
         async createConnection() {
-          calls.push("connect");
-          return connection;
+          calls.push("unverified-connect");
+
+          throw new Error(
+            "Unverified connection path prohibited."
+          );
         }
       },
 
-      "@/lib/db/mysql2-connection-options": {
-        mysql2ConnectionOptionsFromUrl() {
-          return "fixture-only";
+      "@/lib/db/verified-application-connection": {
+        async createVerifiedApplicationConnection(url) {
+          assert.equal(url, "fixture-only");
+
+          calls.push("connect");
+
+          return connection;
         }
       },
 

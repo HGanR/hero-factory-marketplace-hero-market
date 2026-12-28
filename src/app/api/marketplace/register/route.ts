@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import mysql from 'mysql2/promise';
-import { mysql2ConnectionOptionsFromUrl } from '@/lib/db/mysql2-connection-options';
+import { createVerifiedApplicationConnection } from '@/lib/db/verified-application-connection';
 import { registerPendingAccount, registrationInput, RegistrationError } from '@/lib/marketplace/registration';
 export const dynamic='force-dynamic';
 const reply=(body:object,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'no-store'}});
@@ -13,8 +13,9 @@ export async function POST(request:NextRequest){
   let connection:mysql.Connection|undefined;
   try{
     if(!process.env.DATABASE_URL)throw Error('Storage unavailable');
-    const options=mysql2ConnectionOptionsFromUrl(process.env.DATABASE_URL);
-    connection=typeof options==='string'?await mysql.createConnection(options):await mysql.createConnection(options);
+    connection=await createVerifiedApplicationConnection(
+      process.env.DATABASE_URL
+    );
     if (
       input.skipperEmailConsent === true &&
       process.env.SKIPPER_EMAIL_VERIFICATION_ENABLED === "true" &&

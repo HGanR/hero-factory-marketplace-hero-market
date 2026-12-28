@@ -1,5 +1,10 @@
 import type { ConnectionOptions } from "mysql2/promise";
 
+import {
+  resolveGeneralValidationConfig
+} from "../executive-agent/skipper-general-validation-config";
+
+
 function tlsRequiredForHost(hostname: string): boolean {
   const h = hostname.toLowerCase();
   /** TiDB Cloud public endpoints (serverless/starter/essential) require TLS; host shapes vary by region. */
@@ -32,6 +37,23 @@ function tryParseMysqlUrl(raw: string): URL | null {
  * with "insecure transport are prohibited".
  */
 export function mysql2ConnectionOptionsFromUrl(databaseUrl: string): ConnectionOptions | string {
+
+  // Validation mode must never fall back to an
+  // unrestricted application database connection.
+  if (
+    process.env.SKIPPER_CAMPAIGN_VALIDATION_MODE !== undefined ||
+    process.env.SKIPPER_CAMPAIGN_VALIDATION_DATABASE_URL !== undefined
+  ) {
+    if (databaseUrl !== process.env.DATABASE_URL) {
+      throw new Error(
+        "General validation database unavailable."
+      );
+    }
+
+    return resolveGeneralValidationConfig(process.env);
+  }
+
+
   const trimmed = databaseUrl.trim();
   const forceSsl =
     process.env.DATABASE_SSL === "1" ||
