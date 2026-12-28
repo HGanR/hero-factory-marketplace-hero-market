@@ -168,7 +168,10 @@ const cases = [
     [DB]: valid.replace(USER, "root")
   }],
   ["workforce account", {
-    [DB]: valid.replace(USER, USER.replace("skipper_app", "skipper_wf2"))
+    [DB]: valid.replace(USER, "3NgLFcqZxAxMK2Q.skipper_wf2")
+  }],
+  ["previous campaign account", {
+    [DB]: valid.replace(USER, "3NgLFcqZxAxMK2Q.skipper_app")
   }],
   ["missing password", {
     [DB]: valid.replace(":" + password, "")

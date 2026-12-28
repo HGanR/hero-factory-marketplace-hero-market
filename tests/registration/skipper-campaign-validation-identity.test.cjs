@@ -159,7 +159,11 @@ const identityCases = [
   }]],
   ["workforce account", [{
     ...identity[0],
-    account: account.replace("skipper_app", "skipper_wf2")
+    account: "3NgLFcqZxAxMK2Q.skipper_wf2@%"
+  }]],
+  ["previous campaign account", [{
+    ...identity[0],
+    account: "3NgLFcqZxAxMK2Q.skipper_app@%"
   }]],
   ["incorrect account host", [{
     ...identity[0], account: account.replace("@%", "@localhost")

@@ -7,7 +7,7 @@ export const CAMPAIGN_VALIDATION_HOST =
 export const CAMPAIGN_VALIDATION_PORT = 4000;
 
 export const CAMPAIGN_VALIDATION_USER =
-  "3NgLFcqZxAxMK2Q.skipper_app";
+  "3NgLFcqZxAxMK2Q.skipper_camp_v1";
 
 export const CAMPAIGN_VALIDATION_ACCOUNT =
   `${CAMPAIGN_VALIDATION_USER}@%`;

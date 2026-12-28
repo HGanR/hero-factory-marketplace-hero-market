@@ -209,7 +209,7 @@ const validationUrlKey =
   "SKIPPER_CAMPAIGN_VALIDATION_DATABASE_URL";
 
 const validationTestUrl =
-  "mysql://3NgLFcqZxAxMK2Q.skipper_app:synthetic-password@" +
+  "mysql://3NgLFcqZxAxMK2Q.skipper_camp_v1:synthetic-password@" +
   "gateway01.us-east-1.prod.aws.tidbcloud.com:4000/skipper_validation";
 
 function dedicatedValidationEnv() {
