@@ -16,3 +16,7 @@ docs/**
 legal/**
 migrations/**
 drizzle/**
+
+# Never upload local environment credentials
+.env
+.env.*

@@ -13,8 +13,20 @@ for (const file of ['.env', '.env.local', '.env.production', '.env.production.lo
     process.exit(1);
   }
 }
-const env = { ...process.env, DATABASE_URL: '' };
-console.log('Build database guard: DATABASE_URL withheld from build subprocess.');
+const databaseKeys = [
+  'DATABASE_URL',
+  'QA_DATABASE_URL',
+  'SKIPPER_CAMPAIGN_VALIDATION_DATABASE_URL',
+  'SKIPPER_WORKFORCE_DATABASE_URL',
+];
+
+const env = { ...process.env };
+
+for (const key of databaseKeys) {
+  env[key] = '';
+}
+
+console.log('Build database guard: all four database connection variables withheld from build subprocess.');
 const result = spawnSync('npm', ['run', 'build'], { cwd: root, env, stdio: 'inherit', shell: false });
 if (result.error) {
   console.error('Build database guard: unable to start build:', result.error.message);
