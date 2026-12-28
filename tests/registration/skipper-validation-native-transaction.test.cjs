@@ -103,6 +103,16 @@ function fixture() {
       name => {
         if (name === "server-only") return {};
 
+        if (name === "./schema" || name === "@/lib/db/db-timeout") return {};
+        if (name === "@/lib/db/mysql2-connection-options" ||
+            name === "./verified-application-connection") {
+          const prohibited = () => { throw new Error("Unmanaged database access prohibited in fixture."); };
+          return { mysql2ConnectionOptionsFromUrl: prohibited, createVerifiedApplicationConnection: prohibited };
+        }
+        if (name === "./skipper-validation-connection-guard") {
+          return { generalValidationRequested: () => true };
+        }
+
         if (
           name === "./skipper-validation-pool-manager"
         ) {
@@ -134,6 +144,7 @@ function fixture() {
 
   return {
     db: createValidationDrizzle(),
+    isolated: () => load("index.ts").withIsolatedDb,
     events,
     acquisitions: () => acquisitions,
     active: () => active,
@@ -436,4 +447,94 @@ test("commit response failure does not retry transaction", async () => {
 
   assert.equal(f.events.includes("release"), false);
   assert.equal(f.events.includes("destroy"), true);
+});
+
+test("application session is revoked before rollback", async () => {
+  const f = fixture();
+  let retained;
+  let checked = false;
+  const original = new Error("Application failed.");
+
+  f.setQueryHook(async command => {
+    if (command !== "rollback") return;
+    const before = f.events.length;
+    await assert.rejects(retained.execute(sql`select 99`));
+    assert.equal(f.events.length, before);
+    checked = true;
+  });
+
+  await assert.rejects(f.db.transaction(async tx => {
+    retained = tx;
+    throw original;
+  }), error => error === original);
+
+  assert.equal(checked, true);
+  assert.deepEqual(f.events, ["acquire", "begin", "rollback", "destroy"]);
+});
+
+test("failed callback with outstanding SQL discards rather than reusing its session", async () => {
+  const f = fixture();
+  let finish;
+  let started;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const ready = new Promise(resolve => { started = resolve; });
+  let unfinished;
+
+  f.setQueryHook(async command => {
+    if (command === "select 99") {
+      started();
+      await pending;
+    }
+  });
+
+  try {
+    await assert.rejects(f.db.transaction(async tx => {
+      unfinished = tx.execute(sql`select 99`);
+      unfinished.catch(() => {});
+      await ready;
+      throw new Error("Application failed.");
+    }), /unfinished operations/);
+
+    assert.deepEqual(f.events, ["acquire", "begin", "select 99", "destroy"]);
+  } finally {
+    finish();
+    if (unfinished) await assert.rejects(unfinished);
+  }
+});
+
+test("isolated callback failure revokes and drains an in-flight transaction", async () => {
+  const f = fixture();
+  const isolated = f.isolated();
+  let finish;
+  let started;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const ready = new Promise(resolve => { started = resolve; });
+  const original = new Error("Outer callback failed.");
+  let completed = false;
+  let transaction;
+
+  const result = isolated(async db => {
+    transaction = db.transaction(async tx => {
+      started();
+      await pending;
+      await tx.execute(sql`select 1`);
+    });
+    // The consumer deliberately abandons the transaction.
+    await ready;
+    throw original;
+  });
+  const checked = assert.rejects(result, error => error === original)
+    .then(() => { completed = true; });
+
+  try {
+    await ready;
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(completed, false);
+  } finally {
+    finish();
+    await assert.rejects(transaction);
+    await checked;
+  }
+  assert.equal(f.events.includes("commit"), false);
+  assert.equal(f.active(), 0);
 });

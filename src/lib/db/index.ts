@@ -144,6 +144,9 @@ export async function withIsolatedDb<T>(run: (db: ReturnType<typeof createIsolat
         );
 
         pending = operation;
+        // Observe immediately; the enclosing callback may fail before
+        // awaiting its transaction. The original promise still rejects.
+        void operation.catch(() => {});
 
         return operation;
       };
@@ -164,6 +167,24 @@ export async function withIsolatedDb<T>(run: (db: ReturnType<typeof createIsolat
       await pending;
 
       return result;
+    } catch (error) {
+      active = false;
+
+      // Do not abandon an in-flight transaction on outer callback failure.
+      // Revocation prevents its callback from completing successfully;
+      // the bounded pool lifecycle handles rollback or outcome review.
+      if (pending) {
+        try {
+          await pending;
+        } catch (transactionError) {
+          if (transactionError instanceof Error &&
+              /outcome requires review\.$/.test(transactionError.message)) {
+            throw transactionError;
+          }
+        }
+      }
+
+      throw error;
     } finally {
       active = false;
     }

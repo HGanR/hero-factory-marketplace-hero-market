@@ -206,10 +206,11 @@ export function createValidationDrizzle<
             try {
               result = await run(applicationTransaction);
 
-              // Revoke application access before commit.
+            } catch (error) {
+              // Revoke before rollback. If SQL remains in flight, close
+              // fails and the lifecycle discards the physical session.
               application.close();
 
-            } catch (error) {
               // Rollback uses the existing verified lease.
               // It cannot open another connection.
               try {
@@ -220,6 +221,10 @@ export function createValidationDrizzle<
 
               throw error;
             }
+
+            // Revoke application access before commit. Unfinished SQL
+            // prevents commit and causes the lifecycle to discard.
+            application.close();
 
             try {
               await scoped.execute(sql`commit`);
