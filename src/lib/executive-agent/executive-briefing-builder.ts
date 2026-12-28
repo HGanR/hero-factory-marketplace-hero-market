@@ -1,4 +1,5 @@
 import "server-only";
+import { campaignExecutiveNotificationsEnabled, readSkipperCampaignExecutiveNotificationSignals } from "./skipper-campaign-executive-notification";
 import { registrationBriefingActivity } from "@/lib/analytics/registration-briefing";
 
 import type { MySql2Database } from "drizzle-orm/mysql2";
@@ -216,6 +217,20 @@ export async function buildExecutiveDailyBriefing(
   }));
 
   const agentSignals: ExecutiveBriefingBullet[] = [];
+  // Only today's live briefing reads current response notices. Historical
+  // snapshots are not rewritten, and disabled/unavailable is not "zero".
+  if (briefingDate === briefingDateUtc(now) && campaignExecutiveNotificationsEnabled()) {
+    const responses = await safePick(() => readSkipperCampaignExecutiveNotificationSignals(db,adminUserId));
+    if (!responses) {
+      agentSignals.push({title:"SKIPPER campaign responses",detail:"Executive response notifications are unavailable."});
+    } else {
+      const n=responses.notices.length;
+      agentSignals.push({title:"SKIPPER campaign responses (last 24 hours)",
+        detail:n===0 ? "No response notices recorded." :
+          (responses.moreAvailable ? "More than 10" : String(n))+" response notice(s) recorded. "+
+          responses.notices.map(notice=>"Member #"+notice.memberId+" — "+notice.receivedAt).join("; ")});
+    }
+  }
   const registrations=platform?.siteTraffic?.registrationActivity ?? registrationBriefingActivity(platform?.siteTraffic?.landingCtas ?? []);
   agentSignals.push({title:"New account registrations (7 days)",detail:platform?.siteTraffic
     ? `${registrations.total} registrations recorded: ${registrations.mobile} mobile app, ${registrations.website} website. New accounts enter the pending approval queue; approved status is separate.`

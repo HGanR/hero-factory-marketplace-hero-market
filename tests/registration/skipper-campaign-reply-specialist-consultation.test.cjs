@@ -64,7 +64,8 @@ function grantHarness(o={}) {
     const stage=q.text.includes("FROM skipper_governance_requests")?"journal":"audit";
     calls.push(stage);o.boundary?.(stage,controller);assert.ok(q.values.includes(stage==="journal"?REQUEST:AUDIT));
     return [stage==="journal"?(o.journalRows??[journal]):(o.auditRows??[audit]),[]];}};
-  return {calls,run:()=>load("skipper-campaign-reply-grant-evidence").inspectLockedSkipperCampaignReplyGrant(tx,scope,controller.signal)};
+  return {calls,run:()=>load("skipper-campaign-reply-grant-evidence").inspectLockedSkipperCampaignReplyGrant(tx,scope,controller.signal),
+    notify:()=>load("skipper-campaign-reply-grant-evidence").inspectLockedSkipperCampaignNotificationGrant(tx,scope,controller.signal)};
 }
 test("original V3 grant checked by actual historical fingerprint and audit verifier",async()=>{
   const h=grantHarness();const r=await h.run();assert.equal(r.specialistConsultationRequired,true);
@@ -287,4 +288,28 @@ test("activation reader locks positive approval evidence in dispatch mode",async
  const load=loader({"drizzle-orm":{...sql,eq:(a,b)=>[a,b],and:(...a)=>a},"@/lib/db/schema":{executiveAgentApprovals:Object.fromEntries(Object.keys(approval).map(k=>[k,k]))}});
  const r=await load("workforce/workforce-activation-reader").readWorkforceActivationEvidence(db,governance,true);
  assert.equal(r.verified,true);assert.deepEqual(calls,["update"]);
+});
+
+test("notification-only original V2 grant is valid without reply permission",async()=>{
+ const h=grantHarness({v2:true,scope:{stage:"incoming_sync",repliesEnabled:false,fingerprintVersion:2,specialistConsultationEnabled:false},campaignScope:{replies:false}});
+ const r=await h.notify();assert.ok(r.grantVerified);assert.equal(r.transmissionAuthorized,false);assert.deepEqual(h.calls,["journal","audit"]);
+});
+test("notification-only V3 grant binds explicit specialist false",async()=>{
+ const h=grantHarness({permission:false,scope:{stage:"incoming_sync",repliesEnabled:false,specialistConsultationEnabled:false},campaignScope:{replies:false}});
+ assert.ok((await h.notify()).grantVerified);
+});
+test("reply permission alone cannot authorize notification",async()=>{
+ const h=grantHarness({scope:{stage:"incoming_sync",notificationsEnabled:false},campaignScope:{notify:false}});
+ await assert.rejects(h.notify());assert.deepEqual(h.calls,[]);
+});
+test("notification bit cannot be promoted above historical grant",async()=>{
+ const h=grantHarness({scope:{stage:"incoming_sync"},campaignScope:{notify:false}});
+ await assert.rejects(h.notify());
+});
+test("notification verifier rejects reply-stage permission evidence",async()=>{
+ const h=grantHarness();await assert.rejects(h.notify());assert.deepEqual(h.calls,[]);
+});
+test("reply verifier cannot be used for notification-only stage",async()=>{
+ const h=grantHarness({scope:{stage:"incoming_sync",repliesEnabled:false},campaignScope:{replies:false}});
+ await assert.rejects(h.run());assert.deepEqual(h.calls,[]);
 });

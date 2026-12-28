@@ -2,6 +2,10 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
+import {
+  campaignExecutiveNotificationsEnabled,
+  recordLockedSkipperCampaignExecutiveNotification,
+} from "./skipper-campaign-executive-notification";
 
 import {
   campaignRegistrationEnabled,
@@ -199,8 +203,9 @@ function readbackMatches(
  * Duplicate records are rejected, never overwritten.
  * Unconfirmed commits must not be automatically retried.
  *
- * No provider access, reply, notification, transmission
- * or ownership release is performed.
+ * No provider access, reply transmission or ownership release.
+ * An explicitly authorized executive notice is recorded atomically with
+ * the encrypted message, not sent to an email address.
  */
 export async function persistSkipperCampaignIncoming(
   selection: CommittedCampaignConversationSelection,
@@ -225,6 +230,7 @@ export async function persistSkipperCampaignIncoming(
   if (!adminUsername) return reject();
 
   const config = configuration();
+  const databaseUrl = process.env.DATABASE_URL;
 
   if (
     normalizeCorrespondenceAddress(config.mailbox)
@@ -257,7 +263,7 @@ export async function persistSkipperCampaignIncoming(
       !enabled() ||
       (process.env.ADMIN_USERNAME ?? "").trim()
         !== adminUsername ||
-      !sameRecord(configuration(), config)
+      !sameRecord(configuration(), config) || process.env.DATABASE_URL !== databaseUrl
     ) reject();
   }
 
@@ -310,6 +316,11 @@ export async function persistSkipperCampaignIncoming(
         ) return reject();
 
         const { scope, thread } = authorization;
+        // Never silently discard an explicitly requested executive notice.
+        // A notification-only campaign does not require reply permission.
+        if (typeof scope.notificationsEnabled !== "boolean") return reject();
+        const notify = scope.notificationsEnabled;
+        if (notify && !campaignExecutiveNotificationsEnabled()) return reject();
 
         function assertAuthorityCurrent(): void {
           assertCurrent();
@@ -318,6 +329,7 @@ export async function persistSkipperCampaignIncoming(
 
           if (
             scope.stage !== "incoming_sync" ||
+            (notify && !campaignExecutiveNotificationsEnabled()) ||
             scope.authorizedAfter > now ||
             scope.expiresAt <= now ||
             scope.campaignRunId !==
@@ -559,6 +571,15 @@ export async function persistSkipperCampaignIncoming(
           rows.length !== 1 ||
           !readbackMatches(rows[0], row)
         ) return reject();
+
+        if (notify) {
+          const notice = await recordLockedSkipperCampaignExecutiveNotification(transaction,scope,binding,signal);
+          assertAuthorityCurrent();
+          if (!notice || !Object.isFrozen(notice) ||
+              notice.incomingId !== binding.id || notice.adminUserId !== binding.authorizedBy ||
+              notice.notificationRecordedInTransaction !== true || notice.commitConfirmed !== false ||
+              notice.notificationAuthorized !== false || notice.transmissionAuthorized !== false) return reject();
+        }
 
         const evidence = Object.freeze({
           id: binding.id,

@@ -27,11 +27,25 @@ function json(value: unknown): Record<string, unknown> {
 export async function inspectLockedSkipperCampaignReplyGrant(
   tx: Tx, scope: Scope, signal: AbortSignal
 ) {
+  return inspectGrant(tx,scope,signal,"reply");
+}
+
+/** The notification permission is independent of permission to reply.
+ * Use the exact original grant fingerprint, not a notification-only rewrite. */
+export async function inspectLockedSkipperCampaignNotificationGrant(
+  tx: Tx, scope: Scope, signal: AbortSignal
+) {
+  return inspectGrant(tx,scope,signal,"notification");
+}
+
+async function inspectGrant(tx:Tx,scope:Scope,signal:AbortSignal,mode:"reply"|"notification") {
   signal.throwIfAborted();
   if (!Object.isFrozen(scope) || scope.status !== "selected" ||
-      scope.stage !== "incoming_replies" || scope.scopeVerified !== true ||
+      (mode === "reply" ? scope.stage !== "incoming_replies" : scope.stage !== "incoming_sync") || scope.scopeVerified !== true ||
       scope.schedulerLockedInTransaction !== true || scope.commitConfirmed !== false ||
-      scope.repliesEnabled !== true || scope.specialistConsultationAuthorized !== false ||
+      typeof scope.repliesEnabled !== "boolean" ||
+      (mode === "reply" ? scope.repliesEnabled !== true : scope.notificationsEnabled !== true) ||
+      scope.specialistConsultationAuthorized !== false ||
       typeof scope.specialistConsultationEnabled !== "boolean" ||
       typeof scope.notificationsEnabled !== "boolean" ||
       (scope.fingerprintVersion !== 2 && scope.fingerprintVersion !== 3) ||

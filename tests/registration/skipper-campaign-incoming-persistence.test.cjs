@@ -73,6 +73,8 @@ function harness(options = {}) {
   const env = Object.fromEntries(flags.map(f=>[f,"true"]));
 
   env.ADMIN_USERNAME = "executive-test";
+  env.DATABASE_URL = "synthetic-validation-database";
+  if(options.notifyEnabled)env.SKIPPER_CAMPAIGN_EXECUTIVE_NOTIFICATION_ENABLED="true";
 
   const config = {
     clientId:"synthetic-client",
@@ -91,6 +93,7 @@ function harness(options = {}) {
 
   const scope = freeze({
     stage:"incoming_sync",
+    notificationsEnabled:false,
     campaignRunId:RUN,
     campaignRequestId:REQUEST,
     authorityGeneration:GEN,
@@ -134,13 +137,14 @@ function harness(options = {}) {
     body:freeze({bodyText:"private body fixture"})
   });
 
-  let pending, committed, binding;
+  let pending, committed, binding, pendingNotice, committedNotice;
   let registrationEnabled = true;
 
   const state = {
     env,config,controller,events,queries,receipt,
     disableRegistration(){registrationEnabled=false;},
     get committed(){return committed;},
+    get committedNotice(){return committedNotice;},
     get binding(){return binding;}
   };
 
@@ -193,6 +197,16 @@ function harness(options = {}) {
       })
     },
 
+    "./skipper-campaign-executive-notification":{
+      campaignExecutiveNotificationsEnabled:()=>env.SKIPPER_CAMPAIGN_EXECUTIVE_NOTIFICATION_ENABLED==="true",
+      async recordLockedSkipperCampaignExecutiveNotification(t,s,b,signal){
+        assert.equal(t,tx);assert.equal(s,scope);assert.equal(b,binding);assert.ok(signal);
+        assert.ok(pending);assert.equal(committed,undefined);hit("notice");
+        pendingNotice=freeze({incomingId:b.id,adminUserId:b.authorizedBy,notificationRecordedInTransaction:true,
+          commitConfirmed:false,notificationAuthorized:false,transmissionAuthorized:false,...options.notice});
+        return pendingNotice;
+      }
+    },
     "./skipper-campaign-registration-claim":{
       campaignRegistrationEnabled:()=>registrationEnabled
     },
@@ -218,13 +232,13 @@ function harness(options = {}) {
             try {
               result=await work(tx);
             } catch(error) {
-              pending=undefined;
+              pending=undefined;pendingNotice=undefined;
               events.push("rollback");
               throw error;
             }
 
             hit("commit");
-            committed=pending;
+            committed=pending;committedNotice=pendingNotice;
 
             if(options.replaceCommit)
               return freeze({...result});
@@ -549,4 +563,33 @@ test("configuration drift aborts before insert",async()=>{
 
   await assert.rejects(h.run(),rejected);
   assert.ok(!h.events.includes("insert"));
+});
+
+test("approved notice and encrypted response commit together even with replies disabled",async()=>{
+ const h=harness({notifyEnabled:true,scope:{notificationsEnabled:true,repliesEnabled:false}});
+ const r=await h.run();assert.ok(r.commitConfirmed);assert.equal(r.notificationAuthorized,false);
+ assert.equal(h.committedNotice.incomingId,h.committed.id);assert.equal(h.committedNotice.adminUserId,17);
+ assert.ok(h.events.indexOf("readback")<h.events.indexOf("notice"));assert.ok(h.events.indexOf("notice")<h.events.indexOf("commit"));
+});
+test("notification gate cannot silently discard expressly requested notice",async()=>{
+ const h=harness({scope:{notificationsEnabled:true}});
+ await assert.rejects(h.run(),rejected);assert.equal(h.committed,undefined);assert.ok(!h.events.includes("insert"));
+});
+test("enabled feature alone cannot create a notice without grant permission",async()=>{
+ const h=harness({notifyEnabled:true});await h.run();assert.equal(h.committedNotice,undefined);assert.ok(!h.events.includes("notice"));
+});
+for(const notice of [{incomingId:"wrong"},{adminUserId:99},{commitConfirmed:true},{notificationAuthorized:true},{transmissionAuthorized:true},{notificationRecordedInTransaction:false}]){
+ test("substituted notice rolls back encrypted response "+JSON.stringify(notice),async()=>{
+  const h=harness({notifyEnabled:true,scope:{notificationsEnabled:true},notice});
+  await assert.rejects(h.run(),rejected);assert.equal(h.committed,undefined);assert.equal(h.committedNotice,undefined);
+ });
+}
+for(const reason of ["failure","cancel","flag","database"])test("notice boundary "+reason+" holds response and notice together",async()=>{
+ const h=harness({notifyEnabled:true,scope:{notificationsEnabled:true},
+  onEvent(e,s){if(e!=="notice")return;if(reason==="failure")throw Error("notice failed");if(reason==="cancel")s.controller.abort();
+   if(reason==="flag")s.env.SKIPPER_CAMPAIGN_EXECUTIVE_NOTIFICATION_ENABLED="false";if(reason==="database")s.env.DATABASE_URL="other";}});
+ await assert.rejects(h.run(),rejected);assert.equal(h.committed,undefined);assert.equal(h.committedNotice,undefined);
+});
+for(const value of [undefined,null,0,1,"true"])test("invalid notification scope bit "+String(value),async()=>{
+ const h=harness({scope:{notificationsEnabled:value}});await assert.rejects(h.run(),rejected);assert.equal(h.committed,undefined);
 });
