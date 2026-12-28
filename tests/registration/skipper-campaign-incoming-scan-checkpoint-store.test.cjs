@@ -41,6 +41,7 @@ const FLAGS = [
   "SKIPPER_CAMPAIGN_INCOMING_DISCOVERY_ENABLED",
   "SKIPPER_CAMPAIGN_INCOMING_THREAD_PROCESSING_ENABLED",
   "SKIPPER_CAMPAIGN_INCOMING_SCAN_CHECKPOINT_ENABLED",
+  "SKIPPER_CAMPAIGN_INCOMING_SUPPRESSION_ENABLED",
 ];
 
 const DENIED = [
@@ -583,6 +584,42 @@ function harness(options = {}) {
 
         "./skipper-campaign-incoming-scan-progress-policy":
           progressPolicy,
+
+        "./skipper-campaign-incoming-suppression": {
+          async screenLockedSkipperCampaignIncomingSuppression(tx, scope, thread, evidence) {
+            assert.equal(tx, transaction);
+            event("suppression");
+            return Object.freeze({
+              incomingId: evidence.persistedRecordId,
+              memberId: thread.memberId,
+              campaignRunId: scope.campaignRunId,
+              screeningRecordedInTransaction: true,
+              suppressionPersisted: options.suppressed === true,
+              commitConfirmed: false,
+              replyAuthorized: false,
+              notificationAuthorized: false,
+              transmissionAuthorized: false,
+              ownershipReleaseAllowed: false,
+              automaticRetryAllowed: false,
+            });
+          },
+          async assertLockedSkipperCampaignIncomingSuppressionCoverage(tx, runId, scope) {
+            assert.equal(tx, transaction);
+            assert.equal(runId, RUN);
+            event("coverage");
+            return Object.freeze({
+              campaignRunId: runId,
+              campaignRequestId: scope.status === "selected" ? scope.campaignRequestId : null,
+              suppressionCoverageVerified: true,
+              commitConfirmed: false,
+              replyAuthorized: false,
+              notificationAuthorized: false,
+              transmissionAuthorized: false,
+              ownershipReleaseAllowed: false,
+              automaticRetryAllowed: false,
+            });
+          },
+        },
 
         "./skipper-campaign-incoming-scan-persistence-evidence": {
           async inspectLockedSkipperCampaignIncomingScanPersistenceEvidence(
@@ -3877,4 +3914,37 @@ test("notification-enabled scope cannot acquire checkpoint while notification co
 test("explicit notification-disabled scope can acquire checkpoint without notification component",async()=>{
  const h=harness({scope:scope({notificationsEnabled:false}),env:{SKIPPER_CAMPAIGN_EXECUTIVE_NOTIFICATION_ENABLED:"false"}});
  assertClaimed(await h.run());assert.equal(h.state.mutations.length,1);
+});
+
+
+test("opt-out atomically closes bounded conversation after verified incoming record", async () => {
+  const h = progressHarness({
+    suppressed: true,
+    processing: progressPersisted({status:"bounded",discovered:2,remaining:1,nextCursor:progressCursor()}),
+  });
+  const result = await h.runProgress();
+  assertProgress(result, "ready");
+  assert.equal(result.suppressionScreened, true);
+  assert.equal(result.suppressionPersisted, true);
+  assert.equal(result.checkpoint.continuationReservationId, null);
+  assert.equal(result.checkpoint.conversationAfterReservationId, RES_A);
+  assert.equal(result.checkpoint.completedThreadCount, 1);
+  assert.equal(result.checkpoint.persistedCount, 1);
+  assert.ok(h.state.events.indexOf("message-ownership") < h.state.events.indexOf("suppression"));
+  assert.ok(h.state.events.indexOf("suppression") < h.state.events.indexOf("progress"));
+  assert.ok(h.state.events.indexOf("progress") < h.state.events.indexOf("commit"));
+});
+
+test("unconfirmed suppression cannot advance or release the durable scan attempt", async () => {
+  const h = progressHarness({failAt:"suppression",processing:progressPersisted()});
+  await assert.rejects(h.runProgress());
+  assert.equal(h.state.events.includes("progress"), false);
+  assert.equal(h.state.committed, false);
+});
+
+test("no active scope cannot bypass historical screening coverage", async () => {
+  const h = harness({scope:Object.freeze({status:"none"}),failAt:"coverage"});
+  await assert.rejects(h.run());
+  assert.equal(h.state.committed, false);
+  assert.equal(h.state.mutations.length, 0);
 });

@@ -17,13 +17,13 @@ function fixture(o={}){
 }
 test("diagnostics report new independent flags without asserting runtime readiness or sending",async()=>{
  const f=fixture(),r=await f.post();assert.equal(r.status,200);const b=await r.json();
- assert.equal(b.configuration.campaignReplyStage,false);assert.equal(b.configuration.campaignExecutiveNotifications,false);
+ assert.equal(b.configuration.campaignIncomingSuppression,false);assert.equal(b.configuration.campaignReplyStage,false);assert.equal(b.configuration.campaignExecutiveNotifications,false);
  assert.equal(b.executionAvailable,false);assert.equal(b.readinessRequiresRuntimeVerification,true);assert.deepEqual(f.calls,[]);
  assert.match(r.headers.get("Cache-Control"),/no-store/);assert.doesNotMatch(JSON.stringify(b),/synthetic-scheduler-secret/);
 });
 test("configured flags are not live readiness or authority",async()=>{
- const f=fixture({env:{SKIPPER_PENDING_CAMPAIGN_EXECUTION_ENABLED:"true",SKIPPER_CAMPAIGN_PROVIDER_EXECUTION_ENABLED:"true",SKIPPER_CAMPAIGN_REPLY_STAGE_ENABLED:"true",SKIPPER_CAMPAIGN_EXECUTIVE_NOTIFICATION_ENABLED:"true"}});
- const b=await (await f.post()).json();for(const name of ["campaignExecution","campaignProviderExecution","campaignReplyStage","campaignExecutiveNotifications"])assert.equal(b.configuration[name],true);
+ const f=fixture({env:{SKIPPER_PENDING_CAMPAIGN_EXECUTION_ENABLED:"true",SKIPPER_CAMPAIGN_PROVIDER_EXECUTION_ENABLED:"true",SKIPPER_CAMPAIGN_INCOMING_SUPPRESSION_ENABLED:"true",SKIPPER_CAMPAIGN_REPLY_STAGE_ENABLED:"true",SKIPPER_CAMPAIGN_EXECUTIVE_NOTIFICATION_ENABLED:"true"}});
+ const b=await (await f.post()).json();for(const name of ["campaignExecution","campaignProviderExecution","campaignIncomingSuppression","campaignReplyStage","campaignExecutiveNotifications"])assert.equal(b.configuration[name],true);
  assert.equal(b.executionAvailabilityVerified,false);assert.deepEqual(f.calls,[]);
 });
 for(const auth of ["","Bearer incorrect","basic "+secret,"Bearer "+secret+"x"])test("no scheduler execution with invalid authentication "+auth.slice(0,12),async()=>{

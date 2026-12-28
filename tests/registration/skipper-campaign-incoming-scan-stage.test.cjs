@@ -42,6 +42,7 @@ const FLAGS = [
   "SKIPPER_CAMPAIGN_INCOMING_DISCOVERY_ENABLED",
   "SKIPPER_CAMPAIGN_INCOMING_THREAD_PROCESSING_ENABLED",
   "SKIPPER_CAMPAIGN_INCOMING_SCAN_CHECKPOINT_ENABLED",
+  "SKIPPER_CAMPAIGN_INCOMING_SUPPRESSION_ENABLED",
   "SKIPPER_CAMPAIGN_INCOMING_SCAN_EXECUTION_ENABLED",
 ];
 
@@ -508,8 +509,9 @@ function harness(options = {}) {
             "Actual progress policy rejected fixture"
           );
 
+          const adjusted = progressPolicy.planSkipperCampaignIncomingSuppressionProgress(plan, options.suppressed === true);
           state.checkpoint = Object.freeze({
-            ...plan.expected,
+            ...adjusted,
             updatedAtUs: NOW_US,
           });
 
@@ -528,6 +530,8 @@ function harness(options = {}) {
                 plan.contentNotConfirmedDelta,
               persistedDelta: plan.persistedDelta,
               persistedEvidenceVerified: true,
+              suppressionScreened: plan.persistedDelta === 1,
+              suppressionPersisted: options.suppressed === true,
               progressRecorded: true,
               scanCompleted: false,
               commitConfirmed: true,
@@ -631,6 +635,7 @@ function harness(options = {}) {
       },
 
       "./skipper-campaign-incoming-scan-progress-policy": {
+        planSkipperCampaignIncomingSuppressionProgress: progressPolicy.planSkipperCampaignIncomingSuppressionProgress,
         planSkipperCampaignIncomingScanProgress(
           reviewedAttempt,
           reviewedProcessing
@@ -1195,6 +1200,9 @@ for (const [key, value] of [
   ["commitConfirmed", false],
   ["progressRecorded", false],
   ["persistedEvidenceVerified", false],
+  ["suppressionScreened", true],
+  ["suppressionPersisted", true],
+  ["suppressionPersisted", "false"],
   ["scanCompleted", true],
   ["persistedDelta", 1],
   ["examinedDelta", 99],
@@ -1578,4 +1586,28 @@ test("completion cannot alter historical conversation accounting", async () => {
 test("authorized notification path disabled stops before provider processing",async()=>{
  const h=harness({env:{SKIPPER_CAMPAIGN_EXECUTIVE_NOTIFICATION_ENABLED:"false"}});
  await assert.rejects(h.run());assert.equal(h.state.attempted,false);assert.equal(h.state.recorded,false);
+});
+
+test("suppression closes a bounded conversation rather than continuing to read it", async () => {
+  const h = harness({suppressed:true,processing:{
+    status:"bounded",discovered:2,examined:1,persisted:1,remaining:1,
+    persistedRecordId:"d".repeat(64),persistenceCommitConfirmed:true,nextCursor:boundedCursor(),
+  }});
+  const result = await h.run();
+  assert.equal(result.status,"ready");
+  assert.equal(h.state.checkpoint.continuationReservationId,null);
+  assert.equal(h.state.checkpoint.conversationAfterReservationId,RES_A);
+  assert.equal(h.state.checkpoint.completedThreadCount,1);
+  assert.equal(h.state.checkpoint.persistedCount,1);
+  assertRestricted(result);
+});
+
+test("verified persistence without committed screening proof cannot proceed", async () => {
+  const h = harness({processing:{
+    status:"bounded",discovered:2,examined:1,persisted:1,remaining:1,
+    persistedRecordId:"d".repeat(64),persistenceCommitConfirmed:true,nextCursor:boundedCursor(),
+  },progressTransform(receipt){return Object.freeze({...receipt,suppressionScreened:false});}});
+  await assert.rejects(h.run());
+  assert.equal(h.state.recorded,true);
+  assert.ok(!h.state.events.includes("complete"));
 });

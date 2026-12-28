@@ -12,6 +12,8 @@ export function inspectSkipperCommercialScheduler() {
       process.env.SKIPPER_CAMPAIGN_PROVIDER_EXECUTION_ENABLED === "true",
     campaignReplyStage:
       process.env.SKIPPER_CAMPAIGN_REPLY_STAGE_ENABLED === "true",
+    campaignIncomingSuppression:
+      process.env.SKIPPER_CAMPAIGN_INCOMING_SUPPRESSION_ENABLED === "true",
     campaignExecutiveNotifications:
       process.env.SKIPPER_CAMPAIGN_EXECUTIVE_NOTIFICATION_ENABLED === "true",
     automaticCorrespondence:

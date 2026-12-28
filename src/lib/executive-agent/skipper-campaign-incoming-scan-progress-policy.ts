@@ -633,3 +633,34 @@ export function planSkipperCampaignIncomingScanProgress(
     return null;
   }
 }
+
+/** After the independent locked suppression write, close only that exact
+ * conversation. Preserve actual examined/excluded/persisted counts, and
+ * never clear review/uncertain content. No assertion that unread messages
+ * were processed. The caller must separately verify the committed evidence.
+ */
+export function planSkipperCampaignIncomingSuppressionProgress(
+  plan:CampaignIncomingScanProgressPlan, suppressed:boolean
+):CampaignIncomingScanCheckpoint|null {
+  if (typeof suppressed!=="boolean" || !Object.isFrozen(plan) ||
+      !Object.isFrozen(plan.before) || !Object.isFrozen(plan.expected)) return null;
+  if (!suppressed) return plan.expected;
+  if (plan.persistedDelta!==1 || plan.persistedRecordId===null) return null;
+  if (plan.disposition==="review" || plan.processingStatus==="complete") return plan.expected;
+  if (plan.disposition!=="ready" || plan.processingStatus!=="bounded" ||
+      plan.expected.scanState!=="ready" || plan.expected.contentNotConfirmedCount!==0 ||
+      plan.before.attemptReservationId===null ||
+      plan.expected.continuationReservationId!==plan.before.attemptReservationId ||
+      plan.expected.continuationThreadId!==plan.before.attemptThreadId ||
+      plan.expected.completedThreadCount!==plan.before.completedThreadCount) return null;
+  const completed=addCounter(plan.expected.completedThreadCount,1);
+  if (completed===null) return null;
+  // "Thread complete" here means no remaining eligible work after
+  // suppression, not that every message in the thread was examined.
+  return normalizeSkipperCampaignIncomingScanCheckpoint(Object.freeze({
+    ...plan.expected,completedThreadCount:completed,
+    conversationAfterReservationId:plan.before.attemptReservationId,
+    continuationReservationId:null,continuationThreadId:null,
+    afterProviderMessageId:null,afterInternalDateMs:null,outcomeCode:"SCAN_THREAD_COMPLETE",
+  }));
+}

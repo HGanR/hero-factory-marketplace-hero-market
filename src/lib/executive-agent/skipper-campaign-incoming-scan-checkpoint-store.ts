@@ -37,11 +37,17 @@ import type {
 
 import {
   planSkipperCampaignIncomingScanProgress,
+  planSkipperCampaignIncomingSuppressionProgress,
 } from "./skipper-campaign-incoming-scan-progress-policy";
 
 import {
   inspectLockedSkipperCampaignIncomingScanPersistenceEvidence,
 } from "./skipper-campaign-incoming-scan-persistence-evidence";
+
+import {
+  screenLockedSkipperCampaignIncomingSuppression,
+  assertLockedSkipperCampaignIncomingSuppressionCoverage,
+} from "./skipper-campaign-incoming-suppression";
 
 import type {
   CampaignIncomingThreadProcessingReceipt,
@@ -71,6 +77,7 @@ const FLAGS = [
   "SKIPPER_CAMPAIGN_INCOMING_DISCOVERY_ENABLED",
   "SKIPPER_CAMPAIGN_INCOMING_THREAD_PROCESSING_ENABLED",
   "SKIPPER_CAMPAIGN_INCOMING_SCAN_CHECKPOINT_ENABLED",
+  "SKIPPER_CAMPAIGN_INCOMING_SUPPRESSION_ENABLED",
 ] as const;
 
 const RESTRICTED = {
@@ -473,6 +480,11 @@ export async function claimSkipperCampaignIncomingScan(
         }
 
         if (scope.status === "none") {
+          const coverage=await assertLockedSkipperCampaignIncomingSuppressionCoverage(transaction,runId,scope,signal);
+          assertCurrent();
+          if (!coverage || !immutableDataRecord(coverage) || coverage.campaignRunId!==runId ||
+              coverage.campaignRequestId!==null || coverage.suppressionCoverageVerified!==true ||
+              coverage.commitConfirmed!==false || coverage.automaticRetryAllowed!==false || !denied(coverage)) return reject();
           const evidence: ClaimEvidence =
             Object.freeze({
               status: "none" as const,
@@ -1585,6 +1597,8 @@ type ProgressEvidence = Readonly<{
   excludedDelta: number;
   contentNotConfirmedDelta: number;
   persistedDelta: 0 | 1;
+  suppressionScreened: boolean;
+  suppressionPersisted: boolean;
 
   persistedEvidenceVerified: true;
   progressRecordedInTransaction: true;
@@ -1605,6 +1619,8 @@ export type CampaignIncomingScanProgressReceipt =
     excludedDelta: number;
     contentNotConfirmedDelta: number;
     persistedDelta: 0 | 1;
+  suppressionScreened: boolean;
+  suppressionPersisted: boolean;
 
     persistedEvidenceVerified: true;
     progressRecorded: true;
@@ -1754,6 +1770,7 @@ recordSkipperCampaignIncomingScanProgress(
     if (!adminUsername) return progressReject();
 
     const config = configuration();
+    const databaseUrl=process.env.DATABASE_URL;
 
     if (
       normalizeCorrespondenceAddress(config.mailbox)
@@ -1783,7 +1800,7 @@ recordSkipperCampaignIncomingScanProgress(
         !enabled() ||
         (process.env.ADMIN_USERNAME ?? "").trim()
           !== adminUsername ||
-        !sameConfiguration(configuration(), config)
+        !sameConfiguration(configuration(), config) || process.env.DATABASE_URL!==databaseUrl
       ) progressReject();
     }
 
@@ -2095,57 +2112,75 @@ recordSkipperCampaignIncomingScanProgress(
 
         assertScopeCurrent();
 
-        // Advance only the exactly verified attempt.
-        // Review outcomes retain their run and marker.
+        let suppressionScreened=false;
+        let suppressionPersisted=false;
+        if (plan.persistedDelta===1) {
+          const screened=await screenLockedSkipperCampaignIncomingSuppression(
+            transaction,scope,thread,persistence,config.mailbox,mailboxKey,config.agentId,signal
+          );
+          assertScopeCurrent();
+          if (!screened || !immutableDataRecord(screened) ||
+              screened.incomingId!==persistence.persistedRecordId || screened.memberId!==thread.memberId ||
+              screened.campaignRunId!==runId || screened.screeningRecordedInTransaction!==true ||
+              typeof screened.suppressionPersisted!=="boolean" || screened.commitConfirmed!==false ||
+              screened.automaticRetryAllowed!==false || !denied(screened)) return progressReject();
+          suppressionScreened=true;
+          suppressionPersisted=screened.suppressionPersisted;
+        }
+        const adjusted=planSkipperCampaignIncomingSuppressionProgress(plan,suppressionPersisted);
+        if (!adjusted || !immutableDataRecord(adjusted)) return progressReject();
+
+        // Advance only the exactly verified attempt. Suppression and this
+        // advancement commit atomically. Review retains its run and marker.
         const mutation = await transaction.execute(sql`
           UPDATE skipper_campaign_incoming_scan_checkpoints
 
-          SET scanState = ${expected.scanState},
+          SET scanState = ${adjusted.scanState},
 
               checkpointVersion =
-                ${expected.checkpointVersion},
+                ${adjusted.checkpointVersion},
 
               activeRunId =
-                ${expected.activeRunId},
+                ${adjusted.activeRunId},
 
               conversationAfterReservationId =
-                ${expected.conversationAfterReservationId},
+                ${adjusted.conversationAfterReservationId},
 
               continuationReservationId =
-                ${expected.continuationReservationId},
+                ${adjusted.continuationReservationId},
 
               continuationThreadId =
-                ${expected.continuationThreadId},
+                ${adjusted.continuationThreadId},
 
               afterProviderMessageId =
-                ${expected.afterProviderMessageId},
+                ${adjusted.afterProviderMessageId},
 
               afterInternalDateMs =
-                ${expected.afterInternalDateMs},
+                ${adjusted.afterInternalDateMs},
 
               attemptReservationId =
-                ${expected.attemptReservationId},
+                ${adjusted.attemptReservationId},
 
               attemptThreadId =
-                ${expected.attemptThreadId},
+                ${adjusted.attemptThreadId},
 
               completedThreadCount =
-                ${expected.completedThreadCount},
+                ${adjusted.completedThreadCount},
 
               examinedCount =
-                ${expected.examinedCount},
+                ${adjusted.examinedCount},
 
               excludedCount =
-                ${expected.excludedCount},
+                ${adjusted.excludedCount},
 
               contentNotConfirmedCount =
-                ${expected.contentNotConfirmedCount},
+                ${adjusted.contentNotConfirmedCount},
 
               persistedCount =
-                ${expected.persistedCount},
+                ${adjusted.persistedCount},
 
               outcomeCode =
-                ${expected.outcomeCode},
+                ${adjusted.outcomeCode},
 
               updatedAt = UTC_TIMESTAMP(6)
 
@@ -2199,7 +2234,7 @@ recordSkipperCampaignIncomingScanProgress(
           !confirmed ||
           !exactFields(
             confirmed,
-            stableFields(expected)
+            stableFields(adjusted)
           ) ||
           confirmed.scanStartedAtUs !==
             previous.scanStartedAtUs ||
@@ -2223,6 +2258,8 @@ recordSkipperCampaignIncomingScanProgress(
             contentNotConfirmedDelta:
               plan.contentNotConfirmedDelta,
             persistedDelta: plan.persistedDelta,
+            suppressionScreened,
+            suppressionPersisted,
 
             persistedEvidenceVerified: true as const,
             progressRecordedInTransaction: true as const,
@@ -2264,6 +2301,8 @@ recordSkipperCampaignIncomingScanProgress(
       contentNotConfirmedDelta:
         committed.contentNotConfirmedDelta,
       persistedDelta: committed.persistedDelta,
+      suppressionScreened: committed.suppressionScreened,
+      suppressionPersisted: committed.suppressionPersisted,
 
       persistedEvidenceVerified: true as const,
       progressRecorded: true as const,
@@ -2667,6 +2706,12 @@ export async function completeSkipperCampaignIncomingScan(
         if (
           resultRows(unexpectedPersistence).length !== 0
         ) return rejectCompletion();
+
+        const coverage=await assertLockedSkipperCampaignIncomingSuppressionCoverage(transaction,runId,scope,signal);
+        assertCurrent();
+        if (!coverage || !immutableDataRecord(coverage) || coverage.campaignRunId!==runId ||
+            coverage.campaignRequestId!==scope.campaignRequestId || coverage.suppressionCoverageVerified!==true ||
+            coverage.commitConfirmed!==false || coverage.automaticRetryAllowed!==false || !denied(coverage)) return rejectCompletion();
 
         const version =
           previous.checkpointVersion + 1;

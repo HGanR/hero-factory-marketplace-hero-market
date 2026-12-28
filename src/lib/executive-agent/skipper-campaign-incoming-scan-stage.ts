@@ -42,6 +42,7 @@ import {
 
 import {
   planSkipperCampaignIncomingScanProgress,
+  planSkipperCampaignIncomingSuppressionProgress,
 } from "./skipper-campaign-incoming-scan-progress-policy";
 
 const DEADLINE_MS = 180000;
@@ -68,6 +69,7 @@ const FLAGS = [
   "SKIPPER_CAMPAIGN_INCOMING_THREAD_PROCESSING_ENABLED",
   "SKIPPER_CAMPAIGN_INCOMING_SCAN_CHECKPOINT_ENABLED",
   "SKIPPER_CAMPAIGN_INCOMING_SCAN_EXECUTION_ENABLED",
+  "SKIPPER_CAMPAIGN_INCOMING_SUPPRESSION_ENABLED",
 ] as const;
 
 // A scheduler deferral marker, never a provider token
@@ -741,6 +743,8 @@ export async function runSkipperCampaignIncomingScanStage(
         contentNotConfirmedDelta:
           plan.contentNotConfirmedDelta,
         persistedDelta: plan.persistedDelta,
+        suppressionScreened: plan.persistedDelta===1,
+        suppressionPersisted: progress.suppressionPersisted,
         persistedEvidenceVerified: true,
         progressRecorded: true,
         scanCompleted: false,
@@ -749,13 +753,17 @@ export async function runSkipperCampaignIncomingScanStage(
       })
     ) return reject();
 
+    if (typeof progress.suppressionPersisted!=="boolean" ||
+        (progress.suppressionPersisted && !progress.suppressionScreened)) return reject();
+    const adjusted=planSkipperCampaignIncomingSuppressionProgress(plan,progress.suppressionPersisted);
+    if (!adjusted) return reject();
     const confirmed =
       normalized(progress.checkpoint);
 
     if (
       !exactRecord(
         stableFields(confirmed),
-        stableFields(plan.expected)
+        stableFields(adjusted)
       ) ||
       confirmed.scanStartedAtUs !==
         marked.scanStartedAtUs ||

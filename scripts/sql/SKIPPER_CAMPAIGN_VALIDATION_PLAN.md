@@ -131,3 +131,49 @@ transaction behavior, Gmail integration or production readiness. Preserve the
 existing provider transmission and campaign governance locks, and keep
 automated deployment, scheduler activation and real sending disabled until explicit
 release authorization.
+
+## Independent incoming suppression
+
+The guarded incoming scan now also requires
+`SKIPPER_CAMPAIGN_INCOMING_SUPPRESSION_ENABLED=true`; it is not enabled by
+this change. The scan restricts explicit opt-out requests in each newly
+persisted, ownership-verified campaign response, independently of whether
+the campaign permits drafting/replies or executive notices. Authenticated
+decryption confirms the stored envelope, not the sender's real-world
+identity. The sender address is still unverified beyond the existing
+conversation/address matching rules.
+
+This stage uses the existing `skipper_correspondence_preferences` and
+`executive_agent_audit_logs` tables, with no additional DDL. Exact preference
+suppression, an immutable per-message screening marker (internal identifiers
+and an encrypted-content digest, not plaintext), and the conversation
+checkpoint advance must commit together. A bounded conversation is closed
+when the recipient opts out; this is not a claim that every remaining
+message was examined. The earlier incoming-persistence transaction is
+separate; an interruption between persistence and screening retains the
+durable scan hold and must not be automatically retried.
+
+Before unattended operation, on the actual isolated TiDB target verify:
+- the existing audit schema (including LONGTEXT payloads, timestamp
+  precision and unique audit ID), preferences, registration attempt,
+  ownership, incoming correspondence and checkpoint definitions;
+- joined locking reads, the timestamp and exact digest/marker comparisons,
+  the affected-row and readback checks, and the transaction's rollback on
+  simulated preference, audit, checkpoint or commit failure;
+- no reply permission / notification-only opt-out and bounded multi-message
+  scans; continued suppression, no outbound reply, and no lost checkpoint;
+- global historical screening coverage checks at incoming scan completion
+  and no-active-campaign resolution, including legacy unscreened records,
+  changed ciphertext or missing/changed suppression preferences. They
+  must block progression, not automatically add a historical proof or
+  initiate replays; review those records under separate authorization;
+- query cost and lock scope of the historical coverage check on the
+  isolated dataset. Do not weaken fail-closed coverage for performance.
+
+The conservative existing text detector is not a language model or proof
+of intent and may match quoted unsubscribe language. It deliberately
+favors non-transmission over an unwanted message. Do not claim universal
+opt-out recognition. No SQL or DDL was executed or operational flags enabled
+in this development checkpoint. The previously staged reply-attempt schema
+still needs actual inventory and isolated verification; do not repeat the
+earlier migration stages.
