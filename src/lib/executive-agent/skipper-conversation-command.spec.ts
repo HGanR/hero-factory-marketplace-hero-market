@@ -19,7 +19,7 @@ function fixture(overrides: Partial<ConversationDependencies> = {}) {
   const deps: ConversationDependencies = {
     liveGovernance: true, registrationDeliveryConfigured: true,
     readStatus: async () => { calls.push("status"); return snapshot; },
-    readCounts: async () => { calls.push("counts"); return { pending: 20, total: 74, today: 3, approved: 54, verifiedEligible: 8, queuedEligible: 6, matchedResponses: 2, contacted: 4, generatedAt: "2026-12-25T00:00:00.000Z" }; },
+    readCounts: async () => { calls.push("counts"); return { pending: 20, total: 74, today: 3, approved: 54, consentEligible: 8, queuedEligible: 6, matchedResponses: 2, contacted: 4, generatedAt: "2026-12-25T00:00:00.000Z" }; },
     commit: async decision => { calls.push(decision); return { requestId: id, auditId: audit, expiresAfter: 1890000000 }; },
     ...overrides
   };
@@ -152,7 +152,7 @@ test("exact reported orchestration prompt recognizes pending registered accounts
 test("missing optional correspondence evidence preserves actual registration totals, not fabricated zeros",async()=>{
   const {deps,calls}=fixture();
   const outcome=await dispatchSkipperConversationCommand(command(exact),{...deps,readCounts:async()=>({
-    total:20,today:0,pending:20,approved:0,verifiedEligible:null,queuedEligible:null,matchedResponses:null,contacted:null,generatedAt:"2026-12-25T00:00:00.000Z"
+    total:20,today:0,pending:20,approved:0,consentEligible:null,queuedEligible:null,matchedResponses:null,contacted:null,generatedAt:"2026-12-25T00:00:00.000Z"
   })},true);
   assert.match(outcome.answer,/Pending accounts: 20/);
   assert.match(outcome.answer,/New registrations today \(UTC\): 0/);

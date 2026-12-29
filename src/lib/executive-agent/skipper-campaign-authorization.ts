@@ -14,11 +14,6 @@ import {
   withSkipperCommercialDb
 } from "./skipper-commercial-db";
 
-
-import {
-  SKIPPER_EMAIL_CONSENT_VERSION
-} from "@/lib/marketplace/skipper-email-verification-store";
-
 export type SkipperCampaignAuthorization = {
   campaignRequestId: string;
   authorizedBy: number;
@@ -47,7 +42,7 @@ export async function getActiveSkipperCampaignAuthorization(
   if (
     process.env.SKIPPER_AUTOMATIC_CORRESPONDENCE_ENABLED !== "true" ||
     process.env.SKIPPER_AUTONOMOUS_CORRESPONDENCE_ENABLED !== "true" ||
-    process.env.SKIPPER_EMAIL_VERIFICATION_ENABLED !== "true"
+    process.env.SKIPPER_REGISTRATION_CONSENT_ONLY_ENABLED !== "true"
   ) return null;
 
   if (
@@ -82,7 +77,7 @@ export async function getActiveSkipperCampaignAuthorization(
           a.authorityGeneration,
           UNIX_TIMESTAMP(a.authorizedAt)
             AS authorizedAfter,
-          UNIX_TIMESTAMP(e.enrolledAt)
+          UNIX_TIMESTAMP(p.consentRecordedAt)
             AS enrolledAfter
 
         FROM skipper_autonomous_correspondence_authorizations a
@@ -118,14 +113,8 @@ export async function getActiveSkipperCampaignAuthorization(
         INNER JOIN marketplace_users member
           ON member.id = ${memberId}
 
-        INNER JOIN skipper_autonomous_correspondence_enrollments e
-          ON e.memberId = member.id
-
         INNER JOIN skipper_correspondence_preferences p
           ON p.memberId = member.id
-
-        INNER JOIN skipper_email_verifications v
-          ON v.memberId = member.id
 
         WHERE a.workflow = 'registration_outreach'
           AND a.authorityKind = 'campaign'
@@ -171,7 +160,7 @@ export async function getActiveSkipperCampaignAuthorization(
 
           AND q.status IN ('queued', 'processing')
           AND q.dueAt <= UTC_TIMESTAMP()
-          AND q.createdAt >= e.enrolledAt
+          AND q.createdAt >= p.consentRecordedAt
 
           AND BINARY admin.username = ${adminUsername}
           AND admin.isActive = 1
@@ -182,24 +171,14 @@ export async function getActiveSkipperCampaignAuthorization(
           AND a.authorizedAt <= UTC_TIMESTAMP()
           AND a.expiresAt > UTC_TIMESTAMP()
 
-          AND e.revokedAt IS NULL
-          AND e.enrolledAt <= UTC_TIMESTAMP()
-          AND e.consentVersion =
-              ${SKIPPER_EMAIL_CONSENT_VERSION}
-
           AND p.suppressedAt IS NULL
           AND p.consentRecordedAt IS NOT NULL
           AND p.consentRecordedAt <= UTC_TIMESTAMP()
-          AND p.consentRecordedAt = e.consentRecordedAt
-
-          AND v.revokedAt IS NULL
-          AND v.consumedAt IS NOT NULL
-          AND v.createdAt <= v.consumedAt
-          AND v.consumedAt < v.expiresAt
-          AND v.consumedAt <= e.enrolledAt
-          AND v.consentVersion = e.consentVersion
-
-          AND e.consentRecordedAt <= v.createdAt
+          AND p.consentRecordedAt <= r.selectedAt
+          AND NOT EXISTS (
+            SELECT 1 FROM skipper_autonomous_correspondence_enrollments revoked
+            WHERE revoked.memberId = member.id AND revoked.revokedAt IS NOT NULL
+          )
 
           AND BINARY member.email =
               BINARY ${recipientEmail}
@@ -212,13 +191,7 @@ export async function getActiveSkipperCampaignAuthorization(
                   BINARY ${recipientEmail}
           )
 
-          AND BINARY e.recipientEmail =
-              BINARY ${recipientEmail}
-
           AND BINARY p.recipientEmail =
-              BINARY ${recipientEmail}
-
-          AND BINARY v.recipientEmail =
               BINARY ${recipientEmail}
 
         LIMIT 2

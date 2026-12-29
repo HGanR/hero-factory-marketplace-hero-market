@@ -5,7 +5,7 @@ export type RegistrationAudienceCounts = {
   today: number;
   pending: number;
   approved: number;
-  verifiedEligible: number | null;
+  consentEligible: number | null;
   queuedEligible: number | null;
   matchedResponses: number | null;
   contacted: number | null;

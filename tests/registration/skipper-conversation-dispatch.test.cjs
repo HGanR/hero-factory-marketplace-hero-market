@@ -88,7 +88,7 @@ function fixture(options = {}) {
         total: 35,
         today: 0,
         approved: 15,
-        verifiedEligible: 12,
+        consentEligible: 12,
         queuedEligible: 0,
         contacted: 0,
         matchedResponses: 0

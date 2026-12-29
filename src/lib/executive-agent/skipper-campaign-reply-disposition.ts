@@ -57,7 +57,7 @@ async function disposition(claim: Claim, mode: "screen" | "review", signal?: Abo
     current();
     if (optedOut) {
       // The locked recipient lookup already matched this exact member,
-      // snapshot address, enrollment, verification and unsuppressed preference.
+      // snapshot address, recorded registration consent and unsuppressed preference.
       // Never insert, replace, or clear preferences or consent.
       const [changed] = await tx.execute(sql`
         UPDATE skipper_correspondence_preferences

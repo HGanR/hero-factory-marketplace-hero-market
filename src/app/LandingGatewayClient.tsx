@@ -1720,10 +1720,9 @@ className="v4-select">
                         className="mt-1 accent-cyan-500"
                       />
                       <span className="text-xs text-slate-300">
-                        I agree to receive introductory emails,
-                        onboarding questionnaires and service
-                        follow-ups from SKIPPER, the platform's
-                        AI executive assistant. Optional.
+                        I agree to receive one introductory email
+                        from SKIPPER, the platform's AI executive assistant.
+                        If I reply, SKIPPER may respond. Optional.
                         I may unsubscribe at any time.
                       </span>
                     </label>

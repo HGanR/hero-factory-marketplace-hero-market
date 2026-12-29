@@ -62,7 +62,7 @@ async function describeCounts(read: ConversationDependencies["readCounts"]) {
     const display = (n: number | null) => n === null ? "unavailable" : String(n);
     return "Pending accounts: " + c.pending + " (same audience as Admin Pending Accounts). Total registered: " + c.total +
       ". New registrations today (UTC): " + c.today + ". Approved accounts: " + c.approved +
-      ". Consent-verified pending accounts available for outreach preflight: " + display(c.verifiedEligible) +
+      ". Registration-consented pending accounts available for outreach preflight: " + display(c.consentEligible) +
       ". Eligible pending accounts already in the outreach queue: " + display(c.queuedEligible) +
       ". Pending accounts with a stored sent outreach record: " + display(c.contacted) +
       ". Matched incoming messages stored for pending accounts: " + display(c.matchedResponses) +

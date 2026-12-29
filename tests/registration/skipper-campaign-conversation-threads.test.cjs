@@ -927,8 +927,7 @@ const contracts = [
   ["current correspondence preferences",
     /skipper_correspondence_preferences/],
 
-  ["current email verification",
-    /skipper_email_verifications/],
+  ["consent before recipient selection", /preferences\.consentRecordedAt <= r\.selectedAt/],
 
   ["exclusive origin checks",
     /NOT EXISTS\s*\(/i],
@@ -951,7 +950,7 @@ for (const [label, predicate] of contracts) {
   });
 }
 
-test("campaign scope and consent are SQL parameters", async () => {
+test("campaign scope is parameterized without a mailbox-verification requirement", async () => {
   const f = fixture();
 
   await f.run();
@@ -963,8 +962,7 @@ test("campaign scope and consent are SQL parameters", async () => {
     generation,
     1,
     authorizedAfter,
-    expiresAt,
-    consentVersion
+    expiresAt
   ]) {
     assert.ok(values.includes(expected));
   }

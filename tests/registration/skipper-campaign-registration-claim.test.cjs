@@ -42,7 +42,7 @@ const flags = [
   "SKIPPER_REGISTRATION_OUTREACH_QUEUE_ENABLED",
   "SKIPPER_AUTOMATIC_CORRESPONDENCE_ENABLED",
   "SKIPPER_AUTONOMOUS_CORRESPONDENCE_ENABLED",
-  "SKIPPER_EMAIL_VERIFICATION_ENABLED",
+  "SKIPPER_REGISTRATION_CONSENT_ONLY_ENABLED",
   "SKIPPER_OUTREACH_SEND_ENABLED",
   "SKIPPER_PENDING_CAMPAIGN_EXECUTION_ENABLED"
 ];
@@ -581,17 +581,16 @@ const contracts = [
   ["unexpired authority",
     /a\.expiresAt > UTC_TIMESTAMP\(\)/],
 
-  ["active enrollment",
-    /e\.revokedAt IS NULL/],
+  ["no revoked enrollment",
+    /revoked\.revokedAt IS NOT NULL/],
 
   ["current consent",
-    /p\.consentRecordedAt = e\.consentRecordedAt/],
+    /p\.consentRecordedAt IS NOT NULL/],
 
   ["unsuppressed recipient",
     /p\.suppressedAt IS NULL/],
 
-  ["valid verification",
-    /v\.revokedAt IS NULL/],
+  ["consent before snapshot", /p\.consentRecordedAt <= r\.selectedAt/],
 
   ["duplicate recipient exclusion",
     /duplicateMember\.id <> member\.id/],
@@ -600,7 +599,7 @@ const contracts = [
     /history\.status = 'BOUNCED'/],
 
   ["previous correspondence exclusion",
-    /history\.status IN \('PENDING', 'SENT'\)/],
+    /history\.emailType = 'SKIPPER_OUTREACH'/],
 
   ["historical recipient matching",
     /LOWER\(TRIM\(history\.recipientEmail\)\)/]
@@ -629,7 +628,7 @@ test("campaign claim never falls back to legacy authority", async () => {
 
   assert.doesNotMatch(
     f.calls[0].text,
-    /e\.enrolledAt\s*>=\s*a\.authorizedAt/
+    /p\.consentRecordedAt\s*>=\s*a\.authorizedAt/
   );
 });
 

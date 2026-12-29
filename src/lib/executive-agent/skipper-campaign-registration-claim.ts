@@ -19,10 +19,6 @@ import {
   getActiveSkipperCampaignAuthorization
 } from "./skipper-campaign-authorization";
 
-import {
-  SKIPPER_EMAIL_CONSENT_VERSION
-} from "@/lib/marketplace/skipper-email-verification-store";
-
 export type SkipperCampaignClaim = Readonly<{
   campaignRunId: string;
   campaignRequestId: string;
@@ -39,7 +35,7 @@ export function campaignRegistrationEnabled(): boolean {
     process.env.SKIPPER_REGISTRATION_OUTREACH_QUEUE_ENABLED === "true" &&
     process.env.SKIPPER_AUTOMATIC_CORRESPONDENCE_ENABLED === "true" &&
     process.env.SKIPPER_AUTONOMOUS_CORRESPONDENCE_ENABLED === "true" &&
-    process.env.SKIPPER_EMAIL_VERIFICATION_ENABLED === "true" &&
+    process.env.SKIPPER_REGISTRATION_CONSENT_ONLY_ENABLED === "true" &&
     process.env.SKIPPER_OUTREACH_SEND_ENABLED === "true" &&
     process.env.SKIPPER_PENDING_CAMPAIGN_EXECUTION_ENABLED === "true"
   );
@@ -187,14 +183,8 @@ export async function claimSkipperCampaignRegistration(
         INNER JOIN marketplace_users member
           ON member.id = ${memberId}
 
-        INNER JOIN skipper_autonomous_correspondence_enrollments e
-          ON e.memberId = member.id
-
         INNER JOIN skipper_correspondence_preferences p
           ON p.memberId = member.id
-
-        INNER JOIN skipper_email_verifications v
-          ON v.memberId = member.id
 
         SET q.status = 'processing',
             q.claimId = ${claimId},
@@ -258,7 +248,7 @@ export async function claimSkipperCampaignRegistration(
           AND a.authorityGeneration = ${grant.authorityGeneration}
           AND a.authorizedBy = ${grant.authorizedBy}
           AND q.dueAt <= UTC_TIMESTAMP()
-          AND q.createdAt >= e.enrolledAt
+          AND q.createdAt >= p.consentRecordedAt
 
           AND BINARY admin.username = ${adminUsername}
           AND admin.isActive = 1
@@ -269,24 +259,14 @@ export async function claimSkipperCampaignRegistration(
           AND a.authorizedAt <= UTC_TIMESTAMP()
           AND a.expiresAt > UTC_TIMESTAMP()
 
-          AND e.revokedAt IS NULL
-          AND e.enrolledAt <= UTC_TIMESTAMP()
-          AND e.consentVersion =
-              ${SKIPPER_EMAIL_CONSENT_VERSION}
-
           AND p.suppressedAt IS NULL
           AND p.consentRecordedAt IS NOT NULL
           AND p.consentRecordedAt <= UTC_TIMESTAMP()
-          AND p.consentRecordedAt = e.consentRecordedAt
-
-          AND v.revokedAt IS NULL
-          AND v.consumedAt IS NOT NULL
-          AND v.createdAt <= v.consumedAt
-          AND v.consumedAt < v.expiresAt
-          AND v.consumedAt <= e.enrolledAt
-          AND v.consentVersion = e.consentVersion
-
-          AND e.consentRecordedAt <= v.createdAt
+          AND p.consentRecordedAt <= r.selectedAt
+          AND NOT EXISTS (
+            SELECT 1 FROM skipper_autonomous_correspondence_enrollments revoked
+            WHERE revoked.memberId = member.id AND revoked.revokedAt IS NOT NULL
+          )
 
           AND BINARY member.email =
               BINARY ${recipientEmail}
@@ -299,13 +279,7 @@ export async function claimSkipperCampaignRegistration(
                   BINARY ${recipientEmail}
           )
 
-          AND BINARY e.recipientEmail =
-              BINARY ${recipientEmail}
-
           AND BINARY p.recipientEmail =
-              BINARY ${recipientEmail}
-
-          AND BINARY v.recipientEmail =
               BINARY ${recipientEmail}
 
           AND NOT EXISTS (
@@ -320,7 +294,6 @@ export async function claimSkipperCampaignRegistration(
               history.status = 'BOUNCED'
               OR (
                 history.emailType = 'SKIPPER_OUTREACH'
-                AND history.status IN ('PENDING', 'SENT')
               )
             )
           )

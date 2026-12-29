@@ -497,15 +497,15 @@ const sqlContracts = [
   ["unrevoked authority", /a\.revokedAt IS NULL/],
   ["unsuspended authority", /a\.suspendedAt IS NULL/],
   ["unexpired authority", /a\.expiresAt > UTC_TIMESTAMP\(\)/],
-  ["active enrollment", /e\.revokedAt IS NULL/],
-  ["required consent", /e\.consentVersion\s*=\s*\?/],
+  ["no revoked enrollment", /revoked\.revokedAt IS NOT NULL/],
+  ["required consent", /p\.consentRecordedAt IS NOT NULL/],
   ["unsuppressed recipient", /p\.suppressedAt IS NULL/],
-  ["verified recipient", /v\.consumedAt IS NOT NULL/],
-  ["unrevoked verification", /v\.revokedAt IS NULL/],
-  ["valid verification chronology", /v\.consumedAt < v\.expiresAt/],
+  ["consent before snapshot", /p\.consentRecordedAt <= r\.selectedAt/],
+  ["revoked enrollment excluded", /revoked\.memberId = member\.id AND revoked\.revokedAt IS NOT NULL/],
+  ["consent not future dated", /p\.consentRecordedAt <= UTC_TIMESTAMP\(\)/],
   ["duplicate email exclusion", /duplicateMember\.id <> member\.id/],
   ["bounce exclusion", /history\.status = 'BOUNCED'/],
-  ["prior outreach exclusion", /history\.status IN \('PENDING', 'SENT'\)/],
+  ["prior outreach exclusion", /history\.emailType = 'SKIPPER_OUTREACH'/],
   ["bounded locking inspection", /LIMIT 2\s+FOR UPDATE\s*$/]
 ];
 
@@ -538,7 +538,6 @@ test("all ownership identifiers are SQL parameters", async () => {
     authority.memberId,
     authority.recipientEmail,
     "executive-test",
-    "skipper-email-consent-v1"
   ]) {
     assert.ok(values.includes(value));
   }

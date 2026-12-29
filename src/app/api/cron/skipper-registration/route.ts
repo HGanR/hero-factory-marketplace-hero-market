@@ -26,6 +26,9 @@ function authorized(req: NextRequest) {
 // caller-supplied recipient, or commercial scheduler execution.
 export async function GET(req: NextRequest) {
   if (!authorized(req)) return reply({error: "Unauthorized"}, 401);
+  // Single-contact campaigns must use only the governed campaign executor.
+  // Do not deliver legacy verification credentials or autonomous registration outreach.
+  if (process.env.SKIPPER_REGISTRATION_CONSENT_ONLY_ENABLED === "true") return reply({status: "one_contact_campaign_only"});
   if (process.env.SKIPPER_REGISTRATION_WORKER_ENABLED !== "true") return reply({status: "disabled"}, 503);
   const signal = AbortSignal.any([req.signal, AbortSignal.timeout(100000)]);
   let connection: mysql.Connection | undefined;

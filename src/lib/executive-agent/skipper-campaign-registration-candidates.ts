@@ -14,10 +14,6 @@ import {
   campaignRegistrationEnabled
 } from "./skipper-campaign-registration-claim";
 
-import {
-  SKIPPER_EMAIL_CONSENT_VERSION
-} from "@/lib/marketplace/skipper-email-verification-store";
-
 export type SkipperCampaignCandidate = Readonly<{
   campaignRequestId: string;
   memberId: number;
@@ -96,14 +92,8 @@ SELECT DISTINCT
         INNER JOIN marketplace_users member
           ON member.id = r.memberId
 
-        INNER JOIN skipper_autonomous_correspondence_enrollments e
-          ON e.memberId = member.id
-
         INNER JOIN skipper_correspondence_preferences p
           ON p.memberId = member.id
-
-        INNER JOIN skipper_email_verifications v
-          ON v.memberId = member.id
 
         WHERE a.workflow = 'registration_outreach'
           AND a.authorityKind = 'campaign'
@@ -159,7 +149,7 @@ SELECT DISTINCT
           AND q.authorityGeneration IS NULL
 
           AND q.dueAt <= UTC_TIMESTAMP()
-          AND q.createdAt >= e.enrolledAt
+          AND q.createdAt >= p.consentRecordedAt
 
           AND BINARY admin.username = ${adminUsername}
           AND admin.isActive = 1
@@ -170,24 +160,14 @@ SELECT DISTINCT
           AND a.authorizedAt <= UTC_TIMESTAMP()
           AND a.expiresAt > UTC_TIMESTAMP()
 
-          AND e.revokedAt IS NULL
-          AND e.enrolledAt <= UTC_TIMESTAMP()
-          AND e.consentVersion =
-              ${SKIPPER_EMAIL_CONSENT_VERSION}
-
           AND p.suppressedAt IS NULL
           AND p.consentRecordedAt IS NOT NULL
           AND p.consentRecordedAt <= UTC_TIMESTAMP()
-          AND p.consentRecordedAt = e.consentRecordedAt
-
-          AND v.revokedAt IS NULL
-          AND v.consumedAt IS NOT NULL
-          AND v.createdAt <= v.consumedAt
-          AND v.consumedAt < v.expiresAt
-          AND v.consumedAt <= e.enrolledAt
-          AND v.consentVersion = e.consentVersion
-
-          AND e.consentRecordedAt <= v.createdAt
+          AND p.consentRecordedAt <= r.selectedAt
+          AND NOT EXISTS (
+            SELECT 1 FROM skipper_autonomous_correspondence_enrollments revoked
+            WHERE revoked.memberId = member.id AND revoked.revokedAt IS NOT NULL
+          )
 
           AND BINARY member.email =
               BINARY r.recipientEmail
@@ -200,13 +180,7 @@ SELECT DISTINCT
                   BINARY r.recipientEmail
           )
 
-          AND BINARY e.recipientEmail =
-              BINARY r.recipientEmail
-
           AND BINARY p.recipientEmail =
-              BINARY r.recipientEmail
-
-          AND BINARY v.recipientEmail =
               BINARY r.recipientEmail
 
           AND NOT EXISTS (
@@ -221,7 +195,6 @@ SELECT DISTINCT
               history.status = 'BOUNCED'
               OR (
                 history.emailType = 'SKIPPER_OUTREACH'
-                AND history.status IN ('PENDING', 'SENT')
               )
             )
           )

@@ -24,10 +24,6 @@ import {
   inspectLockedSkipperCampaignAttemptReconciliation,
 } from "./skipper-campaign-attempt-reconciliation";
 
-import {
-  SKIPPER_EMAIL_CONSENT_VERSION,
-} from "@/lib/marketplace/skipper-email-verification-store";
-
 type IncomingTransaction = Parameters<
   typeof inspectLockedSkipperCampaignIncomingScope
 >[0];
@@ -343,14 +339,8 @@ inspectLockedSkipperCampaignConversationThreads(
       INNER JOIN marketplace_users member
         ON member.id = j.memberId
 
-      INNER JOIN skipper_autonomous_correspondence_enrollments enrollment
-        ON enrollment.memberId = member.id
-
       INNER JOIN skipper_correspondence_preferences preferences
         ON preferences.memberId = member.id
-
-      INNER JOIN skipper_email_verifications verification
-        ON verification.memberId = member.id
 
       WHERE BINARY j.campaignRequestId =
             BINARY ${scope.campaignRequestId}
@@ -388,45 +378,15 @@ inspectLockedSkipperCampaignConversationThreads(
         AND BINARY member.email =
             BINARY r.recipientEmail
 
-        AND enrollment.revokedAt IS NULL
-        AND enrollment.enrolledAt <= UTC_TIMESTAMP()
-
-        AND enrollment.consentVersion =
-            ${SKIPPER_EMAIL_CONSENT_VERSION}
-
-        AND BINARY enrollment.recipientEmail =
-            BINARY r.recipientEmail
-
         AND preferences.suppressedAt IS NULL
         AND preferences.consentRecordedAt IS NOT NULL
         AND preferences.consentRecordedAt <= UTC_TIMESTAMP()
-
-        AND preferences.consentRecordedAt =
-            enrollment.consentRecordedAt
-
-        AND BINARY preferences.recipientEmail =
-            BINARY r.recipientEmail
-
-        AND verification.revokedAt IS NULL
-        AND verification.consumedAt IS NOT NULL
-
-        AND verification.createdAt <=
-            verification.consumedAt
-
-        AND verification.consumedAt <
-            verification.expiresAt
-
-        AND verification.consumedAt <=
-            enrollment.enrolledAt
-
-        AND verification.consentVersion =
-            enrollment.consentVersion
-
-        AND enrollment.consentRecordedAt <=
-            verification.createdAt
-
-        AND BINARY verification.recipientEmail =
-            BINARY r.recipientEmail
+        AND preferences.consentRecordedAt <= r.selectedAt
+        AND BINARY preferences.recipientEmail = BINARY r.recipientEmail
+        AND NOT EXISTS (
+          SELECT 1 FROM skipper_autonomous_correspondence_enrollments revoked
+          WHERE revoked.memberId = member.id AND revoked.revokedAt IS NOT NULL
+        )
 
         AND NOT EXISTS (
           SELECT 1

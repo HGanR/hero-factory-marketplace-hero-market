@@ -23,7 +23,7 @@ function deps(liveGovernance = true) {
       },
       async readCounts() {
         calls.push("counts");
-        return { pending: 20, total: 35, today: 0, approved: 15, verifiedEligible: 12, queuedEligible: 0, contacted: 0, matchedResponses: 0 };
+        return { pending: 20, total: 35, today: 0, approved: 15, consentEligible: 12, queuedEligible: 0, contacted: 0, matchedResponses: 0 };
       },
       async commit(decision) {
         calls.push(decision);

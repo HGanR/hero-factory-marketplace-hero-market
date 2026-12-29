@@ -19,11 +19,11 @@ export function decodeRegistrationBase(rows: unknown, generatedAt: string): Base
 }
 
 export function decodeRegistrationPreflight(base: Base, cohort: unknown, incoming: unknown, sent: unknown): RegistrationAudienceCounts {
-  const unavailable = { ...base, verifiedEligible: null, queuedEligible: null, matchedResponses: null, contacted: null };
+  const unavailable = { ...base, consentEligible: null, queuedEligible: null, matchedResponses: null, contacted: null };
   const row = rowsEvidence(cohort), replies = rowsEvidence(incoming), contacted = rowsEvidence(sent);
   if (!row || !replies || !contacted) return unavailable;
-  const values = [row.pending, row.verifiedEligible, row.queuedEligible, replies.matchedResponses, contacted.contacted].map(parseSkipperDatabaseInteger);
+  const values = [row.pending, row.consentEligible, row.queuedEligible, replies.matchedResponses, contacted.contacted].map(parseSkipperDatabaseInteger);
   // Reject inconsistent membership totals and invalid or malformed evidence.
   if (values.some(v => !Number.isSafeInteger(v) || v < 0) || values[0] !== base.pending || values[2] > values[1] || values[1] > base.pending || values[4] > base.pending) return unavailable;
-  return { ...base, verifiedEligible: values[1], queuedEligible: values[2], matchedResponses: values[3], contacted: values[4] };
+  return { ...base, consentEligible: values[1], queuedEligible: values[2], matchedResponses: values[3], contacted: values[4] };
 }

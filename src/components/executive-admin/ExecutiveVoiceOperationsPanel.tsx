@@ -239,7 +239,7 @@ export function ExecutiveVoiceOperationsPanel({
             ["Total registered", audience?.total],
             ["Pending accounts", audience?.pending],
             ["Approved accounts", audience?.approved],
-            ["Verified outreach preflight", audience?.verifiedEligible],
+            ["Registration consent eligible", audience?.consentEligible],
             ["Pending with sent record", audience?.contacted],
           ] as const).map(([label, value]) => (
             <div key={label} className="rounded-lg border border-violet-300/20 bg-gradient-to-br from-violet-400/10 to-cyan-400/5 p-2 shadow-[inset_0_0_12px_rgba(100,170,255,0.06)] backdrop-blur-md transition hover:border-cyan-300/50">
@@ -254,7 +254,7 @@ export function ExecutiveVoiceOperationsPanel({
           <div className="mb-3 space-y-1 text-[10px] text-slate-400">
             <p>Same pending-account audience as <a href="/admin" className="text-cyan-200 underline">Admin → Pending Accounts</a>. All-time counts include prior registrations.</p>
             <p>Outreach preflight excludes unverified, suppressed and previously contacted accounts. These counts are not sending authority.</p>
-            {audience.verifiedEligible === null ? <p className="text-amber-200">Outreach preflight records unavailable.</p> : null}
+            {audience.consentEligible === null ? <p className="text-amber-200">Outreach preflight records unavailable.</p> : null}
             <p>Updated {formatExecutiveInboxTimestamp(audience.generatedAt)} · Today uses UTC.</p>
           </div>
         ) : null}

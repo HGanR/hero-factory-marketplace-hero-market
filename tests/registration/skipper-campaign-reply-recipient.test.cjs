@@ -719,13 +719,12 @@ test("recipient SQL preserves existing eligibility predicates", async () => {
     "skipper_campaign_incoming_correspondence",
     "skipper_autonomous_correspondence_enrollments",
     "skipper_correspondence_preferences",
-    "skipper_email_verifications",
     "j.status = 'provider_accepted'",
     "q.status = 'sent'",
     "outbound.status = 'SENT'",
-    "enrollment.revokedAt IS NULL",
+    "revoked.revokedAt IS NOT NULL",
     "preferences.suppressedAt IS NULL",
-    "verification.revokedAt IS NULL",
+    "preferences.consentRecordedAt <= r.selectedAt",
     "duplicateMember",
     "otherAttempt",
     "history.metadata",
@@ -751,5 +750,6 @@ test("recipient SQL preserves existing eligibility predicates", async () => {
   assert.ok(query.values.includes(REQUEST));
   assert.ok(query.values.includes(GENERATION));
   assert.ok(query.values.includes(h.row.incomingId));
-  assert.ok(query.values.includes("test-consent-version"));
+  assert.ok(!query.values.includes("test-consent-version"));
+  assert.doesNotMatch(query.text, /skipper_email_verifications/);
 });

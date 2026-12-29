@@ -489,17 +489,16 @@ const contracts = [
   ["unexpired authority",
     /a\.expiresAt > UTC_TIMESTAMP\(\)/],
 
-  ["active enrollment",
-    /e\.revokedAt IS NULL/],
+  ["no revoked enrollment",
+    /revoked\.revokedAt IS NOT NULL/],
 
   ["current consent",
-    /p\.consentRecordedAt = e\.consentRecordedAt/],
+    /p\.consentRecordedAt IS NOT NULL/],
 
   ["unsuppressed recipient",
     /p\.suppressedAt IS NULL/],
 
-  ["unrevoked verification",
-    /v\.revokedAt IS NULL/],
+  ["revoked enrollment excluded", /revoked\.memberId = member\.id AND revoked\.revokedAt IS NOT NULL/],
 
   ["duplicate address exclusion",
     /duplicateMember\.id <> member\.id/],
@@ -508,7 +507,7 @@ const contracts = [
     /history\.status = 'BOUNCED'/],
 
   ["previous correspondence exclusion",
-    /history\.status IN \('PENDING', 'SENT'\)/],
+    /history\.emailType = 'SKIPPER_OUTREACH'/],
 
   ["deterministic ordering",
     /ORDER BY q\.dueAt ASC, member\.id ASC/],
@@ -553,7 +552,8 @@ test("discovery binds exact campaign and executive", async () => {
 
   assert.ok(values.includes(campaignRequestId));
   assert.ok(values.includes("executive-test"));
-  assert.ok(values.includes("skipper-email-consent-v1"));
+  assert.ok(!values.includes("skipper-email-consent-v1"));
+  assert.doesNotMatch(f.calls[0].text, /skipper_email_verifications/);
 
   assert.ok(!values.includes(otherId));
 });
@@ -570,7 +570,7 @@ test("discovery never falls back to legacy authority", async () => {
 
   assert.doesNotMatch(
     f.calls[0].text,
-    /e\.enrolledAt\s*>=\s*a\.authorizedAt/
+    /p\.consentRecordedAt\s*>=\s*a\.authorizedAt/
   );
 });
 

@@ -18,8 +18,9 @@ export async function POST(request:NextRequest){
     );
     if (
       input.skipperEmailConsent === true &&
-      process.env.SKIPPER_EMAIL_VERIFICATION_ENABLED === "true" &&
-      process.env.SKIPPER_VERIFICATION_DELIVERY_ENABLED === "true"
+      (process.env.SKIPPER_REGISTRATION_CONSENT_ONLY_ENABLED === "true" ||
+        (process.env.SKIPPER_EMAIL_VERIFICATION_ENABLED === "true" &&
+         process.env.SKIPPER_VERIFICATION_DELIVERY_ENABLED === "true"))
     ) {
       const {
         enforceSkipperPublicRequestLimit

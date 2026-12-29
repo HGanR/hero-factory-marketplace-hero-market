@@ -3,7 +3,6 @@ import "server-only";
 import { sql } from "drizzle-orm";
 import { withSkipperCommercialDb } from "./skipper-commercial-db";
 import { decodeRegistrationBase, decodeRegistrationPreflight } from "./skipper-registration-audience-evidence";
-import { SKIPPER_EMAIL_CONSENT_VERSION } from "@/lib/marketplace/skipper-email-verification-store";
 import type { RegistrationAudienceCounts } from "./skipper-registration-audience-types";
 
 /**
@@ -29,38 +28,50 @@ export async function readRegistrationAudienceCounts(signal?: AbortSignal): Prom
       const [rows] = await db.execute(sql`
         SELECT COUNT(DISTINCT m.id) AS pending,
           COUNT(DISTINCT CASE WHEN
-            e.memberId IS NOT NULL AND p.memberId IS NOT NULL AND v.memberId IS NOT NULL
+            p.memberId IS NOT NULL
             AND NOT EXISTS (
-              SELECT 1 FROM email_notifications n
-              WHERE (n.userId = m.id OR BINARY LOWER(TRIM(n.recipientEmail)) = BINARY LOWER(TRIM(m.email)))
-                AND (n.status = 'BOUNCED' OR (n.emailType = 'SKIPPER_OUTREACH' AND n.status IN ('PENDING','SENT')))
+              SELECT 1 FROM skipper_autonomous_correspondence_enrollments revoked
+              WHERE revoked.memberId = m.id AND revoked.revokedAt IS NOT NULL
             )
-            THEN m.id END) AS verifiedEligible,
-          COUNT(DISTINCT CASE WHEN
-            e.memberId IS NOT NULL AND p.memberId IS NOT NULL AND v.memberId IS NOT NULL
-            AND q.status = 'queued' AND q.claimId IS NULL AND q.reservationId IS NULL
-            AND q.authorityGeneration IS NULL AND q.createdAt >= e.enrolledAt AND q.dueAt <= UTC_TIMESTAMP()
+            AND NOT EXISTS (
+              SELECT 1 FROM marketplace_users duplicateMember
+              WHERE duplicateMember.id <> m.id
+                AND BINARY LOWER(TRIM(duplicateMember.email)) = BINARY p.recipientEmail
+            )
             AND NOT EXISTS (
               SELECT 1 FROM email_notifications n
               WHERE (n.userId = m.id OR BINARY LOWER(TRIM(n.recipientEmail)) = BINARY LOWER(TRIM(m.email)))
-                AND (n.status = 'BOUNCED' OR (n.emailType = 'SKIPPER_OUTREACH' AND n.status IN ('PENDING','SENT')))
+                AND (n.status = 'BOUNCED' OR (n.emailType = 'SKIPPER_OUTREACH'))
+            )
+            THEN m.id END) AS consentEligible,
+          COUNT(DISTINCT CASE WHEN
+            p.memberId IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM skipper_autonomous_correspondence_enrollments revoked
+              WHERE revoked.memberId = m.id AND revoked.revokedAt IS NOT NULL
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM marketplace_users duplicateMember
+              WHERE duplicateMember.id <> m.id
+                AND BINARY LOWER(TRIM(duplicateMember.email)) = BINARY p.recipientEmail
+            )
+            AND q.status = 'queued' AND q.claimId IS NULL AND q.reservationId IS NULL
+            AND q.authorityGeneration IS NULL AND q.createdAt >= p.consentRecordedAt AND q.dueAt <= UTC_TIMESTAMP()
+            AND NOT EXISTS (
+              SELECT 1 FROM email_notifications n
+              WHERE (n.userId = m.id OR BINARY LOWER(TRIM(n.recipientEmail)) = BINARY LOWER(TRIM(m.email)))
+                AND (n.status = 'BOUNCED' OR (n.emailType = 'SKIPPER_OUTREACH'))
             )
             THEN m.id END) AS queuedEligible
         FROM marketplace_users m
-        LEFT JOIN skipper_autonomous_correspondence_enrollments e ON e.memberId = m.id
-          AND e.revokedAt IS NULL AND e.enrolledAt <= UTC_TIMESTAMP()
-          AND e.consentVersion = ${SKIPPER_EMAIL_CONSENT_VERSION}
-          AND BINARY e.recipientEmail = BINARY LOWER(TRIM(m.email))
         LEFT JOIN skipper_correspondence_preferences p ON p.memberId = m.id
           AND p.suppressedAt IS NULL AND p.consentRecordedAt IS NOT NULL
-          AND p.consentRecordedAt <= UTC_TIMESTAMP() AND p.consentRecordedAt = e.consentRecordedAt
-          AND BINARY p.recipientEmail = BINARY e.recipientEmail
-        LEFT JOIN skipper_email_verifications v ON v.memberId = m.id
-          AND v.revokedAt IS NULL AND v.consumedAt IS NOT NULL
-          AND v.createdAt <= v.consumedAt AND v.consumedAt < v.expiresAt
-          AND v.consumedAt <= e.enrolledAt AND v.consentVersion = e.consentVersion
-          AND e.consentRecordedAt <= v.createdAt
-          AND BINARY v.recipientEmail = BINARY e.recipientEmail
+          AND p.consentRecordedAt <= UTC_TIMESTAMP()
+          AND BINARY p.recipientEmail = BINARY m.email
+          AND BINARY p.recipientEmail = BINARY LOWER(TRIM(p.recipientEmail))
+          AND CHAR_LENGTH(p.recipientEmail) BETWEEN 3 AND 254
+          AND p.recipientEmail REGEXP
+            '^[a-z0-9.!#$%&''*+/=?^_\`{|}~-]+@[a-z0-9.-]+[.][a-z]{2,63}$'
         LEFT JOIN skipper_registration_outreach_queue q ON q.memberId = m.id
         WHERE m.isApproved = 0
       `);

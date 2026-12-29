@@ -168,19 +168,15 @@ test("recipient selection preserves eligibility boundaries", async () => {
 
   for (const predicate of [
     /m\.isApproved = 0/,
-    /e\.revokedAt IS NULL/,
+    /revoked\.revokedAt IS NOT NULL/,
     /p\.suppressedAt IS NULL/,
-    /p\.consentRecordedAt = e\.consentRecordedAt/,
-    /v\.revokedAt IS NULL/,
-    /v\.consumedAt IS NOT NULL/,
-    /v\.consumedAt < v\.expiresAt/,
-    /v\.consumedAt <= e\.enrolledAt/,
-    /BINARY m\.email = BINARY e\.recipientEmail/,
-    /BINARY p\.recipientEmail = BINARY e\.recipientEmail/,
-    /BINARY v\.recipientEmail = BINARY e\.recipientEmail/,
+    /p\.consentRecordedAt IS NOT NULL/,
+    /p\.consentRecordedAt <= UTC_TIMESTAMP\(\)/,
+    /BINARY m\.email = BINARY p\.recipientEmail/,
+    /duplicateMember\.id <> m\.id/,
     /REGEXP/,
     /n\.status = 'BOUNCED'/,
-    /n\.status IN \('PENDING', 'SENT'\)/,
+    /n\.emailType = 'SKIPPER_OUTREACH'/,
     /q\.claimId IS NOT NULL/,
     /q\.reservationId IS NOT NULL/,
     /q\.authorityGeneration IS NOT NULL/
@@ -188,6 +184,8 @@ test("recipient selection preserves eligibility boundaries", async () => {
     assert.match(selection, predicate);
   }
 
+  assert.doesNotMatch(selection, /skipper_email_verifications/);
+  assert.doesNotMatch(selection, /n\.status IN/);
   for (const query of queries) {
     assert.doesNotMatch(
       query.sql,

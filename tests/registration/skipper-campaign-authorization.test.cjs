@@ -61,7 +61,7 @@ function fixture(options = {}) {
         ADMIN_USERNAME: "executive-test",
         SKIPPER_AUTOMATIC_CORRESPONDENCE_ENABLED: "true",
         SKIPPER_AUTONOMOUS_CORRESPONDENCE_ENABLED: "true",
-        SKIPPER_EMAIL_VERIFICATION_ENABLED: "true",
+        SKIPPER_REGISTRATION_CONSENT_ONLY_ENABLED: "true",
         ...options.env
       }
     },
@@ -248,7 +248,7 @@ test("later enrollment controls effective boundary", async () => {
 for (const flag of [
   "SKIPPER_AUTOMATIC_CORRESPONDENCE_ENABLED",
   "SKIPPER_AUTONOMOUS_CORRESPONDENCE_ENABLED",
-  "SKIPPER_EMAIL_VERIFICATION_ENABLED"
+  "SKIPPER_REGISTRATION_CONSENT_ONLY_ENABLED"
 ]) {
   test("disabled " + flag + " denies campaign authority", async () => {
     const f = fixture({ env: { [flag]: "false" } });
@@ -551,23 +551,20 @@ const contracts = [
   ["effective authorization",
     /a\.authorizedAt <= UTC_TIMESTAMP\(\)/],
 
-  ["unrevoked enrollment",
-    /e\.revokedAt IS NULL/],
+  ["no revoked enrollment",
+    /revoked\.revokedAt IS NOT NULL/],
 
   ["unsuppressed correspondence",
     /p\.suppressedAt IS NULL/],
 
   ["current consent",
-    /p\.consentRecordedAt = e\.consentRecordedAt/],
+    /p\.consentRecordedAt IS NOT NULL/],
 
-  ["unrevoked verification",
-    /v\.revokedAt IS NULL/],
+  ["revoked enrollment excluded", /revoked\.memberId = member\.id AND revoked\.revokedAt IS NOT NULL/],
 
-  ["consumed verification",
-    /v\.consumedAt IS NOT NULL/],
+  ["consent before snapshot", /p\.consentRecordedAt <= r\.selectedAt/],
 
-  ["verification chronology",
-    /v\.consumedAt < v\.expiresAt/],
+  ["consent not future dated", /p\.consentRecordedAt <= UTC_TIMESTAMP\(\)/],
 
   ["duplicate address exclusion",
     /duplicateMember\.id <> member\.id/],
@@ -581,14 +578,12 @@ const contracts = [
   ["exact current member email",
     /BINARY member\.email/],
 
-  ["exact enrollment email",
-    /BINARY e\.recipientEmail/],
+  ["exact consent address", /BINARY p\.recipientEmail/],
 
   ["exact preference email",
     /BINARY p\.recipientEmail/],
 
-  ["exact verification email",
-    /BINARY v\.recipientEmail/]
+  ["consent before selection", /p\.consentRecordedAt <= r\.selectedAt/]
 ];
 
 for (const [label, predicate] of contracts) {
@@ -621,13 +616,12 @@ test("SQL parameters bind exact campaign and recipient", async () => {
 
   assert.equal(
     query.values.filter(v => v === email).length,
-    6
+    4
   );
 
   assert.ok(query.values.includes("executive-test"));
-  assert.ok(
-    query.values.includes("skipper-email-consent-v1")
-  );
+  assert.ok(!query.values.includes("skipper-email-consent-v1"));
+  assert.doesNotMatch(query.text, /skipper_email_verifications/);
 });
 
 test("campaign permits enrollment predating authorization", async () => {
@@ -639,7 +633,7 @@ test("campaign permits enrollment predating authorization", async () => {
 
   assert.doesNotMatch(
     f.calls[0].text,
-    /e\.enrolledAt\s*>=\s*a\.authorizedAt/
+    /p\.consentRecordedAt\s*>=\s*a\.authorizedAt/
   );
 });
 
@@ -751,7 +745,7 @@ test("matching generation cannot override malformed owner", async () => {
 for (const flag of [
   "SKIPPER_AUTOMATIC_CORRESPONDENCE_ENABLED",
   "SKIPPER_AUTONOMOUS_CORRESPONDENCE_ENABLED",
-  "SKIPPER_EMAIL_VERIFICATION_ENABLED"
+  "SKIPPER_REGISTRATION_CONSENT_ONLY_ENABLED"
 ]) {
   test(
     "matching generation cannot override disabled " + flag,

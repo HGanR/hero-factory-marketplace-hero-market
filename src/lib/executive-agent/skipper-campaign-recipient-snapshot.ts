@@ -10,10 +10,6 @@ import {
   parseSkipperDatabaseInteger
 } from "./skipper-database-integer";
 
-import {
-  SKIPPER_EMAIL_CONSENT_VERSION
-} from "@/lib/marketplace/skipper-email-verification-store";
-
 type CampaignTransaction = {
   execute(query: ReturnType<typeof sql>): Promise<unknown>;
 };
@@ -147,52 +143,43 @@ export async function snapshotSkipperPendingRecipients(
     SELECT DISTINCT
       ${requestId},
       m.id,
-      e.recipientEmail,
+      p.recipientEmail,
       UTC_TIMESTAMP()
     FROM marketplace_users m
-    INNER JOIN skipper_autonomous_correspondence_enrollments e
-      ON e.memberId = m.id
     INNER JOIN skipper_correspondence_preferences p
       ON p.memberId = m.id
-    INNER JOIN skipper_email_verifications v
-      ON v.memberId = m.id
     WHERE m.isApproved = 0
-      AND e.revokedAt IS NULL
-      AND e.enrolledAt <= UTC_TIMESTAMP()
-      AND e.consentVersion = ${SKIPPER_EMAIL_CONSENT_VERSION}
       AND p.suppressedAt IS NULL
       AND p.consentRecordedAt IS NOT NULL
       AND p.consentRecordedAt <= UTC_TIMESTAMP()
-      AND p.consentRecordedAt = e.consentRecordedAt
-      AND v.revokedAt IS NULL
-      AND v.consumedAt IS NOT NULL
-      AND v.createdAt <= v.consumedAt
-      AND v.consumedAt < v.expiresAt
-      AND v.consumedAt <= e.enrolledAt
-      AND v.consentVersion = e.consentVersion
-      AND e.consentRecordedAt <= v.createdAt
-      AND BINARY m.email = BINARY e.recipientEmail
-      AND BINARY p.recipientEmail = BINARY e.recipientEmail
-      AND BINARY v.recipientEmail = BINARY e.recipientEmail
-      AND CHAR_LENGTH(e.recipientEmail) BETWEEN 3 AND 254
-      AND e.recipientEmail REGEXP
+      AND BINARY m.email = BINARY p.recipientEmail
+      AND NOT EXISTS (
+        SELECT 1 FROM skipper_autonomous_correspondence_enrollments revoked
+        WHERE revoked.memberId = m.id AND revoked.revokedAt IS NOT NULL
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM marketplace_users duplicateMember
+        WHERE duplicateMember.id <> m.id
+          AND BINARY LOWER(TRIM(duplicateMember.email)) = BINARY p.recipientEmail
+      )
+      AND CHAR_LENGTH(p.recipientEmail) BETWEEN 3 AND 254
+      AND p.recipientEmail REGEXP
           '^[a-z0-9.!#$%&''*+/=?^_\`{|}~-]+@[a-z0-9.-]+[.][a-z]{2,63}$'
 
-      AND BINARY e.recipientEmail =
-          BINARY LOWER(TRIM(e.recipientEmail))
+      AND BINARY p.recipientEmail =
+          BINARY LOWER(TRIM(p.recipientEmail))
       AND NOT EXISTS (
         SELECT 1
         FROM email_notifications n
         WHERE (
           n.userId = m.id
           OR BINARY LOWER(TRIM(n.recipientEmail)) =
-             BINARY e.recipientEmail
+             BINARY p.recipientEmail
         )
         AND (
           n.status = 'BOUNCED'
           OR (
             n.emailType = 'SKIPPER_OUTREACH'
-            AND n.status IN ('PENDING', 'SENT')
           )
         )
       )
@@ -206,7 +193,7 @@ export async function snapshotSkipperPendingRecipients(
             OR q.reservationId IS NOT NULL
             OR q.authorityGeneration IS NOT NULL
           OR q.campaignRequestId IS NOT NULL
-            OR q.createdAt < e.enrolledAt
+            OR q.createdAt < p.consentRecordedAt
           )
       )
   `);

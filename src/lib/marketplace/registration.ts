@@ -52,8 +52,9 @@ export async function registerPendingAccount(db: RegistrationConnection, input: 
     process.env.SKIPPER_EMAIL_VERIFICATION_ENABLED === "true" &&
     process.env.SKIPPER_VERIFICATION_DELIVERY_ENABLED === "true";
 
+  const consentOnly = process.env.SKIPPER_REGISTRATION_CONSENT_ONLY_ENABLED === "true";
   const correspondenceRequested =
-    verificationEnabled && input.skipperEmailConsent === true;
+    (consentOnly || verificationEnabled) && input.skipperEmailConsent === true;
 
   if (correspondenceRequested) {
     await db.execute(
@@ -64,9 +65,9 @@ export async function registerPendingAccount(db: RegistrationConnection, input: 
     );
   }
 
-  // Commercial outreach must wait for verified enrollment.
-  // The credential is retained only for internal delivery.
-  const verification = correspondenceRequested
+  // Legacy verification is retained only when the one-contact consent policy is not enabled.
+  // In one-contact mode registration records consent without issuing a credential.
+  const verification = correspondenceRequested && !consentOnly
     ? await issueSkipperEmailVerification(db, id, input.email)
     : null;
 
@@ -83,6 +84,8 @@ export async function registerPendingAccount(db: RegistrationConnection, input: 
       message: publicResult.message + (
         verification
           ? " Please check your email for SKIPPER confirmation."
+          : consentOnly && correspondenceRequested
+            ? " You have agreed to one introductory email from SKIPPER. There will be no reminder if you do not reply."
           : input.skipperEmailConsent
             ? " SKIPPER correspondence is currently unavailable."
             : ""
