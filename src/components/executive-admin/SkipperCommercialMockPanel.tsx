@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { SkipperEmailDeliveryDiagnostic } from "./SkipperEmailDeliveryDiagnostic";
 
 const scenarios = [
   ["novice_trust", "Novice Trust Customer"],
@@ -46,6 +47,8 @@ export function SkipperCommercialMockPanel() {
   }
 
   return (
+    <>
+    <SkipperEmailDeliveryDiagnostic />
     <details className="mt-3 rounded-lg border border-cyan-500/50 bg-slate-950/70 p-3 text-cyan-100">
       <summary className="cursor-pointer text-sm font-semibold">Commercial Intelligence Testing</summary>
       <p className="mt-2 text-xs text-slate-300">Synthetic customer scenarios only. No email is sent.</p>
@@ -63,5 +66,6 @@ export function SkipperCommercialMockPanel() {
         <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words font-sans text-sm text-slate-200">{draft}</pre>
       </div>}
     </details>
+    </>
   );
 }
