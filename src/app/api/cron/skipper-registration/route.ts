@@ -7,7 +7,7 @@ import { deliverAutonomousSkipperRegistration } from "@/lib/executive-agent/skip
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 120;
+export const maxDuration = 240;
 
 function reply(body: object, status = 200) {
   return NextResponse.json(body, {status, headers: {"Cache-Control": "private, no-store"}});
@@ -22,13 +22,24 @@ function authorized(req: NextRequest) {
   return expected.length === provided.length && timingSafeEqual(expected, provided);
 }
 
-// Registration-only execution. No reply sync, campaign generation, account approval,
-// caller-supplied recipient, or commercial scheduler execution.
+// Existing authorized cron: either legacy registration or the governed single-contact
+// campaign. It never accepts a recipient or creates campaign authorization.
 export async function GET(req: NextRequest) {
   if (!authorized(req)) return reply({error: "Unauthorized"}, 401);
   // Single-contact campaigns must use only the governed campaign executor.
   // Do not deliver legacy verification credentials or autonomous registration outreach.
-  if (process.env.SKIPPER_REGISTRATION_CONSENT_ONLY_ENABLED === "true") return reply({status: "one_contact_campaign_only"});
+  if (process.env.SKIPPER_REGISTRATION_CONSENT_ONLY_ENABLED === "true") {
+    try {
+      const { runSkipperConsentCampaignCron } = await import(
+        "@/lib/executive-agent/skipper-consent-campaign-cron"
+      );
+      const signal = AbortSignal.any([req.signal, AbortSignal.timeout(200000)]);
+      const result = await runSkipperConsentCampaignCron(signal);
+      return reply(result, result.status === "review" ? 503 : 200);
+    } catch {
+      return reply({status: "unavailable"}, 503);
+    }
+  }
   if (process.env.SKIPPER_REGISTRATION_WORKER_ENABLED !== "true") return reply({status: "disabled"}, 503);
   const signal = AbortSignal.any([req.signal, AbortSignal.timeout(100000)]);
   let connection: mysql.Connection | undefined;
