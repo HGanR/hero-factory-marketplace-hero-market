@@ -278,6 +278,16 @@ export async function runSkipperCommercialExecution(
 
   signal.throwIfAborted();
 
+  // The live consent-only deployment cannot acquire a scheduler lock until
+  // the approved production schema is complete and a current campaign exists.
+  // Legacy/pilot execution is never permitted in this production mode.
+  if (process.env.VERCEL_ENV === "production" &&
+      process.env.SKIPPER_REGISTRATION_CONSENT_ONLY_ENABLED === "true") {
+    if (mode !== "campaign") return { status: "disabled" as const };
+    const { productionCampaignExecutionReady } = await import("./skipper-production-campaign-schema");
+    if (!await productionCampaignExecutionReady(signal)) return { status: "disabled" as const };
+  }
+
   const runId = await acquireSkipperCommercialExecution(signal);
 
   if (!runId) {
