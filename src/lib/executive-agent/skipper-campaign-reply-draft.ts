@@ -38,6 +38,9 @@ export async function draftSkipperCampaignReply(claim: Claim, parentSignal?: Abo
   const admin = (process.env.ADMIN_USERNAME ?? "").trim();
   if (!admin) return reject();
   const providerKey = process.env.SKIPPER_COMMERCIAL_AI_API_KEY;
+  const sharedProviderKey = process.env.OPENAI_API_KEY;
+  const sharedProviderMode = process.env.SKIPPER_COMMERCIAL_AI_USE_EXISTING_OPENAI_KEY;
+  const providerEnvironment = process.env.VERCEL_ENV;
   const providerModel = process.env.SKIPPER_COMMERCIAL_AI_MODEL;
   const deadline = AbortSignal.timeout(60000);
   const signal = parentSignal ? AbortSignal.any([parentSignal,deadline]) : deadline;
@@ -47,6 +50,9 @@ export async function draftSkipperCampaignReply(claim: Claim, parentSignal?: Abo
     signal.throwIfAborted();
     if (!enabled() || (process.env.ADMIN_USERNAME ?? "").trim() !== admin ||
         process.env.SKIPPER_COMMERCIAL_AI_API_KEY !== providerKey ||
+        process.env.OPENAI_API_KEY !== sharedProviderKey ||
+        process.env.SKIPPER_COMMERCIAL_AI_USE_EXISTING_OPENAI_KEY !== sharedProviderMode ||
+        process.env.VERCEL_ENV !== providerEnvironment ||
         process.env.SKIPPER_COMMERCIAL_AI_MODEL !== providerModel) return reject();
     guard!.assertIdentity(claim.mailboxKey,claim.agentId);
   }

@@ -2,11 +2,22 @@ import "server-only";
 
 import type { LlmMessage } from "@/lib/npc/llm";
 
+/** The shared key is used only on the explicitly opted-in production deployment.
+ * Never copy it into a second variable, log it, or accept it from a caller. */
+function commercialApiKey(): string {
+  const dedicated = process.env.SKIPPER_COMMERCIAL_AI_API_KEY?.trim();
+  if (dedicated) return dedicated;
+  return process.env.VERCEL_ENV === "production" &&
+    process.env.SKIPPER_COMMERCIAL_AI_USE_EXISTING_OPENAI_KEY === "true"
+    ? process.env.OPENAI_API_KEY?.trim() ?? ""
+    : "";
+}
+
 export function isSkipperCommercialProviderConfigured(): boolean {
   return (
     process.env.SKIPPER_COMMERCIAL_AI_ENABLED === "true" &&
     process.env.SKIPPER_COMMERCIAL_AI_PRIVACY_REVIEWED === "true" &&
-    Boolean(process.env.SKIPPER_COMMERCIAL_AI_API_KEY?.trim()) &&
+    Boolean(commercialApiKey()) &&
     /^[a-zA-Z0-9._-]{1,100}$/.test(
       process.env.SKIPPER_COMMERCIAL_AI_MODEL?.trim() ?? ""
     )
@@ -35,7 +46,8 @@ export async function invokeSkipperCommercialAi(
   }
 
   const apiKey =
-    process.env.SKIPPER_COMMERCIAL_AI_API_KEY!.trim();
+    commercialApiKey();
+  if (!apiKey) throw new Error("Commercial AI provider unavailable.");
 
   const model =
     process.env.SKIPPER_COMMERCIAL_AI_MODEL!.trim();

@@ -94,6 +94,7 @@ export async function runSkipperCampaignReplyStage(runId:string,parentSignal?:Ab
     const admin=(process.env.ADMIN_USERNAME??"").trim();
     const databaseBinding = captureCampaignDatabaseBinding();
     const model=process.env.SKIPPER_COMMERCIAL_AI_MODEL, key=process.env.SKIPPER_COMMERCIAL_AI_API_KEY;
+    const sharedKey=process.env.OPENAI_API_KEY, sharedMode=process.env.SKIPPER_COMMERCIAL_AI_USE_EXISTING_OPENAI_KEY, providerEnvironment=process.env.VERCEL_ENV;
     if (!admin) return reject();
     const deadline=AbortSignal.timeout(170000);
     const signal=parentSignal?AbortSignal.any([deadline,parentSignal]):deadline;
@@ -104,6 +105,8 @@ export async function runSkipperCampaignReplyStage(runId:string,parentSignal?:Ab
       signal.throwIfAborted();
       if (!campaignReplyStageConfigured() || (process.env.ADMIN_USERNAME??"").trim()!==admin || !campaignDatabaseBindingIsCurrent(databaseBinding) ||
           process.env.SKIPPER_COMMERCIAL_AI_MODEL!==model || process.env.SKIPPER_COMMERCIAL_AI_API_KEY!==key ||
+          process.env.OPENAI_API_KEY!==sharedKey || process.env.SKIPPER_COMMERCIAL_AI_USE_EXISTING_OPENAI_KEY!==sharedMode ||
+          process.env.VERCEL_ENV!==providerEnvironment ||
           (window && (window.expiresAt<=Math.floor(Date.now()/1000) ||
             (window.notificationsEnabled && process.env.SKIPPER_CAMPAIGN_EXECUTIVE_NOTIFICATION_ENABLED!=="true")))) return reject();
       guard.assertCurrent();
