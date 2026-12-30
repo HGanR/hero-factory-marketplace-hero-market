@@ -1,20 +1,19 @@
-"use client";
-import dynamic from "next/dynamic";
-import { useEffect, useState } from "react";
-import { startTownLayoutRequest, type TownLayoutRequest } from "@/components/green-terrain/town-layout-request";
-import TrooPortal from "@/components/green-terrain/TrooPortal";
-function PortalLoading(){return <TrooPortal/>}
-const GreenTerrainExperience=dynamic(()=>import("@/components/green-terrain/GreenTerrainExperience"),{ssr:false,loading:PortalLoading});
-/** Same renderer and saved green-terrain snapshot as the editor. No localStorage fallback. */
-export default function TrooTownPage(){
-  const [initialRequest,setInitialRequest]=useState<TownLayoutRequest>();
-  useEffect(()=>{
-    const controller=new AbortController();
-    // Start the fresh published-layout request before mounting the heavy viewer.
-    setInitialRequest(startTownLayoutRequest(controller.signal));
-    return()=>controller.abort();
-  },[]);
-  return initialRequest
-    ? <GreenTerrainExperience readOnly initialLayoutRequest={initialRequest}/>
-    : <PortalLoading/>;
+import LegacyTownEntry from '@/components/city-v2/LegacyTownEntry';
+import PublishedCityPreview from '@/components/city-v2/PublishedCityPreview';
+import { activeCityView } from '@/lib/troo-world/city-catalog';
+import { loadCityCatalog } from '@/lib/troo-world/city-store';
+export const dynamic='force-dynamic';
+/** Original production route stays unchanged; switching is scoped to an isolated preview. */
+export default async function TrooTownPage() {
+  if (process.env.VERCEL_ENV !== 'preview') return <LegacyTownEntry/>;
+  try {
+    const view = activeCityView(await loadCityCatalog());
+    if (view.original) return <LegacyTownEntry/>;
+    return <PublishedCityPreview name={view.name} layout={view.layout} revision={view.revision}/>;
+  } catch (error) {
+    // Before the additive preview schema has been installed, retain the original preview.
+    const e = error as { code?:string; cause?:{code?:string} };
+    if (e?.code==='ER_NO_SUCH_TABLE'||e?.cause?.code==='ER_NO_SUCH_TABLE') return <LegacyTownEntry/>;
+    return <main className="p-8 text-slate-200" role="alert">City preview catalog unavailable. Check the isolated city storage and reload.</main>;
+  }
 }

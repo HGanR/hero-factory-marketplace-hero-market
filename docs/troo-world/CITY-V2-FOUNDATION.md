@@ -1,0 +1,24 @@
+# City V2: independent worlds and realistic human avatars
+
+Baseline: live TROO Town commit a34dc3b26025980481a16e617f44710f3bdfec3a.
+This branch is a development checkpoint, not a production release.
+
+## World manager
+
+- Open Green Terrain → Worlds → Manage independent cities.
+- New cities start with empty placements, a distinct identity and a rigged-human avatar requirement.
+- Drafts and published preview snapshots are distinct. A single revision-checked catalog selects exactly one active preview. Only server-confirmed changes populate the manager.
+- The original layout, existing buildings, property assignments, studio reservations, agent settings and presence are untouched.
+- City V2 uses a separate additive SQL table (`scripts/sql/troo-city-catalog.sql`), with preview rows scoped to the Vercel Git branch. Apply SQL only after verifying the intended validation database. No automatic schema creation or repair.
+- In preview, publish a nonempty saved layout, activate the preview, and open /troo-town. Restore the original preview to switch back. If the additive table is missing, the original preview remains accessible.
+- Production activation and preview publication are intentionally prohibited; the production /troo-town route renders the original client. No public production switch until a playable new-city runtime has been independently reviewed. Deployment alone does not enable this.
+- The placement map is safe by default. Optional 3D review loads only up to 12 models at a time; it is a placement proof, not a pedestrian simulator. Asset URLs are restricted to the existing catalog. No arbitrary URLs or inherited legacy placements.
+
+## Realistic human avatar standard
+
+No sphere heads, box bodies, circular portrait-only substitutes, or primitive fallbacks in City V2.
+Use an original or appropriately licensed continuous human mesh with PBR materials, skin weights, full body skeletal rig and retargetable animation clips. Preserve source/license metadata and a visual quality approval for each asset. Facial proportions, complexion, clothing, hairstyles and accessories should be plausible and customizable, preferably with compatible morph targets and clothing meshes. Visual quality, deformation and device performance require human review; rig presence alone does not certify realism.
+
+Minimum walking runtime: idle, walk, run, turning, and seated animations; ground contact, camera occlusion, capsule collision, floor/stair traversal, no fall-through, safe respawn. Later: dance/emotes, enter/exit vehicle, conversation poses, NPC navigation, world-scoped multiplayer identity and voice. Use device-appropriate LOD meshes; do not mount WebGL automatically on the legacy Mac GPU. No model is shipped or approved yet.
+
+Next checkpoint: produce original/authorized city block assets and rigged human base characters; implement player controller and animation mixer before production activation. Park existing recording/NFT studios and preserve current live deployment.

@@ -1,0 +1,14 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const ts=require('typescript'),fs=require('node:fs');
+const compiled=ts.transpileModule(fs.readFileSync('src/lib/troo-world/avatar-rig-contract.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const m={exports:{}};new Function('module','exports','require',compiled)(m,m.exports,require);
+const {inspectAvatarRig}=m.exports;
+const clips={idle:'Idle',walk:'Walk',run:'Run',turn:'Turn',sit:'Sit'};
+const fixture=()=>({asset:{version:'2.0'},nodes:[...Array.from({length:18},()=>({})),{skin:0,mesh:0}],skins:[{joints:Array.from({length:18},(_,i)=>i)}],meshes:[{primitives:[{attributes:{POSITION:0,NORMAL:1,JOINTS_0:2,WEIGHTS_0:3}}]}],accessors:Array.from({length:6},()=>({})),animations:Object.values(clips).map(name=>({name,samplers:[{input:4,output:5}],channels:[{sampler:0,target:{node:0,path:'rotation'}}]}))});
+test('valid structural rig still requires visual human approval',()=>assert.deepEqual(inspectAvatarRig(fixture(),clips),{jointCount:18,clips,requiresVisualApproval:true}));
+test('primitive mesh is rejected',()=>{const f=fixture();delete f.nodes[18].skin;assert.throws(()=>inspectAvatarRig(f,clips))});
+test('unweighted mesh is rejected',()=>{const f=fixture();delete f.meshes[0].primitives[0].attributes.WEIGHTS_0;assert.throws(()=>inspectAvatarRig(f,clips))});
+test('partial skeleton rejected',()=>{const f=fixture();f.skins[0].joints.length=5;assert.throws(()=>inspectAvatarRig(f,clips))});
+test('duplicates and missing motion rejected',()=>{assert.throws(()=>inspectAvatarRig(fixture(),{...clips,run:'Walk'}));const f=fixture();f.animations.pop();assert.throws(()=>inspectAvatarRig(f,clips))});
+test('motion unrelated to rig rejected',()=>{const f=fixture();f.animations[1].channels[0].target.node=18;assert.throws(()=>inspectAvatarRig(f,clips))});
