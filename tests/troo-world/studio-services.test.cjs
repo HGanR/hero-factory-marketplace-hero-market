@@ -94,3 +94,21 @@ test('actual route hides active reservation owner, revokes public equipment acce
  const admin=await h.admin.GET(h.request({admin:'admin'}));assert.equal(admin.data.bookings[0].brief.title,'private');
  h.fail();const failed=await h.public.GET(h.request());assert.equal(failed.status,503);assert.doesNotMatch(JSON.stringify(failed),/driver details/);
 });
+test('refined NFT stair geometry reaches all floors with a genuine switchback and restores the original asset',async()=>{
+ const scene=await loadNFT(),frame={position:[22,2,-21],scale:1.4,rotationY:Math.PI/3};
+ const rootGroup=new THREE.Group();rootGroup.position.fromArray(frame.position);rootGroup.scale.setScalar(frame.scale);rootGroup.rotation.y=frame.rotationY;rootGroup.add(scene);
+ const originalFloor=scene.getObjectByName('floor'),originalRail=scene.getObjectByName('trim').geometry;
+ const {installNFTStairs,NFT_SECOND,NFT_THIRD}=load('nft-studio-navigation');
+ const restore=installNFTStairs(scene);rootGroup.updateMatrixWorld(true);
+ assert.equal(originalFloor.visible,false);assert.ok(scene.getObjectByName('NFT_Interior_Stairs'));
+ const walker=nftStudioWalker(frame,()=>rootGroup);let p=nftStudioEntry(frame).position;
+ const go=(x,z,y)=>{p=walker.move(p,fromInteriorLocal([x,0,z],frame));const l=toInteriorLocal(p,frame);assert.ok(Math.abs(l[0]-x)<.10&&Math.abs(l[2]-z)<.10,`route to ${x},${z}: ${l}`);assert.ok(Math.abs(l[1]-1.7-y)<.03,`expected ${y}: ${l}`)};
+ go(8.2,5,.36);go(8.2,.6,.36);
+ go(8.2,-8.5,NFT_SECOND);go(6.8,-8.5,NFT_SECOND);go(8.2,-8.5,NFT_SECOND);go(9.7,-8.5,NFT_SECOND);
+ go(9.7,1.3,NFT_THIRD);go(6.5,1.3,NFT_THIRD);
+ // The third floor is physically present, not merely a changed camera height.
+ const ray=new THREE.Raycaster(new THREE.Vector3(...fromInteriorLocal([6.5,NFT_THIRD+1.7,1.3],frame)),new THREE.Vector3(0,-1,0));
+ assert.ok(ray.intersectObject(scene.getObjectByName('NFT_Interior_Stairs'),true).some(h=>Math.abs(h.point.y-(frame.position[1]+NFT_THIRD*frame.scale))<.002));
+ go(9.7,1.3,NFT_THIRD);go(9.7,-8.5,NFT_SECOND);go(8.2,-8.5,NFT_SECOND);go(8.2,.6,.36);go(8.2,5,.36);
+ restore();assert.equal(originalFloor.visible,true);assert.equal(scene.getObjectByName('trim').geometry,originalRail);assert.equal(scene.getObjectByName('NFT_Interior_Stairs'),undefined);
+});

@@ -7,7 +7,8 @@ import AirportModel from './AirportModel';
 import StudioV9Experience from './StudioV9Experience';
 import NFTStudioExperience from './NFTStudioExperience';
 import {deferredEnvelope} from '@/lib/troo-world/studio-startup';
-import {addStudioUpperApproach} from '@/lib/troo-world/studio-v9-navigation';
+import {installNFTStairs} from '@/lib/troo-world/nft-studio-navigation';
+import {prepareStudioInterior,addStudioUpperApproach} from '@/lib/troo-world/studio-v9-navigation';
 import TransitBusModel from './TransitBusModel';
 import PropertyRentSign from './PropertyRentSign';
 import {isTransitBus} from '@/lib/troo-world/transit-settings';
@@ -41,6 +42,12 @@ function GlbModel({placement,selected,onEnter,onSelect,visitorCamera,insideStudi
  const object=useMemo(()=>{const copy=scene.clone(true);if(placement.glbUrl.split(/[?#]/)[0]==='/models/world-assets/TROO-Studio-V9-Materials.glb'){const lights:THREE.Light[]=[];copy.traverse(node=>{if(node instanceof THREE.Light)lights.push(node)});const kept:THREE.Light[]=[];const counts=new Map<string,number>();for(const light of lights){const name=light.name.replace(/(?:[._]\d+)+$/,'');const cap=/FacadeAccent/i.test(name)?2:4;const count=counts.get(name)??0;if(light instanceof THREE.PointLight&&kept.length<14&&count<cap){light.castShadow=false;counts.set(name,count+1);kept.push(light)}else{light.visible=false;light.removeFromParent()}}}copy.traverse(node=>{if(/^(COL_|COLLISION$|SLOT_.*_placeholder$|AUDIO_|TRIGGER_|INTERACT_|SPAWN_)/.test(node.name))node.visible=false});if(placement.glbUrl.split(/[?#]/)[0]==='/models/world-assets/troo_town_recording_studio.glb'){copy.traverse(node=>{if(node.name==='HUD_EnterStudio')node.visible=false});}copy.traverse(node=>{if(node instanceof THREE.Mesh&&node.visible&&!/glass|window|neon|led|collision|placeholder/i.test(node.name)){const mats=Array.isArray(node.material)?node.material:[node.material];if(mats.every(m=>!m.transparent&&m.opacity>=.99)){node.castShadow=true;node.receiveShadow=true;}}});if(isStudioV9(placement))addStudioUpperApproach(copy);copy.userData.sidewalkFootprint=measureModelFootprint(copy);return copy},[scene,placement.glbUrl]);
  const colored=useMemo(()=>{const materials:THREE.Material[]=[];if(!placement.exterior)return {object,materials};const copy=object.clone(true);copy.traverse(node=>{if(!(node instanceof THREE.Mesh))return;const tint=(m:THREE.Material)=>{const name=node.name+' '+m.name;const color=/frame|trim|canopy/i.test(name)?placement.exterior!.trim:/cladding|wall/i.test(name)?placement.exterior!.wall:null;if(!color||!(m instanceof THREE.MeshStandardMaterial))return m;const c=m.clone();c.color.set(color);materials.push(c);return c;};node.material=Array.isArray(node.material)?node.material.map(tint):tint(node.material);});return {object:copy,materials};},[object,placement.exterior?.wall,placement.exterior?.trim]);
  useEffect(()=>()=>colored.materials.forEach(m=>m.dispose()),[colored]);
+ useEffect(()=>{
+ if(!insideStudio)return;
+ if(isNFTStudio(placement))return installNFTStairs(colored.object);
+ if(isStudioV9(placement))return prepareStudioInterior(colored.object);
+ },[colored,insideStudio,placement.glbUrl]);
+
  useEffect(()=>{
  const building=storefrontForModel(placement.glbUrl)||isOffice(placement)||placement.elementKey.startsWith('member-')||/building|store|studio|center|tower|office|hotel|shop|market|satoshi/i.test(placement.glbUrl+' '+placement.elementKey);
  if(placement.lighting?.enabled===false||(!building&&!placement.lighting?.enabled))return;

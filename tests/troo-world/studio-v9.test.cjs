@@ -51,3 +51,28 @@ test('reserved recording sessions block climbing; authorized visitors can ascend
  let p=fromInteriorLocal([0,1.72,3.8],f);const go=(x,z)=>{p=walker.move(p,fromInteriorLocal([x,0,z],f));return toInteriorLocal(p,f)[1]-1.7};
  go(6.3,-2.6);go(8.4,-2.6);assert.ok(go(8.4,4.7)<.31);authorized=true;assert.ok(Math.abs(go(8.4,4.7)-4.2)<.04);authorized=false;assert.ok(go(8.4,-2.6)<.31);
 });
+test('refined recording interior keeps the corridor clear, booth doorway usable, and third floor approachable',async()=>{
+ const scene=await loadActualStudio(),f={position:[-23,0,20],scale:1.1,rotationY:Math.PI/2},rootGroup=new THREE.Group();
+ rootGroup.position.fromArray(f.position);rootGroup.scale.setScalar(f.scale);rootGroup.rotation.y=f.rotationY;rootGroup.add(scene);
+ const {prepareStudioInterior}=load('studio-v9-navigation');
+ const restore=prepareStudioInterior(scene);addStudioUpperApproach(scene);rootGroup.updateMatrixWorld(true);
+ assert.equal(scene.getObjectByName('Floor2_VocalBooth__glass').visible,false);
+ const walker=studioV9Walker(f,()=>rootGroup);let p=fromInteriorLocal([0,1.72,3.8],f);
+ const go=(x,z,y)=>{p=walker.move(p,fromInteriorLocal([x,0,z],f));const l=toInteriorLocal(p,f);assert.ok(Math.abs(l[0]-x)<.12&&Math.abs(l[2]-z)<.12,`route to ${x},${z}: ${l}`);assert.ok(Math.abs(l[1]-1.7-y)<.04)};
+ go(6.3,-2.6,.02);go(8.4,-2.6,.02);go(8.4,4.7,4.2);go(6.3,4.7,4.2);
+ go(2.25,5.8,4.2);go(6.3,4.7,4.2);go(6.3,-2.6,4.2);go(-3.25,-2.6,4.2);go(-3.25,-4.7,4.2);go(-4.35,-4.7,4.2);
+ // The solid booth wall blocks attempted direct movement through the glazing.
+ p=walker.move(p,fromInteriorLocal([-5,0,-2.6],f));assert.ok(toInteriorLocal(p,f)[2]<-3.4);
+ go(-3.25,-4.7,4.2);go(-3.25,-2.6,4.2);go(6.3,-2.6,4.2);go(8.4,-2.6,4.2);
+ go(8.4,4.7,8.4);go(5.8,4.7,8.4);
+ restore();assert.equal(scene.getObjectByName('Floor2_VocalBooth__glass').visible,true);
+});
+test('physical studio fixtures wire to the gated DAW and keyboard percussion input',()=>{
+ const experience=fs.readFileSync(path.join(root,'src/components/green-terrain/StudioV9Experience.tsx'),'utf8');
+ const fixtures=fs.readFileSync(path.join(root,'src/components/green-terrain/StudioInteriorFixtures.tsx'),'utf8');
+ const workbench=fs.readFileSync(path.join(root,'src/components/green-terrain/StudioWorkbench.tsx'),'utf8');
+ assert.match(experience,/RecordingFixtures onActivate=\{value=>void enter\(value\)\}/);
+ assert.match(experience,/!studioCanUse\(access\)\|\|!studioCanUse\(current.current\)/);
+ assert.match(fixtures,/onActivate\('console'\)/);assert.match(fixtures,/onActivate\('keys'\)/);assert.match(fixtures,/onActivate\('booth'\)/);assert.doesNotMatch(fixtures,/<(?:pointLight|spotLight|directionalLight)/);
+ assert.match(workbench,/DRUM_KEYS=\['Digit1','Digit2','Digit3'\]/);assert.match(workbench,/ClipWaveform buffer=\{track.buffer\}/);
+});
