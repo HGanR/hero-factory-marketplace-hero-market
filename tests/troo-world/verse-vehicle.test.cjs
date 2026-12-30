@@ -1,6 +1,6 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const ts=require('typescript');const fs=require('node:fs');
 function load(file,deps={}){const m={exports:{}};new Function('module','exports','require',ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(m,m.exports,k=>deps[k]??require(k));return m.exports;}
-const layout=load('src/lib/troo-world/district-layout.ts');const expansion=load('src/lib/troo-world/verse-expansion.ts');const nav=load('src/lib/troo-world/verse-navigation.ts',{'./district-layout':layout,'./verse-expansion':expansion});const v=load('src/lib/troo-world/verse-vehicle.ts',{'./district-layout':layout,'./verse-navigation':nav});const {inspectExpansionGlb}=expansion;
+const layout=load('src/lib/troo-world/district-layout.ts');const expansion=load('src/lib/troo-world/verse-expansion.ts');const placed=load('src/lib/troo-world/verse-layout.ts',{'./district-layout':layout,'./verse-expansion':expansion});const nav=load('src/lib/troo-world/verse-navigation.ts',{'./district-layout':layout,'./verse-expansion':expansion,'./verse-layout':placed});const v=load('src/lib/troo-world/verse-vehicle.ts',{'./district-layout':layout,'./verse-navigation':nav,'./verse-layout':placed});const {inspectExpansionGlb}=expansion;
 test('signed-in visitor near stationary SUV is eligible; guest, distant or moving vehicle is not',()=>{const p={x:8.5,z:30};assert.ok(v.canEnterVehicle(p,v.DRIVE_START,true));assert.ok(!v.canEnterVehicle(p,v.DRIVE_START,false));assert.ok(!v.canEnterVehicle({x:8.5,z:50},v.DRIVE_START,true));assert.ok(!v.canEnterVehicle(p,{...v.DRIVE_START,speed:1},true));});
 test('whole vehicle footprint stays on road and avoids parked cars and pedestrians while allowing intersections',()=>{assert.ok(v.canDriveAt(v.DRIVE_START));assert.ok(!v.canDriveAt({...v.DRIVE_START,x:6}));assert.ok(v.canDriveAt({...v.DRIVE_START,z:-23}));assert.ok(!v.canDriveAt({...v.DRIVE_START,x:-4.45,z:22}));assert.ok(!v.canDriveAt(v.DRIVE_START,[{x:4.45,z:32}]));assert.ok(!v.canDriveAt({...v.DRIVE_START,x:NaN}));for(const turn of [-1,0,1]){let p=v.DRIVE_START;for(let i=0;i<1000;i++){p=v.stepVehicle(p,1,turn,.06);assert.ok(v.canDriveAt(p));assert.ok(Math.abs(p.speed)<=10);}}});
 test('stopping required to exit; relocated car joins walking solids',()=>{assert.equal(v.vehicleExit({...v.DRIVE_START,speed:3}),null);const p=v.vehicleExit(v.DRIVE_START);assert.ok(layout.canStand(p));const moved={...v.DRIVE_START,x:0,z:9};assert.ok(!layout.canStand({x:0,z:9},v.walkingSolidsWithVehicle(moved)));assert.ok(layout.canStand({x:4.45,z:30},v.walkingSolidsWithVehicle(moved)));});
@@ -37,4 +37,101 @@ test('every placed expansion building has reachable exterior arrival and a prote
  // At x42 the eastern avenue provides continuous walking access to Smart Trust's street.
  for(let z=-98;z<=220;z+=1)assert.ok(nav.canWalkVerse({x:42,z},solids));
  const outward=nav.moveVerseWalker({x:204,z:220},2,0,solids);assert.ok(outward.x<205);
+});
+
+test('drive from the former northern dead end to the airport frontage and turn west continuously',()=>{
+ let car={...v.DRIVE_START,x:0,z:-73,yaw:Math.PI,speed:0};
+ // Real control integration, not just testing isolated valid coordinates.
+ for(let i=0;i<250&&car.z>-108.5;i++)car=v.stepVehicle(car,1,0,.033);
+ assert.ok(car.z<=-108.5,'drive across former road edge at -98: '+car.z);
+ for(let i=0;i<300&&car.yaw<Math.PI*1.5;i++)car=v.stepVehicle(car,1,1,.033);
+ assert.ok(car.yaw>=Math.PI*1.5-.03,'turn onto airport frontage: '+JSON.stringify(car));
+ assert.ok(car.x<-5&&car.z<-110,'airport road reached');
+ for(let i=0;i<70;i++)car=v.stepVehicle(car,1,0,.033);
+ assert.ok(car.x<-20,'drive along terminal frontage');
+ assert.ok(v.canDriveAt(car));
+ assert.ok(v.vehicleExit({...car,speed:0}));
+ assert.ok(!v.canDriveAt({...car,x:0,z:-128,yaw:Math.PI}),'airport terminal remains protected');
+});
+
+test('continuous walking from the original spawn to airport terminal, not a teleport',()=>{
+ const city=placed.defaultVerseLayout(),solids=v.walkingSolidsWithVehicle(v.DRIVE_START,city);
+ let p={x:layout.SPAWN.x,z:layout.SPAWN.z};
+ for(let i=0;i<17;i++)p=nav.moveVerseWalker(p,-.5,0,solids);
+ assert.ok(Math.abs(p.x)<.001);
+ for(let i=0;i<323;i++)p=nav.moveVerseWalker(p,0,-.5,solids);
+ assert.ok(p.z<-124.3&&p.z>-126,JSON.stringify(p));
+ const arrival=nav.assetArrival('airport',city,solids);assert.ok(arrival&&arrival.z<-123&&arrival.z>-126);
+ assert.ok(nav.canWalkVerse(arrival,solids));
+ assert.ok(!nav.canWalkVerse({x:0,z:-140},solids));
+});
+
+test('all placed buildings have walkable arrival points in saved layout',()=>{
+ const city=placed.defaultVerseLayout(),solids=v.walkingSolidsWithVehicle(v.DRIVE_START,city);
+ for(const a of placed.VERSE_ASSETS)assert.ok(nav.assetArrival(a.id,city,solids),a.id);
+});
+
+test('moving and rotating a building updates the actual scene transform, collision bounds and destination',()=>{
+ let city=placed.defaultVerseLayout();
+ const moved=placed.updatePlacement(city,'smart-trust',{x:157,z:65,rotation:90});
+ const p=placed.findPlacement(moved,'smart-trust'),b=placed.placementRect(p);
+ assert.ok(b.minX>130&&b.maxX<181&&b.minZ>40&&b.maxZ<90);
+ const solids=v.walkingSolidsWithVehicle(v.DRIVE_START,moved);
+ assert.ok(nav.canWalkVerse({x:78,z:-63},solids),'old building footprint freed');
+ assert.ok(!nav.canWalkVerse({x:157,z:65},solids),'new building footprint protected');
+ const a=nav.assetArrival('smart-trust',moved,solids);assert.ok(a&&a.x>140&&a.z<95&&a.z>35);
+ assert.throws(()=>placed.updatePlacement(city,'smart-trust',{x:0,z:-60}),/block a street/);
+ assert.throws(()=>placed.updatePlacement(city,'smart-trust',{x:-78,z:-63}),/overlaps/);
+ assert.throws(()=>placed.updatePlacement(city,'smart-trust',{x:10000}),/outside/);
+ city=placed.updatePlacement(city,'smart-trust',{enabled:false});assert.ok(nav.canWalkVerse({x:78,z:-63},v.walkingSolidsWithVehicle(v.DRIVE_START,city)));assert.equal(nav.assetArrival('smart-trust',city,nav.verseSolids(city)),null);
+ assert.equal(placed.updatePlacement(city,'smart-trust',{enabled:true}).placements.length,21);
+});
+
+test('layout saves and reloads in the isolated account key, rejects revision conflicts and tampered data',()=>{
+ const data=new Map(),storage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)};
+ const key=placed.layoutKey(100),other=placed.layoutKey(101);
+ const edit=placed.updatePlacement(placed.readVerseLayout(storage,key),'center',{x:-157,z:65});
+ const result=placed.saveVerseLayout(storage,key,edit,0);
+ assert.equal(result.revision,1);assert.deepEqual(placed.readVerseLayout(storage,key),result);
+ assert.equal(placed.readVerseLayout(storage,other).revision,0);
+ assert.throws(()=>placed.saveVerseLayout(storage,key,edit,0),/another tab/);
+ assert.throws(()=>placed.validateVerseLayout({...result,placements:result.placements.map((p,i)=>i===0?{...p,rotation:45}:p)}),/Invalid building placement/);
+ assert.deepEqual(placed.parseVerseLayout(JSON.stringify(result)),result);
+ assert.equal(data.size,1);
+});
+
+test('prepared Smart Trust GLB geometry stays intact when a saved transform moves it',async()=>{
+ const THREE=require('three');const {GLTFLoader}=await import('three/examples/jsm/loaders/GLTFLoader.js');
+ const sceneModule=load('src/components/city-v2/district/district-scene.ts',{'../../../lib/troo-world/district-layout':layout,'../../../lib/troo-world/verse-layout':placed});
+ const a=expansion.POPULATED_ASSETS.find(a=>a.id==='smart-trust'),b=fs.readFileSync('public'+a.url);
+ const model=(await new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.length),'')).scene;
+ const before=new THREE.Box3().setFromObject(model);
+ const city=placed.updatePlacement(placed.defaultVerseLayout(),'smart-trust',{x:157,z:65,rotation:90}),p=placed.findPlacement(city,'smart-trust');
+ model.applyMatrix4(sceneModule.placementMatrix(p));
+ const after=new THREE.Box3().setFromObject(model),expected=placed.placementRect(p);
+ for(const [actual,want] of [[after.min.x,expected.minX],[after.max.x,expected.maxX],[after.min.z,expected.minZ],[after.max.z,expected.maxZ]])assert.ok(Math.abs(actual-want)<.03,actual+' != '+want);
+ assert.ok(Math.abs(after.max.y-before.max.y)<.0001);
+ assert.ok(Math.abs(after.max.x-after.min.x-(before.max.z-before.min.z))<.001);
+});
+
+test('actual expansion renderer uses saved placements and the same asphalt and paving textures as Meridian',async()=>{
+ const THREE=require('three'),sceneDep=load('src/components/city-v2/district/district-scene.ts',{'../../../lib/troo-world/district-layout':layout,'../../../lib/troo-world/verse-layout':placed});
+ const {GLTFLoader}=await import('three/examples/jsm/loaders/GLTFLoader.js');
+ const {attachPopulatedExpansion}=load('src/components/city-v2/district/expansion-scene.ts',{'../../../lib/troo-world/verse-expansion':expansion,'../../../lib/troo-world/verse-layout':placed,'./district-scene':sceneDep,'three/examples/jsm/loaders/GLTFLoader.js':{GLTFLoader}});
+ const city=placed.updatePlacement(placed.defaultVerseLayout(),'smart-trust',{x:157,z:65,rotation:90});
+ const draft=placed.validateVerseLayout({...city,placements:city.placements.map(p=>placed.baseAsset(p.id).kind==='model'&&!['smart-trust','airport'].includes(p.id)?{...p,enabled:false}:p)});
+ const originalFetch=global.fetch,requested=[];
+ global.fetch=async url=>{requested.push(url);return new Response(fs.readFileSync('public'+url));};
+ const maps=Object.fromEntries(sceneDep.DISTRICT_MATERIALS.map(n=>[n,new THREE.Texture({width:512,height:512})]));
+ try{
+  const scene=new THREE.Scene();const session=await attachPopulatedExpansion(scene,new AbortController().signal,()=>{},maps,draft);
+  assert.deepEqual(requested,expansion.POPULATED_ASSETS.filter(a=>['smart-trust','airport'].includes(a.id)).map(a=>a.url));
+  const root=scene.getObjectByName('TROO-VERSE original asset expansion');
+  assert.ok(root.children.some(o=>o.isMesh&&o.material.map===maps.asphalt));
+  assert.ok(root.children.some(o=>o.isMesh&&o.material.map===maps.paving));
+  const smart=root.children.find(o=>o.isGroup&&new THREE.Box3().setFromObject(o).min.x>100);
+  assert.ok(smart);const b=new THREE.Box3().setFromObject(smart),r=placed.placementRect(placed.findPlacement(draft,'smart-trust'));
+  assert.ok(Math.abs(b.min.x-r.minX)<.03&&Math.abs(b.max.z-r.maxZ)<.03);
+  session.dispose();assert.equal(scene.children.length,0);
+ }finally{global.fetch=originalFetch;}
 });

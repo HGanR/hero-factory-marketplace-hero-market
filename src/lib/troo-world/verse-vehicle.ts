@@ -1,5 +1,6 @@
-import {PARKED_CARS,SOLIDS,type Point} from './district-layout';
-import {canWalkVerse,EXPANSION_SOLIDS,onRoad,roadCovers} from './verse-navigation';
+import {PARKED_CARS,type Point} from './district-layout';
+import {canWalkVerse,verseSolids,onRoad,roadCovers} from './verse-navigation';
+import {defaultVerseLayout,type VerseLayout} from './verse-layout';
 export const SUV_ROUTE='/troo-verse/vehicles/luxury-suv-v2.glb';
 export const SUV_PARKED_ROUTE='/troo-verse/vehicles/luxury-suv-parked-v2.glb';
 export const SUV_PALETTES=['#162d39','#e9e2d3','#713b3c','#667b79','#1f232d'] as const;
@@ -29,10 +30,10 @@ export function stepVehicle(p:VehicleState,throttle:number,turn:number,dt:number
 export function canEnterVehicle(visitor:Point,car:VehicleState,authenticated:boolean){
  return authenticated&&Number.isFinite(visitor.x)&&Number.isFinite(visitor.z)&&Math.hypot(visitor.x-car.x,visitor.z-car.z)<=4.7&&Math.abs(car.speed)<.25;
 }
-export function vehicleExit(car:VehicleState){
+export function vehicleExit(car:VehicleState,layout:VerseLayout=defaultVerseLayout()){
  if(Math.abs(car.speed)>=.25)return null;
  // Find the closest safe non-road exit around the car, including horizontal streets.
- const solids=walkingSolidsWithVehicle(car);
+ const solids=walkingSolidsWithVehicle(car,layout);
  for(let radius=2.2;radius<=14;radius+=.6)for(let i=0;i<16;i++){
   const a=car.yaw+Math.PI/2+(i%2?1:-1)*Math.ceil(i/2)*Math.PI/8,p={x:car.x+Math.sin(a)*radius,z:car.z+Math.cos(a)*radius};
   if(!onRoad(p)&&canWalkVerse(p,solids))return p;
@@ -40,8 +41,7 @@ export function vehicleExit(car:VehicleState){
  return null;
 }
 
-export function walkingSolidsWithVehicle(car:VehicleState){
+export function walkingSolidsWithVehicle(car:VehicleState,layout:VerseLayout=defaultVerseLayout()){
  const staticRects=PARKED_CARS.filter((_,i)=>i!==VEHICLE_START_INDEX).map(p=>vehicleFootprint({...p,yaw:0,speed:0,steer:0}));
- const otherSolids=SOLIDS.filter(r=>!PARKED_CARS.some(p=>r.minX===p.x-1.04&&r.maxX===p.x+1.04&&r.minZ===p.z-2.35&&r.maxZ===p.z+2.35));
- return [...otherSolids,...EXPANSION_SOLIDS,...staticRects,vehicleFootprint(car)];
+ return [...verseSolids(layout),...staticRects,vehicleFootprint(car)];
 }

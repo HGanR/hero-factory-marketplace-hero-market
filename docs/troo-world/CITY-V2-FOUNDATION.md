@@ -79,3 +79,35 @@ no shadows, opt-in WebGL, context-loss cleanup and map-only warning remain. CPU
 renders of the revised SUV and four main building models and automated scene/road
 tests are not a GPU compatibility guarantee. Do not start WebGL on the computer
 that previously kernel-panicked. No production promotion or database writes.
+
+## Green Terrain world editing and airport access
+
+The original Green Terrain page now offers a TROO-VERSE editor selection on the
+specific administrator-only preview branch. `/green-terrain?world=troo-verse`
+opens the populated layout directly. The former World Manager redirects there
+on that preview; its previous planning drafts can still be exported from
+`/green-terrain/worlds?drafts=1`. No original town layout or storage APIs change.
+
+The editor starts with 21 actual assets (eight Meridian buildings, thirteen
+prepared original GLBs). Select a building on the site map or from the library,
+apply X/Z placement or quarter-turn rotation, return it to the library, and
+place it again. It validates real model envelopes, street/fixture clearance,
+city bounds and overlapping structures. A single versioned, account-scoped
+browser layout drives both the editor and `/troo-verse`: the renderer, walking
+collision, directory arrivals and map use identical transforms. Core building
+interiors and signs move with the model. Saved drafts export/import as JSON and
+are not public or cross-device; use the same stable branch host and export a
+backup before clearing storage. More GLBs require prepared, budgeted exports;
+original member assignments and unported services are not copied here.
+
+Expansion streets and sidewalks use the original Meridian asphalt and stone
+textures at consistent meter-scaled UVs. The northern road network extends to a
+new airport frontage at Z=-116, with connections to all outer avenues and the
+central boulevard. The terminal south perimeter is reachable on foot; driving
+onto the airport asset or sidewalks remains prohibited. The airside and its
+static terminal are not made walk-in by this pass. Continuous drive integration
+through the former dead end and airport turn, pedestrian travel from the spawn
+to the terminal, rendering moved GLBs and core signage, validation and
+save/reload are covered by the automated city tests. The old offline aerial is
+no longer shown as a stand-in for the current saved map. WebGL remains opt-in,
+with the existing warning for the machine that experienced an Intel GPU panic.

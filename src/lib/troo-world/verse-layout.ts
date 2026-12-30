@@ -1,0 +1,75 @@
+import {BLOCKS,buildingRect,entryWalls,furnishings,localRect,SHELTER,SOLIDS,PARKED_CARS,SPAWN,type Point,type Rect} from './district-layout';
+import {EXPANSION_BOUNDS,EXPANSION_ROADS,PARCELS,POPULATED_ASSETS} from './verse-expansion';
+
+export const CORE_ROADS=[{x:0,z:0,w:12.8,d:146},{x:0,z:-35,w:72,d:12.4}] as const;
+export const ROAD_RECTS=[...CORE_ROADS,...EXPANSION_ROADS].map(r=>({minX:r.x-r.w/2,maxX:r.x+r.w/2,minZ:r.z-r.d/2,maxZ:r.z+r.d/2}));
+export const EXPANSION_MODEL_BOUNDS:Readonly<Record<string,Rect>>={
+ 'forest':{minX:66.0,maxX:90.0,minZ:115.0,maxZ:145.0},
+ 'nft':{minX:145.76,maxX:168.24,minZ:-75.38,maxZ:-50.62},
+ 'recording':{minX:-88.94,maxX:-67.06,minZ:-11.23,maxZ:11.23},
+ 'storefront-a':{minX:-84.76,maxX:-71.3,minZ:56.29,maxZ:73.66},
+ 'storefront-b':{minX:71.3,maxX:84.76,minZ:56.34,maxZ:73.71},
+ 'storefront-c':{minX:-88.37,maxX:-67.66,minZ:116.65,maxZ:143.36},
+ 'tax':{minX:147.5,maxX:166.5,minZ:-12.51,maxZ:12.51},
+ 'ai':{minX:-177.11,maxX:-136.89,minZ:-21.0,maxZ:21.0},
+ 'airport':{minX:-147.0,maxX:147.0,minZ:-196.04,maxZ:-125.96},
+ 'center':{minX:-88.96,maxX:-67.02,minZ:-84.0,maxZ:-42.02},
+ 'seal-maker':{minX:-172.48,maxX:-141.52,minZ:-84.0,maxZ:-42.0},
+ 'smart-trust':{minX:58.95,maxX:97.05,minZ:-84.0,maxZ:-42.0},
+ 'sovereign':{minX:62.7,maxX:93.3,minZ:-21.0,maxZ:21.0},
+};
+
+export type Placement=Point&{id:string;rotation:0|90|180|270;enabled:boolean};
+export type VerseLayout={version:1;revision:number;placements:Placement[]};
+export const layoutKey=(userId:number|string)=>'troo-verse:layout:v1:'+userId;
+export const CORE_ASSETS=BLOCKS.map(b=>{const bounds=buildingRect(b);return {id:b.id,name:b.name,x:(bounds.minX+bounds.maxX)/2,z:b.z,bounds,kind:'core' as const}});
+export const VERSE_ASSETS=[...CORE_ASSETS,...POPULATED_ASSETS.map(a=>{const p=PARCELS.find(p=>p.id===a.id)!;return {id:p.id,name:p.name,x:p.x,z:p.z,bounds:EXPANSION_MODEL_BOUNDS[p.id],kind:'model' as const};})];
+export const baseAsset=(id:string)=>VERSE_ASSETS.find(a=>a.id===id);
+export function defaultVerseLayout():VerseLayout{return {version:1,revision:0,placements:VERSE_ASSETS.map(a=>({id:a.id,x:a.x,z:a.z,rotation:0,enabled:true}))};}
+export const findPlacement=(layout:VerseLayout,id:string)=>layout.placements.find(p=>p.id===id)!;
+export function transformPoint(point:Point,placement:Placement):Point{
+ const a=baseAsset(placement.id)!;const x=point.x-a.x,z=point.z-a.z;
+ switch(placement.rotation){case 90:return {x:placement.x+z,z:placement.z-x};case 180:return {x:placement.x-x,z:placement.z-z};case 270:return {x:placement.x-z,z:placement.z+x};default:return {x:placement.x+x,z:placement.z+z};}
+}
+export function transformRect(r:Rect,p:Placement):Rect{
+ const a=transformPoint({x:r.minX,z:r.minZ},p),b=transformPoint({x:r.maxX,z:r.maxZ},p);
+ return {minX:Math.min(a.x,b.x),maxX:Math.max(a.x,b.x),minZ:Math.min(a.z,b.z),maxZ:Math.max(a.z,b.z)};
+}
+export function placementRect(p:Placement){return transformRect(baseAsset(p.id)!.bounds,p);}
+export function blockSolids(b:(typeof BLOCKS)[number]):Rect[]{return b.interior?[...entryWalls(b),...furnishings(b).map(f=>localRect(b,f.x,f.z,f.w,f.d))]:[buildingRect(b)];}
+const buildingSolidCount=BLOCKS.reduce((sum,b)=>sum+blockSolids(b).length,0);
+export const STREET_SOLIDS=[SHELTER,...SOLIDS.slice(1+buildingSolidCount).filter(r=>!PARKED_CARS.some(p=>r.minX===p.x-1.04&&r.maxX===p.x+1.04&&r.minZ===p.z-2.35&&r.maxZ===p.z+2.35))];
+export const intersects=(a:Rect,b:Rect,pad=0)=>a.minX<b.maxX+pad&&a.maxX>b.minX-pad&&a.minZ<b.maxZ+pad&&a.maxZ>b.minZ-pad;
+export const inside=(r:Rect,p:Point)=>p.x>=r.minX&&p.x<=r.maxX&&p.z>=r.minZ&&p.z<=r.maxZ;
+export function modelSolids(layout:VerseLayout){
+ return layout.placements.filter(p=>p.enabled).flatMap(p=>{const b=BLOCKS.find(b=>b.id===p.id);return b?blockSolids(b).map(r=>transformRect(r,p)):[placementRect(p)];});
+}
+export function validateVerseLayout(value:unknown):VerseLayout{
+ if(!value||typeof value!=='object')throw Error('Invalid city layout.');
+ const v=value as Partial<VerseLayout>;
+ if(v.version!==1||!Number.isSafeInteger(v.revision)||v.revision!<0||!Array.isArray(v.placements)||v.placements.length!==VERSE_ASSETS.length)throw Error('Invalid city layout version or inventory.');
+ const seen=new Set<string>();
+ const placements=v.placements.map(p=>{
+  if(!p||!baseAsset(p.id)||seen.has(p.id)||typeof p.enabled!=='boolean'||![p.x,p.z].every(Number.isFinite)||!([0,90,180,270] as number[]).includes(p.rotation))throw Error('Invalid building placement.');
+  seen.add(p.id);return {id:p.id,x:p.x,z:p.z,rotation:p.rotation,enabled:p.enabled};
+ });
+ const occupied:Rect[]=[];
+ for(const p of placements){
+  if(!p.enabled)continue;
+  const bounds=placementRect(p),a=baseAsset(p.id)!;
+  if(bounds.minX<EXPANSION_BOUNDS.minX+.5||bounds.maxX>EXPANSION_BOUNDS.maxX-.5||bounds.minZ<EXPANSION_BOUNDS.minZ+.5||bounds.maxZ>EXPANSION_BOUNDS.maxZ-.5)throw Error(a.name+' is outside the city.');
+  if(ROAD_RECTS.some(r=>intersects(bounds,r,.45)))throw Error(a.name+' would block a street. Choose a clear lot.');
+  if(occupied.some(r=>intersects(bounds,r,.8))||STREET_SOLIDS.some(r=>intersects(bounds,r,.4)))throw Error(a.name+' overlaps another asset or street fixture.');
+  if(inside({minX:bounds.minX-1,maxX:bounds.maxX+1,minZ:bounds.minZ-1,maxZ:bounds.maxZ+1},SPAWN))throw Error(a.name+' blocks the visitor arrival.');
+  occupied.push(bounds);
+ }
+ return {version:1,revision:v.revision!,placements};
+}
+type StorageLike=Pick<Storage,'getItem'|'setItem'>;
+export function readVerseLayout(storage:Pick<Storage,'getItem'>,key:string){const raw=storage.getItem(key);return raw===null?defaultVerseLayout():parseVerseLayout(raw);}
+export function parseVerseLayout(raw:string){if(raw.length>24000)throw Error('City backup is too large.');return validateVerseLayout(JSON.parse(raw));}
+export function saveVerseLayout(storage:StorageLike,key:string,layout:VerseLayout,expectedRevision:number){
+ if(readVerseLayout(storage,key).revision!==expectedRevision)throw Error('The saved layout changed in another tab. Reload before saving.');
+ const next=validateVerseLayout({...layout,revision:expectedRevision+1}),raw=JSON.stringify(next);storage.setItem(key,raw);if(storage.getItem(key)!==raw)throw Error('Layout save could not be confirmed.');return next;
+}
+export function updatePlacement(layout:VerseLayout,id:string,patch:Partial<Omit<Placement,'id'>>):VerseLayout{return validateVerseLayout({...layout,placements:layout.placements.map(p=>p.id===id?{...p,...patch}:p)});}

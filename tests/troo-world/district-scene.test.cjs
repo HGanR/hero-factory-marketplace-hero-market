@@ -1,6 +1,6 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const ts=require('typescript');const fs=require('node:fs');const THREE=require('three');
 function load(path,deps={}){const code=ts.transpileModule(fs.readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;const m={exports:{}};new Function('module','exports','require',code)(m,m.exports,k=>deps[k]??require(k));return m.exports;}
-const layout=load('src/lib/troo-world/district-layout.ts');const {buildDistrict,DISTRICT_MATERIALS,materialUrl,loadDistrictMaps}=load('src/components/city-v2/district/district-scene.ts',{'../../../lib/troo-world/district-layout':layout});
+const layout=load('src/lib/troo-world/district-layout.ts');const expansion=load('src/lib/troo-world/verse-expansion.ts');const placed=load('src/lib/troo-world/verse-layout.ts',{'./district-layout':layout,'./verse-expansion':expansion});const {buildDistrict,DISTRICT_MATERIALS,materialUrl,loadDistrictMaps}=load('src/components/city-v2/district/district-scene.ts',{'../../../lib/troo-world/district-layout':layout,'../../../lib/troo-world/verse-layout':placed});
 test('all eight local original texture assets are present and bounded',()=>{assert.equal(DISTRICT_MATERIALS.length,8);let total=0;for(const name of DISTRICT_MATERIALS){const file='public'+materialUrl(name);const data=fs.readFileSync(file);assert.equal(data.readUInt16BE(0),0xffd8);assert.ok(data.length<160000);total+=data.length;}assert.ok(total<800000);});
 test('district uses bounded batched geometry, individual leaf surfaces and curved car meshes, and releases resources',()=>{const original=global.document;let canvases=0;const drawn=[];const noop=()=>{};const c={fillRect:noop,clearRect:noop,strokeRect:noop,beginPath:noop,moveTo:noop,lineTo:noop,fill:noop,ellipse:noop,fillText:(value)=>drawn.push(value)};global.document={createElement(tag){assert.equal(tag,'canvas');canvases++;return {width:0,height:0,getContext:()=>c};}};try{
 const maps=Object.fromEntries(DISTRICT_MATERIALS.map(name=>{const t=new THREE.Texture({width:512,height:512});t.name=name;return [name,t];}));
@@ -19,3 +19,23 @@ THREE.TextureLoader.prototype.loadAsync=async function(url){requests.push(url);c
 const maps=await loadDistrictMaps();assert.deepEqual(requests,DISTRICT_MATERIALS.map(materialUrl));assert.equal(Object.keys(maps).length,8);Object.values(maps).forEach(t=>t.dispose());assert.equal(disposed.length,8);
 requests.length=0;disposed.length=0;THREE.TextureLoader.prototype.loadAsync=async function(url){requests.push(url);if(url.includes('limestone'))throw Error('texture unavailable');const t=new THREE.Texture({width:512,height:512});t.addEventListener('dispose',()=>disposed.push(url));return t;};await assert.rejects(loadDistrictMaps(),/District materials unavailable/);assert.equal(disposed.length,7);
 }finally{THREE.TextureLoader.prototype.loadAsync=prev;}});
+
+test('a saved layout transforms actual rendered core building signs and interiors, and removes library returns',()=>{
+ const original=global.document,noop=()=>{};
+ const c={fillRect:noop,clearRect:noop,strokeRect:noop,beginPath:noop,moveTo:noop,lineTo:noop,fill:noop,ellipse:noop,fillText:noop};
+ global.document={createElement(){return {width:0,height:0,getContext:()=>c};}};
+ const makeMaps=()=>Object.fromEntries(DISTRICT_MATERIALS.map(n=>[n,new THREE.Texture({width:512,height:512})]));
+ try{
+  const start=placed.defaultVerseLayout(),a=placed.baseAsset('troo-exchange');
+  const scene=new THREE.Scene(),before=buildDistrict(scene,makeMaps(),{},false,false,start);
+  const sign=o=>o.isMesh&&o.material.map?.name==='Sign: TROO EXCHANGE';
+  const first=scene.children.find(sign);assert.ok(first);const initial=first.position.clone();before.dispose();
+  let edit=placed.updatePlacement(start,'troo-exchange',{x:-157,z:65,rotation:90});
+  edit=placed.updatePlacement(edit,'atelier',{enabled:false});
+  const after=buildDistrict(scene,makeMaps(),{},false,false,edit);
+  const moved=scene.children.find(sign);assert.ok(moved);const expected=placed.transformPoint({x:initial.x,z:initial.z},placed.findPlacement(edit,'troo-exchange'));
+  assert.ok(Math.abs(moved.position.x-expected.x)<.001&&Math.abs(moved.position.z-expected.z)<.001);
+  assert.ok(!scene.children.some(o=>o.isMesh&&o.material.map?.name==='Sign: THE ATELIER'));
+  assert.ok(Math.abs(moved.position.x-a.x)>100);after.dispose();
+ }finally{global.document=original;}
+});

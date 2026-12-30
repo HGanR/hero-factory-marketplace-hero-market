@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { BLOCKS, BENCH_POINTS, DOOR_HEIGHT, furnishings, LOBBY, PARKED_CARS, SHELTER, TREE_POINTS, type Block } from '../../../lib/troo-world/district-layout';
 
+import {baseAsset,findPlacement,type Placement,type VerseLayout} from '../../../lib/troo-world/verse-layout';
+export function placementMatrix(p:Placement){
+ const a=baseAsset(p.id)!;
+ return new THREE.Matrix4().makeTranslation(p.x,0,p.z).multiply(new THREE.Matrix4().makeRotationY(p.rotation*Math.PI/180)).multiply(new THREE.Matrix4().makeTranslation(-a.x,0,-a.z));
+}
+
 export const DISTRICT_MATERIALS=['asphalt','limestone','brick','paving','glass-blue','glass-green','bark','bronze'] as const;
 export type MaterialName=typeof DISTRICT_MATERIALS[number];
 export type DistrictMaps=Record<MaterialName,THREE.Texture>;
@@ -21,7 +27,7 @@ type Mat=THREE.MeshStandardMaterial;
 const V=(x:number,y:number,z:number)=>new THREE.Vector3(x,y,z);
 const PI=Math.PI;
 /** Original street geometry. All positions in meters; no terrain/catalog writes. */
-export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly<Record<string,string>>={},includeBackdrop=true,includeLegacyCars=true){
+export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly<Record<string,string>>={},includeBackdrop=true,includeLegacyCars=true,layout?:VerseLayout){
  const materials=new Set<THREE.Material>(), geometries=new Set<THREE.BufferGeometry>(), textures=new Set<THREE.Texture>(Object.values(maps));
  const batches=new Map<Mat,Batch>(), materialPeriods=new Map<Mat,[number,number]>();
  const unitBox=new THREE.BoxGeometry(1,1,1).toNonIndexed();
@@ -194,7 +200,7 @@ export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly
  if(includeLegacyCars)PARKED_CARS.forEach((p,i)=>car(p.x,p.z,p.x>0?PI:0,i));
  // Different massings and facade systems, not eight copies of the same glass wall.
  function building(b:Block){
-  const base=new THREE.Matrix4().makeRotationY(b.side*PI/2);base.setPosition(b.side*11,.16,b.z);
+  const base=new THREE.Matrix4().makeRotationY(b.side*PI/2);base.setPosition(b.side*11,.16,b.z);if(layout)base.premultiply(placementMatrix(findPlacement(layout,b.id)));
   const w=b.width,d=b.depth,groundH=4.5,floorH=b.style==='brick'?3.2:3.45,h=groundH+b.floors*floorH;
   const wall=b.style==='brick'?brick:b.style==='stone'?stone:charcoal,trim=b.style==='glass'?bronze:b.style==='brick'?cream:stone;
   const B=(m:Mat,x:number,y:number,z:number,sx:number,sy:number,sz:number,ry=0,tint:THREE.ColorRepresentation='#ffffff',rx=0,rz=0)=>box(m,x,y,z,sx,sy,sz,ry,base,tint,rx,rz);
@@ -302,7 +308,7 @@ export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly
    }
   }
  }
- BLOCKS.forEach(building);
+ BLOCKS.filter(b=>!layout||findPlacement(layout,b.id).enabled).forEach(building);
  // Boulevard bus shelter with glass panels, roof overhang and integrated bench.
  const shelterX=(SHELTER.minX+SHELTER.maxX)/2,shelterZ=(SHELTER.minZ+SHELTER.maxZ)/2;
  box(stone,shelterX,.21,shelterZ,1.75,.1,4.2);
@@ -353,7 +359,7 @@ export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly
  const shadow=canvasTexture('Street contact shadows',512,1024,c=>{
   c.clearRect(0,0,512,1024);const sx=(x:number)=>(x+11)/22*512,sz=(z:number)=>(z+73)/146*1024;
   c.fillStyle='rgba(32,42,49,.23)';c.filter='blur(4px)';
-  for(const b of BLOCKS){const ht=4.5+b.floors*3.4,front=b.side*11,proj=-sunX/sunY*ht,projZ=-sunZ/sunY*ht;
+  for(const b of BLOCKS){if(layout){const p=findPlacement(layout,b.id),a=baseAsset(b.id)!;if(!p.enabled||p.x!==a.x||p.z!==a.z||p.rotation!==0)continue;}const ht=4.5+b.floors*3.4,front=b.side*11,proj=-sunX/sunY*ht,projZ=-sunZ/sunY*ht;
    c.beginPath();c.moveTo(sx(front),sz(b.z-b.width/2));c.lineTo(sx(front),sz(b.z+b.width/2));c.lineTo(sx(front+proj),sz(b.z+b.width/2+projZ));c.lineTo(sx(front+proj),sz(b.z-b.width/2+projZ));c.fill();
   }
   c.filter='blur(7px)';c.fillStyle='rgba(35,40,39,.31)';

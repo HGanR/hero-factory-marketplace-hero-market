@@ -7,11 +7,11 @@ export type Parcel={id:string;name:string;x:number;z:number;w:number;d:number;ki
 const model=(file:string)=>'/models/world-assets/'+file;
 const p=(id:string,name:string,x:number,z:number,kind:ParcelKind,asset?:string,scale=1,yaw=0,w=60,d=48):Parcel=>({id,name,x,z,w,d,kind,...(asset?{model:asset,scale,yaw}:{})});
 export const PARCELS:readonly Parcel[]=[
- p('airport','TROO Airport',0,-161,'shared',model('airport_cycle_30min.glb'),.49,0,320,100),
- p('center','TROO Center',-78,-63,'shared',model('TROO_CENTER_V6.glb'),1,Math.PI/2),
- p('smart-trust','Smart Trust HQ',78,-63,'shared',model('SMART_TRUST_HQ_V5.glb'),1,-Math.PI/2),
- p('seal-maker','Seal Maker Studios',-157,-63,'shared',model('SEAL_MAKER_STUDIOS_V1.glb'),1,Math.PI/2,64,48),
- p('nft','NFT Studio',157,-63,'shared',model('NFT_STUDIO_V4.glb'),1,-Math.PI/2,64),
+ p('airport','TROO Airport',0,-161,'shared',model('airport_cycle_30min.glb'),.49,0,320,76),
+ p('center','TROO Center',-78,-63,'shared',model('TROO_CENTER_V6.glb'),1,Math.PI/2,60,44),
+ p('smart-trust','Smart Trust HQ',78,-63,'shared',model('SMART_TRUST_HQ_V5.glb'),1,-Math.PI/2,60,44),
+ p('seal-maker','Seal Maker Studios',-157,-63,'shared',model('SEAL_MAKER_STUDIOS_V1.glb'),1,Math.PI/2,64,44),
+ p('nft','NFT Studio',157,-63,'shared',model('NFT_STUDIO_V4.glb'),1,-Math.PI/2,64,44),
  p('recording','Recording Studio V9',-78,0,'shared',model('TROO-Studio-V9-Materials.glb'),1.1,Math.PI/2),
  p('sovereign','Sovereign ID Studio',78,0,'shared',model('TROO_ID_STUDIO_V1.glb'),1.45,-Math.PI/2),
  p('ai','TROO AI Studios V7',-157,0,'shared',model('TROO_AI_STUDIOS_V7.glb'),1,Math.PI/2,64),
@@ -31,10 +31,10 @@ export const PARCELS:readonly Parcel[]=[
 export const LEGACY_TOWN_ROUTE='/troo-town';
 /** Road network outside Meridian. Cross streets stop at the existing core edges. */
 export const EXPANSION_ROADS:readonly {x:number;z:number;w:number;d:number}[]=[
- ...[-197,-117,-42,42,117,197].map(x=>({x,z:64,w:10,d:322})),
- ...[-98,98,162].map(z=>({x:0,z,w:404,d:10})), {x:0,z:220,w:404,d:8},
- ...[-32,32].flatMap(z=>[-119,119].map(x=>({x,z,w:166,d:10}))),
- {x:0,z:-84.5,w:12.8,d:27},{x:0,z:147,w:12.8,d:154},
+ ...[-197,-117,-42,42,117,197].map(x=>({x,z:54.5,w:10,d:341})),
+ ...[-116,-98,98,162].map(z=>({x:0,z,w:404,d:10})), {x:0,z:220,w:404,d:8},
+ ...[-35,32].flatMap(z=>[-119,119].map(x=>({x,z,w:166,d:10}))),
+ {x:0,z:-94.5,w:12.8,d:47},{x:0,z:147,w:12.8,d:154},
 ];
 export const MODEL_LIMIT_BYTES=32*1024*1024;
 export const MODEL_MAX_TRIANGLES=200000;
