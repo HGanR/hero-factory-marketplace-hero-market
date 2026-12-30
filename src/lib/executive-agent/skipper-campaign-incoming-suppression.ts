@@ -188,7 +188,7 @@ export async function screenLockedSkipperCampaignIncomingSuppression(
   current();
   if (suppressed) {
     const [changed]=await tx.execute(sql`
-      UPDATE skipper_correspondence_preferences SET suppressedAt=COALESCE(suppressedAt,UTC_TIMESTAMP(6))
+      UPDATE skipper_correspondence_preferences SET suppressedAt=COALESCE(suppressedAt,UTC_TIMESTAMP())
       WHERE memberId=${binding.memberId} AND BINARY recipientEmail=BINARY ${thread.recipientEmail}
         AND suppressedAt IS NULL AND consentRecordedAt IS NOT NULL AND consentRecordedAt<=UTC_TIMESTAMP(6)
         AND UTC_TIMESTAMP(6)<FROM_UNIXTIME(${scope.expiresAt})
@@ -204,6 +204,8 @@ export async function screenLockedSkipperCampaignIncomingSuppression(
     `);
     current();matches(one(confirmed),{memberId:binding.memberId,recipientEmail:thread.recipientEmail,suppressionVerified:1});
   }
+  // createdAt is TIMESTAMP(0). Use whole seconds so fractional rounding
+  // cannot make the new marker look future-dated on its immediate readback.
   // One immutable marker even for a non-opt-out. This makes unscreened
   // historical rows detectable without plaintext or new schema.
   const id=idFor(binding.id);
@@ -214,7 +216,7 @@ export async function screenLockedSkipperCampaignIncomingSuppression(
   const [inserted]=await tx.execute(sql`
     INSERT INTO executive_agent_audit_logs
       (id,adminUserId,prompt,toolName,actionType,targetType,targetId,inputJson,outputJson,approvalStatus,createdAt)
-    VALUES (${id},${binding.authorizedBy},NULL,${TOOL},${ACTION},${TARGET},${binding.id},${input},${output},'not_required',UTC_TIMESTAMP(6))
+    VALUES (${id},${binding.authorizedBy},NULL,${TOOL},${ACTION},${TARGET},${binding.id},${input},${output},'not_required',UTC_TIMESTAMP())
   `);
   current();
   if (own(inserted,"affectedRows")!==1) return reject();
@@ -284,3 +286,4 @@ export async function assertLockedSkipperCampaignIncomingSuppressionCoverage(
   return Object.freeze({campaignRequestId:scope.status==="selected"?scope.campaignRequestId:null,campaignRunId:runId,
     suppressionCoverageVerified:true as const,commitConfirmed:false as const,...restricted});
 }
+

@@ -11,6 +11,7 @@ import { campaignRegistrationEnabled } from "./skipper-campaign-registration-cla
 import { readSkipperCommercialExecutionMode } from "./skipper-campaign-registration-stage";
 import { inspectLockedSkipperCampaignIncomingScope } from "./skipper-campaign-incoming-scope";
 import { inspectLockedSkipperCampaignAttemptReconciliation } from "./skipper-campaign-attempt-reconciliation";
+import { retireLockedSkipperExternallyAnsweredReply } from "./skipper-campaign-reply-external-answer";
 import { inspectLockedSkipperCampaignReplyCandidates } from "./skipper-campaign-reply-candidates";
 import { claimSkipperCampaignReply } from "./skipper-campaign-reply-claim-execution";
 import { prepareSkipperCampaignReply } from "./skipper-campaign-reply-preparation";
@@ -54,11 +55,12 @@ type NoWork="CAMPAIGN_NOT_ACTIVE"|"CAMPAIGN_REPLIES_NOT_AUTHORIZED"|"CAMPAIGN_NO
 type StageOutcome=
   | {status:"none";outcomeCode:NoWork;sent:0;review:0;errors:0}
   | {status:"completed";outcomeCode:"CAMPAIGN_REPLY_SENT";sent:1;review:0;errors:0}
+  | {status:"completed";outcomeCode:"CAMPAIGN_REPLY_ALREADY_ANSWERED";sent:0;review:0;errors:0}
   | {status:"completed";outcomeCode:"CAMPAIGN_REPLY_SUPPRESSED";sent:0;review:0;errors:0}
   | {status:"review";outcomeCode:"CAMPAIGN_REPLY_REVIEW_REQUIRED";sent:0;review:1;errors:0}
   | {status:"review";outcomeCode:"CAMPAIGN_REPLY_STAGE_UNCONFIRMED";sent:0|1;review:1;errors:1};
 export type CampaignReplyStageReceipt=Readonly<StageOutcome & typeof restricted & {campaignRunId:string}>;
-type Preflight=Readonly<{status:"none";code:NoWork}>|Readonly<{status:"ready";page:Page;expiresAt:number;notificationsEnabled:boolean}>;
+type Preflight=Readonly<{status:"none";code:NoWork}>|Readonly<{status:"already_answered"}>|Readonly<{status:"ready";page:Page;expiresAt:number;notificationsEnabled:boolean}>;
 function reject():never {throw new Error("CAMPAIGN_REPLY_STAGE_UNCONFIRMED");}
 export function campaignReplyStageConfigured() {
   return readSkipperCommercialExecutionMode()==="campaign" && campaignRegistrationEnabled() &&
@@ -169,6 +171,9 @@ export async function runSkipperCampaignReplyStage(runId:string,parentSignal?:Ab
           guard.assertIdentity(page.mailboxKey,page.agentId);
           if (page.candidates.length===0) {
             evidence=Object.freeze({status:"none",code:"CAMPAIGN_NO_ELIGIBLE_REPLY"});
+          } else if (await retireLockedSkipperExternallyAnsweredReply(tx,runId,page,signal,current)) {
+            current();
+            evidence=Object.freeze({status:"already_answered"});
           } else {
             evidence=Object.freeze({status:"ready",page,expiresAt:scope.expiresAt,notificationsEnabled:scope.notificationsEnabled});
           }
@@ -181,6 +186,7 @@ export async function runSkipperCampaignReplyStage(runId:string,parentSignal?:Ab
     current();
     if (!observed.preflight || preflight!==observed.preflight || !immutable(preflight)) return reject();
     if (preflight.status==="none") return result(runId,{status:"none",outcomeCode:preflight.code,sent:0,review:0,errors:0});
+    if (preflight.status==="already_answered") return result(runId,{status:"completed",outcomeCode:"CAMPAIGN_REPLY_ALREADY_ANSWERED",sent:0,review:0,errors:0});
     window=preflight;
     current();
     const claim=await claimSkipperCampaignReply(runId,signal,preflight.page);

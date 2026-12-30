@@ -229,7 +229,7 @@ function confirmedReplyOutcome(runId:string,input:unknown) {
       ["CAMPAIGN_NOT_ACTIVE","CAMPAIGN_REPLIES_NOT_AUTHORIZED","CAMPAIGN_NO_ELIGIBLE_REPLY"].includes(v.outcomeCode)) return {sent:0,review:0,errors:0,confirmed:true};
   if (v.status==="completed" && ok &&
       ((v.outcomeCode==="CAMPAIGN_REPLY_SENT" && v.sent===1) ||
-       (v.outcomeCode==="CAMPAIGN_REPLY_SUPPRESSED" && v.sent===0))) return {sent:v.sent,review:0,errors:0,confirmed:true};
+       ((v.outcomeCode==="CAMPAIGN_REPLY_SUPPRESSED" || v.outcomeCode==="CAMPAIGN_REPLY_ALREADY_ANSWERED") && v.sent===0))) return {sent:v.sent,review:0,errors:0,confirmed:true};
   if (v.status==="review" && v.review===1 &&
       ((v.outcomeCode==="CAMPAIGN_REPLY_REVIEW_REQUIRED" && v.sent===0 && v.errors===0) ||
        (v.outcomeCode==="CAMPAIGN_REPLY_STAGE_UNCONFIRMED" && v.errors===1))) return {sent:v.sent,review:1,errors:v.errors,confirmed:false};
@@ -465,3 +465,4 @@ export async function runSkipperCommercialExecution(
     ...result,
   };
 }
+

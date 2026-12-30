@@ -265,7 +265,7 @@ export async function recoverSkipperInterruptedIncomingScan(signal: AbortSignal)
       if (number(timing.confirmed) !== 1) return reject();
       scopeCurrent();
 
-      phase = "suppression";
+      phase = "suppression_screen";
       const evidence: CampaignIncomingScanPersistenceEvidence = Object.freeze({
         campaignRunId: runId, campaignRequestId: before.campaignRequestId, authorityGeneration: before.authorityGeneration,
         scanId: before.scanId, checkpointVersion: before.checkpointVersion, reservationId: thread.reservationId,
@@ -284,6 +284,7 @@ export async function recoverSkipperInterruptedIncomingScan(signal: AbortSignal)
           screened.replyAuthorized !== false || screened.transmissionAuthorized !== false ||
           screened.notificationAuthorized !== false || screened.ownershipReleaseAllowed !== false ||
           screened.automaticRetryAllowed !== false) return reject();
+      phase = "suppression_coverage";
       const coverage = await assertLockedSkipperCampaignIncomingSuppressionCoverage(tx, runId, scope, signal);
       scopeCurrent();
       if (!coverage || coverage.campaignRequestId !== scope.campaignRequestId ||
@@ -360,7 +361,7 @@ export async function recoverSkipperInterruptedIncomingScan(signal: AbortSignal)
           (id,adminUserId,prompt,toolName,actionType,targetType,targetId,inputJson,outputJson,approvalStatus,createdAt)
         VALUES (${auditId},${scope.authorizedBy},NULL,'skipper_campaign_incoming_recovery',
           'incoming_scan_reconciled','campaign_incoming_scan_checkpoint',${before.scanId},
-          ${input},${output},'not_required',UTC_TIMESTAMP(6))
+          ${input},${output},'not_required',UTC_TIMESTAMP())
       `));
       const audit = one(await tx.execute(sql`
         SELECT id,adminUserId,toolName,actionType,targetType,targetId,inputJson,outputJson,approvalStatus

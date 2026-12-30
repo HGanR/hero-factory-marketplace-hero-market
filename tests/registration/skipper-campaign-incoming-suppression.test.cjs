@@ -46,11 +46,11 @@ function fixture(o={}){
   let audit;
   const tx={async execute(q){
     let label,result;
-    if(q.text.includes("WHERE NOT EXISTS")){label="coverage";result=[o.coverageRows??[],[]];}
+    if(q.text.includes("WHERE NOT EXISTS")){label="coverage";assert.match(q.text,/a\.createdAt<=CURRENT_TIMESTAMP/);result=[o.coverageRows??[],[]];}
     else if(q.text.startsWith("SELECT i.id")){label="read";result=[o.rows??[row],[]];assert.match(q.text,/cp\.scanState='running'/);assert.match(q.text,/o\.ownerKind='campaign'/);assert.match(q.text,/j\.status='provider_accepted'/);}
     else if(q.text.startsWith("UPDATE skipper_correspondence_preferences")){label="suppress";assert.deepEqual(q.values,[12,member,scope.expiresAt]);result=[{affectedRows:o.affectedRows??1},[]];}
     else if(q.text.startsWith("SELECT memberId")){label="verify";result=[[{memberId:12,recipientEmail:member,suppressionVerified:o.confirmed??1}],[]];}
-    else if(q.text.startsWith("INSERT INTO executive_agent_audit_logs")){label="audit";const [id,adminUserId,toolName,actionType,targetType,targetId,inputJson,outputJson]=q.values;audit={id,adminUserId,prompt:null,toolName,actionType,targetType,targetId,inputJson,outputJson,approvalStatus:"not_required",recorded:1};result=[{affectedRows:o.inserted??1},[]];}
+    else if(q.text.startsWith("INSERT INTO executive_agent_audit_logs")){label="audit";assert.match(q.text,/UTC_TIMESTAMP\(\)\)$/);const [id,adminUserId,toolName,actionType,targetType,targetId,inputJson,outputJson]=q.values;audit={id,adminUserId,prompt:null,toolName,actionType,targetType,targetId,inputJson,outputJson,approvalStatus:"not_required",recorded:1};result=[{affectedRows:o.inserted??1},[]];}
     else if(q.text.startsWith("SELECT id,adminUserId")){label="audit-read";result=[[{...audit,...o.audit}],[]];}
     else throw Error("Unexpected SQL "+q.text);
     calls.push(label);if(o.onCall)o.onCall(label,env,controller);return result;
@@ -118,3 +118,8 @@ test("notification-only grant still records an independent suppression",async()=
  const f=fixture({scope:{repliesEnabled:false,notificationsEnabled:true}});
  const r=await f.screen();assert.equal(r.suppressionPersisted,true);assert.equal(r.replyAuthorized,false);assert.equal(r.notificationAuthorized,false);
 });
+
+
+// Simulate a half-second boundary with a TIMESTAMP(0) column: the fixture
+// requires a whole-second insert and the unchanged immediate readback.
+test("whole-second audit insert preserves immediate screening coverage",async()=>{const f=fixture({body:"How much does it cost?"});assert.equal((await f.screen()).suppressionPersisted,false);assert.equal((await f.coverage()).suppressionCoverageVerified,true);assert.deepEqual(f.calls,["read","audit","audit-read","coverage"]);});

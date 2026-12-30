@@ -49,6 +49,7 @@ function fixture(o={}){
  "./skipper-commercial-db":{async withSkipperCommercialDb(fn,s){hit("db");assert.ok(s);const r=await fn({async transaction(cb){hit("begin");return cb(tx);}});hit("commit");return o.substitute?{...r}:r;}},
  "./skipper-campaign-incoming-scope":{async inspectLockedSkipperCampaignIncomingScope(t,r,s,signal){assert.equal(t,tx);assert.equal(r,RUN);assert.equal(s,"incoming_replies");assert.ok(signal);hit("scope");return scope;}},
  "./skipper-campaign-attempt-reconciliation":{async inspectLockedSkipperCampaignAttemptReconciliation(t,r,s){assert.equal(t,tx);assert.equal(r,RUN);assert.ok(s);hit("reconcile");return Object.freeze({runId:RUN,ownershipVerified:true,schedulerLockedInTransaction:true,unresolvedAttemptsPresent:false,ownershipReleaseAllowed:false,automaticRetryAllowed:false,transmissionAuthorized:false,...o.reconcile});}},
+ "./skipper-campaign-reply-external-answer":{async retireLockedSkipperExternallyAnsweredReply(){return o.externallyAnswered===true;}},
  "./skipper-campaign-reply-candidates":{async inspectLockedSkipperCampaignReplyCandidates(t,r,s){assert.equal(t,tx);assert.equal(r,RUN);assert.ok(s);hit("candidates");return page;}},
  "./skipper-campaign-reply-claim-execution":{async claimSkipperCampaignReply(r,s,expected){assert.equal(r,RUN);assert.ok(s);assert.equal(expected,page);hit("claim");return claim;}},
  "./skipper-campaign-reply-preparation":{async prepareSkipperCampaignReply(c,s){assert.equal(c,claim);assert.ok(s);hit("prepare");return o.disposition?disposition:draft;}},
@@ -230,3 +231,5 @@ for (const [reason, mutate] of
     });
   }
 }
+
+test("committed external answer does not claim, draft or send",async()=>{const f=fixture({externallyAnswered:true});const r=await f.run();verify(r,"completed");assert.equal(r.outcomeCode,"CAMPAIGN_REPLY_ALREADY_ANSWERED");assert.ok(!f.calls.includes("claim")&&!f.calls.includes("prepare")&&!f.calls.includes("dispatch"));});

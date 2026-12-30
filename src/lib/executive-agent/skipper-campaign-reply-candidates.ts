@@ -253,6 +253,28 @@ inspectLockedSkipperCampaignReplyCandidates(
           AND p.consentRecordedAt <= UTC_TIMESTAMP()
       )
 
+      -- A verified later SENT reply retires only this exact incoming
+      -- message without manufacturing a provider attempt or an opt-out.
+      AND NOT EXISTS (
+        SELECT 1 FROM executive_agent_audit_logs a
+        WHERE a.adminUserId=i.authorizedBy AND BINARY a.targetId=BINARY i.id
+          AND a.toolName='skipper_campaign_external_answer' AND a.actionType='reply_already_answered'
+          AND a.targetType='campaign_incoming_message' AND a.prompt IS NULL AND a.approvalStatus='not_required'
+          AND a.createdAt<=UTC_TIMESTAMP()
+          AND BINARY a.id=BINARY CONCAT(
+            SUBSTRING(SHA2(CONCAT('skipper-campaign-external-answer-v1:',i.id),256),1,8),'-',
+            SUBSTRING(SHA2(CONCAT('skipper-campaign-external-answer-v1:',i.id),256),9,4),'-8',
+            SUBSTRING(SHA2(CONCAT('skipper-campaign-external-answer-v1:',i.id),256),14,3),'-8',
+            SUBSTRING(SHA2(CONCAT('skipper-campaign-external-answer-v1:',i.id),256),18,3),'-',
+            SUBSTRING(SHA2(CONCAT('skipper-campaign-external-answer-v1:',i.id),256),21,12))
+          AND BINARY a.inputJson=BINARY CONCAT('{"version":1,"incomingId":"',i.id,
+            '","campaignRequestId":"',i.campaignRequestId,'","authorityGeneration":"',i.authorityGeneration,
+            '","memberId":',i.memberId,',"mailboxKey":"',i.mailboxKey,'","agentId":"',i.agentId,
+            '","providerMessageId":"',i.providerMessageId,'","providerThreadId":"',i.providerThreadId,
+            '","receivedAtMs":',i.receivedAtMs,'}')
+          AND BINARY a.outputJson=BINARY '{"version":1,"result":"later_sent_message_verified","transmissionAuthorized":false}'
+      )
+
       AND NOT EXISTS (
         SELECT 1
         FROM skipper_campaign_reply_queue q
