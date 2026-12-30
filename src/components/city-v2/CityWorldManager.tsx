@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import { CITY_ASSETS, CITY_ASSET_KEYS } from '@/lib/troo-world/city-assets';
 import { ORIGINAL_CITY, MAX_PLACEMENTS, type CityCatalog, type CityCommand, type CityLayout } from '@/lib/troo-world/city-catalog';
 import CityMap from './CityMap';
+import {DISTRICT_SELECTION_KEY,previewPath,previewWorld,type PreviewWorld} from '@/lib/troo-world/district-plan';
 import { CITY_LOCAL_KEY, readLocalCatalog, saveLocalCommand, importLocalCatalog } from '@/lib/troo-world/city-local-drafts';
 
 const CityModelPreview = dynamic(() => import('./CityModelPreview'), { ssr:false, loading:()=> <p className="p-4">Loading optional 3D preview…</p> });
@@ -13,6 +14,9 @@ const field = 'min-w-0 w-full rounded-lg border border-slate-600 bg-[#111e2a] px
 const panel = 'rounded-2xl border border-cyan-800/40 bg-[#101f2dcc] p-4 shadow-lg';
 type Result = { ok?: boolean; catalog?: CityCatalog; previewActivation?: boolean; error?: string };
 export default function CityWorldManager({ browserDraftMode = false }: { browserDraftMode?: boolean }) {
+  const [chosenPreview,setChosenPreview]=useState<PreviewWorld>('troo-town');
+  useEffect(()=>{if(browserDraftMode){try{setChosenPreview(previewWorld(window.localStorage.getItem(DISTRICT_SELECTION_KEY)));}catch{/* default to original */}}},[browserDraftMode]);
+  function choosePreview(world:PreviewWorld){if(!browserDraftMode)return;setChosenPreview(world);try{window.localStorage.setItem(DISTRICT_SELECTION_KEY,world);}catch{/* session-only choice */}}
   const [catalog,setCatalog] = useState<CityCatalog>();
   const [previewActivation,setPreviewActivation] = useState(false);
   const [selected,setSelected] = useState('');
@@ -125,8 +129,8 @@ export default function CityWorldManager({ browserDraftMode = false }: { browser
         <button className={button} disabled={busy} onClick={()=>{if(!dirty||window.confirm('Discard unsaved changes?'))void reload(selected);}}>Reload catalog</button></div>
       </header>
       <div className={panel}><div className="flex items-center gap-3 flex-wrap"><span className="text-cyan-300">Active preview:</span><strong>{catalog?catalog.activeId===ORIGINAL_CITY?'TROO Town — Original':catalog.cities.find(c=>c.id===catalog.activeId)?.name:busy?'Loading…':'Unavailable'}</strong>{previewActivation && <a href="/troo-town" target="_blank" rel="noreferrer" className={button}>Open active preview</a>}</div><p className="mt-2 text-xs text-slate-300">Production activation is locked until the new playable city passes review. 3D models are loaded only on request.</p></div>
-      {browserDraftMode && <div className="rounded-xl border border-amber-500/50 bg-amber-950/30 p-4 text-amber-100"><strong>Browser-only planning</strong><p className="mt-1 text-sm">Dedicated shared storage is not connected. Create, save and review private drafts on this browser. Export a backup before clearing browser data or changing preview URLs; import it into an empty catalog. Publishing and city switching are disabled; the original town remains active.</p></div>}
-      {browserDraftMode && <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-cyan-400/50 bg-[#122b38] p-4"><div><h2 className="font-semibold text-cyan-100">Troo-Verse · Meridian Boulevard</h2><p className="mt-1 text-sm text-slate-300">Explore the first street-level district and walk into TROO Exchange. Separate from your saved drafts.</p></div><a href="/green-terrain/worlds/district" className="rounded-lg bg-cyan-300 px-4 py-3 text-sm font-semibold text-slate-950 hover:bg-cyan-200">Explore new district</a></div>}
+      {browserDraftMode && <div className="rounded-xl border border-amber-500/50 bg-amber-950/30 p-4 text-amber-100"><strong>Browser-only planning</strong><p className="mt-1 text-sm">Dedicated shared storage is not connected. Create, save and review private drafts on this browser. Export a backup before clearing browser data or changing preview URLs; import it into an empty catalog. Shared publication and public switching are disabled; the original town remains active. The preview selector below only changes which world you open on this browser.</p></div>}
+      {browserDraftMode && <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-cyan-400/50 bg-[#122b38] p-4"><div><h2 className="font-semibold text-cyan-100">Choose your preview world</h2><div className="mt-2 flex flex-wrap gap-2">{([['troo-town','TROO Town'],['troo-verse','TROO-VERSE']] as const).map(([id,name])=><button key={id} aria-pressed={chosenPreview===id} className={`${button} ${chosenPreview===id?'border-cyan-300 bg-cyan-950 text-cyan-100':''}`} onClick={()=>choosePreview(id)}>{name}</button>)}</div><p className="mt-2 text-xs text-slate-300">Browser-only selection · Public world remains unchanged.</p></div><a href={previewPath(chosenPreview)} className="rounded-lg bg-cyan-300 px-4 py-3 text-sm font-semibold text-slate-950 hover:bg-cyan-200">Open {chosenPreview==='troo-verse'?'TROO-VERSE':'TROO Town'}</a></section>}
       {error && <p role="alert" className="rounded-lg border border-rose-700 bg-rose-950/60 p-3 text-rose-100">{error}</p>}
       {status && <p role="status" className="text-sm text-emerald-200">{status}</p>}
       <div className="grid gap-4 lg:grid-cols-[300px_minmax(0,1fr)]">

@@ -21,7 +21,7 @@ type Mat=THREE.MeshStandardMaterial;
 const V=(x:number,y:number,z:number)=>new THREE.Vector3(x,y,z);
 const PI=Math.PI;
 /** Original street geometry. All positions in meters; no terrain/catalog writes. */
-export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps){
+export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly<Record<string,string>>={}){
  const materials=new Set<THREE.Material>(), geometries=new Set<THREE.BufferGeometry>(), textures=new Set<THREE.Texture>(Object.values(maps));
  const batches=new Map<Mat,Batch>(), materialPeriods=new Map<Mat,[number,number]>();
  const unitBox=new THREE.BoxGeometry(1,1,1).toNonIndexed();
@@ -270,20 +270,20 @@ export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps){
   B(trim,0,groundH-.13,-.20,w+.36,.25,.64);
   if(b.style==='brick'){
    B(dark,0,3.74,-.94,w-.8,.18,1.58,0,'#ffffff',-.10);for(let x=-w/2+.6;x<w/2-.4;x+=3.0)rod(black,V(x,3.88,-.22),V(x,3.58,-1.62),.034,base);
-   B(bronze,0,3.60,-1.68,w-.8,.088,.13);sign(b.name,Math.min(8.8,w-3),.68,0,4.05,-.39,base,b.interior==='cafe'?'COFFEE  ·  LOUNGE':undefined);
+   B(bronze,0,3.60,-1.68,w-.8,.088,.13);sign(names[b.id]??b.name,Math.min(8.8,w-3),.68,0,4.05,-.39,base,b.interior==='cafe'?'COFFEE  ·  LOUNGE':undefined);
   }else if(b.style==='stone'){
    B(stone,0,4.10,-.33,w+.35,.29,.72);B(stone,0,4.27,-.39,w+.54,.13,.91);
    for(const s of [-1,1])column(s*(door+.47),3.65,-.26,.17);
-   sign(b.name,Math.min(9,w-2),.66,0,3.76,-.36,base);
+   sign(names[b.id]??b.name,Math.min(9,w-2),.66,0,3.76,-.36,base);
   }else{
    B(bronze,0,3.93,-.88,w-.7,.16,1.55);B(dark,0,3.82,-.88,w-.77,.06,1.48);
    for(let x=-w/2+1.2;x<w/2-1;x+=2.3)B(light,x,3.77,-.86,.35,.034,.42);
-   sign(b.name,Math.min(11,w-2),.68,0,4.22,-.38,base,b.interior==='exchange'?'WELCOME':undefined);
+   sign(names[b.id]??b.name,Math.min(11,w-2),.68,0,4.22,-.38,base,b.interior==='exchange'?'WELCOME':undefined);
   }
   if(b.interior){
    // Rooms have correct floor height and a clear 3.6 m entry / central aisle.
    for(let z=2.4;z<d-1;z+=3.7)for(const x of [-w*.30,0,w*.30]){B(dark,x,4.30,z,1.3,.10,.52);B(light,x,4.235,z,1.2,.04,.44);}
-   B(stone,0,2.2,d-.36,w-.6,4.3,.12);for(const s of [-1,1])for(let z=1.3;z<d-1;z+=1.38){B(wood,s*(w/2-.19),1.9,z,.065,3.8,1.28);B(light,s*(w/2-.23),3.71,z,.04,.055,1.18);}sign(b.name,Math.min(10,w-3),.9,0,3.18,d-.45,base,b.interior==='cafe'?'COFFEE BAR':'RECEPTION');
+   B(stone,0,2.2,d-.36,w-.6,4.3,.12);for(const s of [-1,1])for(let z=1.3;z<d-1;z+=1.38){B(wood,s*(w/2-.19),1.9,z,.065,3.8,1.28);B(light,s*(w/2-.23),3.71,z,.04,.055,1.18);}sign(names[b.id]??b.name,Math.min(10,w-3),.9,0,3.18,d-.45,base,b.interior==='cafe'?'COFFEE BAR':'RECEPTION');
    const fs=furnishings(b);
    for(const f of fs){
     if(f.kind==='desk'||f.kind==='counter'){

@@ -1,0 +1,14 @@
+import {cookies} from 'next/headers';
+import {redirect} from 'next/navigation';
+import {engineRouteActor} from '@/lib/security/engine-route-access';
+import {cityBrowserDraftMode} from '@/lib/troo-world/city-preview-mode';
+import DistrictWalkthrough from '@/components/city-v2/district/DistrictWalkthrough';
+export const dynamic='force-dynamic';
+/** Separate URL, exact branch and administrator gate; production remains unavailable. */
+export default async function TrooVersePage(){
+ if(!cityBrowserDraftMode())redirect('/troo-town');
+ const store=await cookies();let userId:number|undefined;
+ try{const actor=await engineRouteActor({cookies:store});if(actor.admin)userId=actor.userId;}catch{/* fail closed */}
+ if(!userId)redirect('/green-terrain');
+ return <main className="min-h-screen bg-gradient-to-b from-[#07121f] to-[#111b2b] px-4 py-6 text-slate-100 md:px-8"><section className="mx-auto max-w-7xl space-y-5"><header className="flex flex-wrap items-end justify-between gap-3"><div><a href="/green-terrain/worlds" className="text-sm text-cyan-300 hover:underline">← World Manager</a><h1 className="mt-2 text-3xl font-semibold tracking-tight">TROO-VERSE · Meridian Boulevard</h1><p className="text-sm text-slate-300">Private district preview · Original TROO Town preserved</p></div><a href="/troo-town" className="rounded-lg border border-slate-600 px-3 py-2 text-sm hover:border-cyan-300">Return to TROO Town</a></header><DistrictWalkthrough storageKey={'troo-verse:meridian:plan:v1:'+userId}/></section></main>;
+}

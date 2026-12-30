@@ -9,16 +9,16 @@ export const EYE_HEIGHT=1.69;
 export const LOBBY = { minX: 11, maxX: 30, minZ: -24, maxZ: -2, doorZ: -13, doorHalf: 1.8 };
 export const DOOR_HEIGHT=3.05;
 export type Interior='exchange'|'works'|'cafe';
-export type Block = { side: -1 | 1; z: number; width: number; depth: number; floors: number; style: 'stone'|'glass'|'brick'; name: string; interior?:Interior; lobby?: boolean };
+export type Block = { id: string; side: -1 | 1; z: number; width: number; depth: number; floors: number; style: 'stone'|'glass'|'brick'; name: string; interior?:Interior; lobby?: boolean };
 export const BLOCKS: readonly Block[] = [
- {side:1,z:49,width:24,depth:19,floors:4,style:'stone',name:'MERIDIAN'},
- {side:1,z:18,width:21,depth:18,floors:3,style:'glass',name:'TROO WORKS',interior:'works'},
- {side:1,z:-13,width:22,depth:19,floors:5,style:'glass',name:'TROO EXCHANGE',interior:'exchange',lobby:true},
- {side:1,z:-57,width:24,depth:23,floors:6,style:'stone',name:'THE ARCADIA'},
- {side:-1,z:49,width:24,depth:19,floors:3,style:'brick',name:'OAK & IVY',interior:'cafe'},
- {side:-1,z:18,width:22,depth:22,floors:5,style:'stone',name:'NORTHLINE'},
- {side:-1,z:-13,width:23,depth:19,floors:4,style:'brick',name:'THE ATELIER'},
- {side:-1,z:-57,width:24,depth:23,floors:7,style:'glass',name:'AURORA'}
+ {side:1,z:49,width:24,depth:19,floors:4,style:'stone',id:'meridian',name:'MERIDIAN'},
+ {side:1,z:18,width:21,depth:18,floors:3,style:'glass',id:'troo-works',name:'TROO WORKS',interior:'works'},
+ {side:1,z:-13,width:22,depth:19,floors:5,style:'glass',id:'troo-exchange',name:'TROO EXCHANGE',interior:'exchange',lobby:true},
+ {side:1,z:-57,width:24,depth:23,floors:6,style:'stone',id:'arcadia',name:'THE ARCADIA'},
+ {side:-1,z:49,width:24,depth:19,floors:3,style:'brick',id:'oak-ivy',name:'OAK & IVY',interior:'cafe'},
+ {side:-1,z:18,width:22,depth:22,floors:5,style:'stone',id:'northline',name:'NORTHLINE'},
+ {side:-1,z:-13,width:23,depth:19,floors:4,style:'brick',id:'atelier',name:'THE ATELIER'},
+ {side:-1,z:-57,width:24,depth:23,floors:7,style:'glass',id:'aurora',name:'AURORA'}
 ];
 export function buildingRect(b: Block): Rect { return { minX:b.side===1?11:-11-b.depth,maxX:b.side===1?11+b.depth:-11,minZ:b.z-b.width/2,maxZ:b.z+b.width/2}; }
 export function localRect(b: Block,x:number,z:number,w:number,d:number):Rect {
@@ -74,3 +74,14 @@ export function currentInterior(p: Point) {
 }
 export function insideLobby(p: Point) { return currentInterior(p)?.interior==='exchange'; }
 export function walkingHeight(p: Point) {return (Math.abs(p.x)>6.4&&Math.abs(p.z+35)>6.2)? .16:0;}
+
+/** Place a visitor on the front sidewalk, never in the building or inside a parked car. */
+export function buildingArrival(id:string) {
+ const b=BLOCKS.find(block=>block.id===id);
+ if(!b)return null;
+ for(const dz of [0,1,-1,2,-2,3,-3]) {
+  const p={x:b.side*8.5,z:b.z+dz};
+  if(canStand(p)&&!currentInterior(p))return {...p,yaw:b.side*-Math.PI/2};
+ }
+ return null;
+}
