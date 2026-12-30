@@ -22,3 +22,7 @@ Use an original or appropriately licensed continuous human mesh with PBR materia
 Minimum walking runtime: idle, walk, run, turning, and seated animations; ground contact, camera occlusion, capsule collision, floor/stair traversal, no fall-through, safe respawn. Later: dance/emotes, enter/exit vehicle, conversation poses, NPC navigation, world-scoped multiplayer identity and voice. Use device-appropriate LOD meshes; do not mount WebGL automatically on the legacy Mac GPU. No model is shipped or approved yet.
 
 Next checkpoint: produce original/authorized city block assets and rigged human base characters; implement player controller and animation mixer before production activation. Park existing recording/NFT studios and preserve current live deployment.
+
+## Browser-only preview bridge — 2026-12-30
+
+The City V2 preview inherited the shared application DATABASE_URL and dedicated storage was not provisioned. The exact City V2 preview branch now uses browser-only saved planning drafts (no server city-catalog reads or writes), with validated JSON backup export/import into an empty catalog. Drafts stay on the browser origin; use the branch alias consistently, keep a backup, and avoid simultaneous editing in browsers that lack Web Locks. Shared publication and city switching remain disabled, and the preview town continues using the original route. No database migration, credentials change, or production promotion is part of this checkpoint. Dedicated persistent storage and actual playable City V2 runtime remain follow-up work.

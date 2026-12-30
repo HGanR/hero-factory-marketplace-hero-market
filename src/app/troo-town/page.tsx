@@ -2,10 +2,11 @@ import LegacyTownEntry from '@/components/city-v2/LegacyTownEntry';
 import PublishedCityPreview from '@/components/city-v2/PublishedCityPreview';
 import { activeCityView } from '@/lib/troo-world/city-catalog';
 import { loadCityCatalog } from '@/lib/troo-world/city-store';
+import { cityBrowserDraftMode } from '@/lib/troo-world/city-preview-mode';
 export const dynamic='force-dynamic';
 /** Original production route stays unchanged; switching is scoped to an isolated preview. */
 export default async function TrooTownPage() {
-  if (process.env.VERCEL_ENV !== 'preview') return <LegacyTownEntry/>;
+  if (process.env.VERCEL_ENV !== 'preview' || cityBrowserDraftMode()) return <LegacyTownEntry/>;
   try {
     const view = activeCityView(await loadCityCatalog());
     if (view.original) return <LegacyTownEntry/>;
