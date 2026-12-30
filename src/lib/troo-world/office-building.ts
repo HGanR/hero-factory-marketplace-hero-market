@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {nftStudioEntry,nftStudioWalker} from './nft-studio-navigation';
 import {studioV9Walker} from './studio-v9-navigation';
 import {sovereignIDEntry} from './sovereign-id-navigation';
 import {terrainLibraryAssetForModel} from './terrain-library';
@@ -7,10 +8,11 @@ import {STOREFRONT,LEVEL2_STORE,storefrontForModel} from '../world-assets/storef
 export const isRecordingStudio=(p:{glbUrl:string})=>p.glbUrl.split(/[?#]/)[0]==='/models/world-assets/troo_town_recording_studio.glb';
 export const isStudioV9=(p:{glbUrl:string})=>p.glbUrl.split(/[?#]/)[0]==='/models/world-assets/TROO-Studio-V9-Materials.glb';
 export const isSovereignID=(p:{glbUrl:string})=>p.glbUrl.split(/[?#]/)[0]==='/models/world-assets/TROO_ID_STUDIO_V1.glb';
-export const isOffice=(p:{glbUrl:string})=>!!storefrontForModel(p.glbUrl)||isRecordingStudio(p)||isStudioV9(p)||isSovereignID(p);
+export const isNFTStudio=(p:{glbUrl:string})=>p.glbUrl.split(/[?#]/)[0]==='/models/world-assets/NFT_STUDIO_V4.glb';
+export const isOffice=(p:{glbUrl:string})=>!!storefrontForModel(p.glbUrl)||isRecordingStudio(p)||isStudioV9(p)||isSovereignID(p)||isNFTStudio(p);
 export const BUILDING_NAMES:Record<string,string>={'nexus-tower':'Nexus Tower','meridian-tower':'Meridian Tower','troothhertz-tower':'Troothhertz Tower','stadium-elyseum':'TROOTHHERTZ Stadium','veritas-school':'Veritas'};
 export function importedBuildingName(p:{glbUrl:string;elementKey:string}){return storefrontForModel(p.glbUrl)?.name??terrainLibraryAssetForModel(p.glbUrl)?.name??(p.elementKey.startsWith('airport-')?'Airport':p.elementKey);}
-export function officeEntry(frame:InteriorFrame&{glbUrl?:string}){if(frame.glbUrl&&isSovereignID({glbUrl:frame.glbUrl}))return sovereignIDEntry(frame);if(frame.glbUrl&&(isRecordingStudio({glbUrl:frame.glbUrl})||isStudioV9({glbUrl:frame.glbUrl})))return{position:fromInteriorLocal([0,1.72,3.8],frame),lookAt:fromInteriorLocal([-2.5,1.2,-2.6],frame)};return{position:fromInteriorLocal([4.5,2.15,2.8],frame),lookAt:fromInteriorLocal([0,2.15,-2],frame)};}
+export function officeEntry(frame:InteriorFrame&{glbUrl?:string}){if(frame.glbUrl&&isNFTStudio({glbUrl:frame.glbUrl}))return nftStudioEntry(frame);if(frame.glbUrl&&isSovereignID({glbUrl:frame.glbUrl}))return sovereignIDEntry(frame);if(frame.glbUrl&&(isRecordingStudio({glbUrl:frame.glbUrl})||isStudioV9({glbUrl:frame.glbUrl})))return{position:fromInteriorLocal([0,1.72,3.8],frame),lookAt:fromInteriorLocal([-2.5,1.2,-2.6],frame)};return{position:fromInteriorLocal([4.5,2.15,2.8],frame),lookAt:fromInteriorLocal([0,2.15,-2],frame)};}
 /** The ID pavilion uses its own GLB floor, stair and physical obstruction meshes. */
 function sovereignIDWalker(frame:InteriorFrame,findModel:()=>THREE.Object3D|undefined){
  const eye=1.7*frame.scale,ray=new THREE.Raycaster(),down=new THREE.Vector3(0,-1,0);
@@ -57,9 +59,10 @@ function sovereignIDWalker(frame:InteriorFrame,findModel:()=>THREE.Object3D|unde
  }};
 }
 /** Read the supplied model's walkable collision meshes, including its sloping stair ramps. */
-export function officeWalker(frame:InteriorFrame&{glbUrl?:string},findModel:()=>THREE.Object3D|undefined){
+export function officeWalker(frame:InteriorFrame&{glbUrl?:string},findModel:()=>THREE.Object3D|undefined,canClimb?:()=>boolean){
+ if(frame.glbUrl&&isNFTStudio({glbUrl:frame.glbUrl}))return nftStudioWalker(frame,findModel);
  if(frame.glbUrl&&isSovereignID({glbUrl:frame.glbUrl}))return sovereignIDWalker(frame,findModel);
- if(frame.glbUrl&&isStudioV9({glbUrl:frame.glbUrl}))return studioV9Walker(frame,findModel);
+ if(frame.glbUrl&&isStudioV9({glbUrl:frame.glbUrl}))return studioV9Walker(frame,findModel,canClimb);
  if(frame.glbUrl&&isRecordingStudio({glbUrl:frame.glbUrl})){
   const eye=1.7*frame.scale;let floor=frame.position[1]+.02*frame.scale;
   const ray=new THREE.Raycaster(),origin=new THREE.Vector3(),down=new THREE.Vector3(0,-1,0);

@@ -19,7 +19,7 @@ export function addStudioUpperApproach(root:THREE.Object3D){
 }
 
 /** V9 uses a 20x18m shell, unlike the smaller legacy studio. */
-export function studioV9Walker(frame:InteriorFrame,findModel:()=>THREE.Object3D|undefined){
+export function studioV9Walker(frame:InteriorFrame,findModel:()=>THREE.Object3D|undefined,canClimb:()=>boolean=()=>true){
  const ray=new THREE.Raycaster(),origin=new THREE.Vector3(),down=new THREE.Vector3(0,-1,0);
  const normal=new THREE.Vector3(),normalMatrix=new THREE.Matrix3();
  const eye=1.7*frame.scale,maxStep=.30*frame.scale;
@@ -42,6 +42,8 @@ export function studioV9Walker(frame:InteriorFrame,findModel:()=>THREE.Object3D|
    ray.set(origin,down);ray.far=2*maxStep+.002*frame.scale;
    const hit=ray.intersectObjects(surfaces,false).find(h=>h.face&&normal.copy(h.face.normal).applyMatrix3(normalMatrix.getNormalMatrix(h.object.matrixWorld)).normalize().y>.8&&Math.abs(h.point.y-floor)<=maxStep+.001*frame.scale);
    if(!hit)return false;
+   // On reservation revocation, allow retreat but never climb further into the rooms.
+   if(!canClimb()&&hit.point.y>floor+.015*frame.scale&&hit.point.y>frame.position[1]+.30*frame.scale)return false;
    floor=hit.point.y;p=[x,0,z];return true;
   };
   for(let i=0;i<count;i++)if(!step(p[0]+dx,p[2]+dz)){if(!step(p[0]+dx,p[2]))step(p[0],p[2]+dz)}

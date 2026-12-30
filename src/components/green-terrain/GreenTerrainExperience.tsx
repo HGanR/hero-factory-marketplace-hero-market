@@ -14,7 +14,7 @@ import { OasisPlatform, MetropolisRim, OASIS_HEIGHT, type WorldTier } from "./Oa
 
 import {moveAirportPart,airportPartOrigin,type AirportPartId} from '@/lib/troo-world/airport-parts';
 import BuildingInteriorLayer from '../world-viewer/BuildingInteriorLayer';
-import {officeEntry,officeWalker,isOffice,isRecordingStudio,isStudioV9,isSovereignID,importedBuildingName,BUILDING_NAMES} from '@/lib/troo-world/office-building';
+import {officeEntry,officeWalker,isOffice,isRecordingStudio,isStudioV9,isNFTStudio,isSovereignID,importedBuildingName,BUILDING_NAMES} from '@/lib/troo-world/office-building';
 import {sovereignIDExterior} from "@/lib/troo-world/sovereign-id-navigation";
 import { findLandingStudioPlacement, parseLandingDestination } from "@/lib/troo-world/landing-destination";
 import type {InteriorItem} from '@/lib/world-assets/interior';
@@ -603,6 +603,8 @@ function showroomExterior(frame:InteriorFrame,stadium=false){
 
 // ─── Scene ────────────────────────────────────────────────────────────────────
 interface SceneProps {
+  deferDistantImports?:boolean;
+  progressiveImports?:boolean;
   oasisPreview?: boolean;
   activeTier?: WorldTier;
   sideViewRequest?: number;
@@ -744,6 +746,8 @@ function Scene(props: SceneProps) {
   const thirdPerson=props.thirdPerson&&!presenceLocked(props.eventIdentity);
   const insideOffice=props.layout.imports.find(p=>p.elementKey===props.insideOfficeKey);
   const [studioWorkbenchOpen,setStudioWorkbenchOpen]=useState(false);
+  const studioAccessUntil=useRef(0);
+  const updateStudioAccess=useCallback((until:number)=>{studioAccessUntil.current=until},[]);
   const eyeHeight=walkingOutside?2:props.insideBuilding==="office"&&insideOffice?1.7*insideOffice.scale:props.eventIdentity?eyeHeightFor(props.eventIdentity.pose):1.7;
   useEffect(()=>{
     if(props.cameraState==="world"){
@@ -760,7 +764,7 @@ function Scene(props: SceneProps) {
     if(destination)returnToStreet.current={position:destination.position.toArray() as Point3,lookAt:destination.lookAt.toArray() as Point3};
   },[props.cameraState,props.worldFirstPerson,thirdPerson,props.isEditorMode,props.buildingTarget,props.insideBuilding,props.layout,insideOffice,walkingOutside]);
   const interiorMotion=useMemo(()=>{
-    if(props.insideBuilding==='office'&&insideOffice)return officeWalker(insideOffice,()=>scene.getObjectByName('Imported '+insideOffice.elementKey));
+    if(props.insideBuilding==='office'&&insideOffice)return officeWalker(insideOffice,()=>scene.getObjectByName('Imported '+insideOffice.elementKey),()=>studioAccessUntil.current>Date.now());
     const id=props.insideBuilding==='stadium'?'stadium-elyseum':props.insideBuilding==='nexus'?'nexus-tower':props.insideBuilding==='meridian'?'meridian-tower':'troothhertz-tower';
     const frame=props.layout.buildings[id] as InteriorFrame;
     if(props.insideBuilding==='stadium'&&presenceLocked(props.eventIdentity)){const pose=props.eventIdentity!.pose;return{move:()=>[pose.position[0],pose.position[1]+eyeHeightFor(pose),pose.position[2]] as [number,number,number],floor:()=>pose.position[1]};}
@@ -805,7 +809,7 @@ function Scene(props: SceneProps) {
       {props.oasisPreview && <><OasisPlatform /><MetropolisRim /></>}
       <TownIntersection/>{!townDiagnostic("ambient")&&<AmbientTown layout={props.layout}/>}
       {props.insideBuilding !== "stadium" && <Suspense fallback={null}><NeonBulletExpress width={props.layout.ambient.railWidth} depth={props.layout.ambient.railLength} x={props.layout.ambient.railX} z={props.layout.ambient.railZ} speed={props.layout.ambient.railSpeed}/></Suspense>}
-      <ImportedTownModels insideOfficeKey={walkingInside&&props.insideBuilding==='office'?props.insideOfficeKey:null} onStudioPanelChange={setStudioWorkbenchOpen} visitorCamera={walking?eyeCamera:undefined} roads={props.layout.objects} onEnterBuilding={props.cameraState==="world"?props.onEnterOffice:undefined} selectedAirportKey={props.selectedAirportKey} selectedAirportPart={props.selectedAirportPart} onSelectAirport={props.onSelectAirport} editorMode={props.isEditorMode} placements={props.layout.imports.filter(p=>(props.oasisPreview||p.position[1]<OASIS_HEIGHT)&&!townDiagnostic("imports")&&!(townDiagnostic("bus")&&p.glbUrl.split(/[?#]/)[0]==="/models/green-terrain/troo-transit-bus.glb"))} onFocusAirport={props.onFocusAirport} canFocusAirport={props.cameraState==="world"}/>
+      <ImportedTownModels deferDistant={props.deferDistantImports} progressive={props.progressiveImports} insideOfficeKey={walkingInside&&props.insideBuilding==='office'?props.insideOfficeKey:null} onStudioPanelChange={setStudioWorkbenchOpen} onStudioAccessChange={updateStudioAccess} visitorCamera={walking?eyeCamera:undefined} roads={props.layout.objects} onEnterBuilding={props.cameraState==="world"?props.onEnterOffice:undefined} selectedAirportKey={props.selectedAirportKey} selectedAirportPart={props.selectedAirportPart} onSelectAirport={props.onSelectAirport} editorMode={props.isEditorMode} placements={props.layout.imports.filter(p=>(props.oasisPreview||p.position[1]<OASIS_HEIGHT)&&!townDiagnostic("imports")&&!(townDiagnostic("bus")&&p.glbUrl.split(/[?#]/)[0]==="/models/green-terrain/troo-transit-bus.glb"))} onFocusAirport={props.onFocusAirport} canFocusAirport={props.cameraState==="world"}/>
       {Object.entries(props.layout.buildings).filter(([,frame])=>frame.visible).map(([id,frame])=><group key={'interior-'+id} position={frame.position} rotation={[0,frame.rotationY,0]} scale={frame.scale}><BuildingInteriorLayer value={frame.interior} allowPosition/>{props.isEditorMode&&(({'nexus-tower':props.nexusSelected,'meridian-tower':props.meridianSelected,'troothhertz-tower':props.troothhertzSelected,'stadium-elyseum':props.stadiumSelected,'veritas-school':props.veritasSelected} as Record<string,boolean>)[id])&&<mesh name={'Building selection ring '+id} position={[0,.12,0]} rotation={[-Math.PI/2,0,0]} raycast={()=>{}}><ringGeometry args={[id==='stadium-elyseum'?74:id==='veritas-school'?38:14,id==='stadium-elyseum'?74.5:id==='veritas-school'?38.5:14.3,96]}/><meshBasicMaterial color="#ffdd44" transparent opacity={.85} side={THREE.DoubleSide} depthWrite={false}/></mesh>}</group>)}
       {/* Bridges connecting TROO CENTER to N/S/E/W plains */}
       <Bridge start={[0, 0, 0]} end={[0, 0, -200]} />
@@ -1057,7 +1061,7 @@ function Scene(props: SceneProps) {
       />
 
       <FirstPersonControls
-        inputPaused={studioWorkbenchOpen&&walkingInside&&props.insideBuilding==="office"&&!!insideOffice&&isStudioV9(insideOffice)}
+        inputPaused={studioWorkbenchOpen&&walkingInside&&props.insideBuilding==="office"&&!!insideOffice&&(isStudioV9(insideOffice)||isNFTStudio(insideOffice))}
         touchInput={props.touchInput}
         active={props.cameraState === "inside"}
         movementCamera={props.isEditorMode?undefined:interiorEye}
@@ -1444,7 +1448,7 @@ export default function GreenTerrainExperience({readOnly=false,initialLayoutRequ
   const handleEnterOffice=useCallback((p:ImportedPlacement)=>{
     if(!isOffice(p)||cameraState!=='world')return;
     const target=officeEntry(p);setTargetFloorY(undefined);setInsideOfficeKey(p.elementKey);
-    const studio=isRecordingStudio(p)||isStudioV9(p);
+    const studio=isRecordingStudio(p)||isStudioV9(p)||isNFTStudio(p);
     const idStudio=isSovereignID(p);
     const idExterior=idStudio?sovereignIDExterior(p):null;
     setBuildingTarget({
@@ -1535,6 +1539,7 @@ export default function GreenTerrainExperience({readOnly=false,initialLayoutRequ
     "pending"|"arriving"|"admission"|"resolved"
   >("pending");
   const [portalComplete,setPortalComplete]=useState(false);
+  const [progressiveImports]=useState(()=>readOnly&&typeof window!=="undefined"&&!new URLSearchParams(window.location.search).has("destination"));
   const [portalSceneCreated,setPortalSceneCreated]=useState(false);
   const portalAssets=useProgress();
 
@@ -2008,6 +2013,8 @@ export default function GreenTerrainExperience({readOnly=false,initialLayoutRequ
           nexusElevatorFloor={nexusElevatorFloor}
           meridianElevatorFloor={meridianElevatorFloor}
           troothhertzElevatorFloor={troothhertzElevatorFloor}
+          deferDistantImports={progressiveImports&&!portalComplete}
+          progressiveImports={progressiveImports}
           isEditorMode={!readOnly&&isEditorMode}
           onSelectTree={handleSelectTree}
           onMoveTree={handleMoveTree}

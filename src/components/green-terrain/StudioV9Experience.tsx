@@ -4,6 +4,7 @@ import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState} from 'react
 import {Html} from '@react-three/drei';
 import {useFrame} from '@react-three/fiber';
 import * as THREE from 'three';
+import StudioReservations,{studioCanUse,useStudioAvailability} from './StudioReservations';
 
 const Workbench=lazy(()=>import('./StudioWorkbench'));
 type Station='keys'|'console'|'booth';
@@ -41,12 +42,17 @@ function Instrument(){
   <Html center position={[0,1.45,0]} distanceFactor={8} style={{pointerEvents:'none'}}><div style={{...style,padding:'3px 8px',whiteSpace:'nowrap'}}>TROO synth station</div></Html>
  </group>;
 }
-export default function StudioV9Experience({visitorCamera,onPanelChange}:{visitorCamera:THREE.Camera;onPanelChange?:(open:boolean)=>void}){
+export default function StudioV9Experience({visitorCamera,onPanelChange,onAccessChange}:{visitorCamera:THREE.Camera;onPanelChange?:(open:boolean)=>void;onAccessChange?:(until:number)=>void}){
  const group=useRef<THREE.Group>(null),local=useMemo(()=>new THREE.Vector3(),[]),nearRef=useRef<Near>(null);
+ const {availability,refresh,current}=useStudioAvailability('recording');
+ const [reservations,setReservations]=useState(false);
  const [near,setNear]=useState<Near>(null),[open,setOpen]=useState(false),[station,setStation]=useState<Station>('keys'),[loaded,setLoaded]=useState(false);
  const openRef=useRef(false);
- const close=useCallback(()=>{openRef.current=false;setOpen(false);onPanelChange?.(false)},[onPanelChange]);
- const enter=useCallback((value:Station)=>{if(openRef.current||nearRef.current!==value)return;document.exitPointerLock?.();openRef.current=true;setStation(value);setLoaded(true);setOpen(true);onPanelChange?.(true)},[onPanelChange]);
+ const close=useCallback(()=>{openRef.current=false;setOpen(false);setReservations(false);onPanelChange?.(false)},[onPanelChange]);
+ const book=useCallback(()=>{if(openRef.current)return;document.exitPointerLock?.();openRef.current=true;setReservations(true);onPanelChange?.(true);void refresh()},[onPanelChange,refresh]);
+ const enter=useCallback(async(value:Station)=>{if(openRef.current||nearRef.current!==value)return;const access=await refresh();if(openRef.current||nearRef.current!==value||!studioCanUse(access)||!studioCanUse(current.current))return;document.exitPointerLock?.();openRef.current=true;setStation(value);setLoaded(true);setOpen(true);onPanelChange?.(true)},[onPanelChange,refresh,current]);
+ useEffect(()=>{if(open&&!studioCanUse(availability))close();onAccessChange?.(studioCanUse(availability)?availability!.validUntil:0)},[open,availability,close,onAccessChange]);
+ useEffect(()=>()=>onAccessChange?.(0),[onAccessChange]);
  useEffect(()=>()=>onPanelChange?.(false),[onPanelChange]);
  useFrame(()=>{
   if(!group.current||openRef.current)return;
@@ -55,11 +61,12 @@ export default function StudioV9Experience({visitorCamera,onPanelChange}:{visito
   for(const p of STATIONS){const d=Math.hypot(local.x-p.x,local.z-p.z);if(Math.abs(floor-p.y)<.85&&d<p.radius&&d<distance){closest=p.type;distance=d}}
   if(closest!==nearRef.current){nearRef.current=closest;setNear(closest)}
  });
- useEffect(()=>{const key=(event:KeyboardEvent)=>{const n=nearRef.current;if(event.code==='KeyE'&&!event.repeat&&!openRef.current&&n&&n!=='reception'&&!(event.target instanceof HTMLElement&&(/^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)||event.target.isContentEditable))){event.preventDefault();event.stopImmediatePropagation();enter(n)}};window.addEventListener('keydown',key,true);return()=>window.removeEventListener('keydown',key,true)},[enter]);
+ useEffect(()=>{const key=(event:KeyboardEvent)=>{const n=nearRef.current;if(event.code==='KeyE'&&!event.repeat&&!openRef.current&&n&&!(event.target instanceof HTMLElement&&(/^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)||event.target.isContentEditable))){event.preventDefault();event.stopImmediatePropagation();if(n==='reception')book();else void enter(n)}};window.addEventListener('keydown',key,true);return()=>window.removeEventListener('keydown',key,true)},[enter,book]);
  return <group ref={group}><Concierge/><Instrument/>
-  {!open&&<Html fullscreen style={{pointerEvents:'none'}}><div style={{position:'absolute',left:'50%',bottom:'max(90px, 12%)',transform:'translateX(-50%)',width:'min(420px, 90vw)',pointerEvents:'none'}}>
-   {near&&<div style={{...style,pointerEvents:'auto'}} onClick={e=>e.stopPropagation()}>{near==='reception'?<><strong>Welcome to TROO Studio.</strong><div style={{marginTop:5}}>The stairs are on the right. The second floor has the instrument station, control room and vocal booth.</div><div style={{marginTop:6,color:'#f4cd9b'}}>Private practice only. Shared bookings and live sessions are not connected.</div></>:<><strong>{names[near]}</strong><div style={{margin:'5px 0 7px'}}>Open your private recording and mixing workstation.</div><button style={button} onClick={()=>enter(near)}>Open workstation · E</button></>}</div>}
+  {!open&&!reservations&&<Html fullscreen style={{pointerEvents:'none'}}><div style={{position:'absolute',left:'50%',bottom:'max(90px, 12%)',transform:'translateX(-50%)',width:'min(420px, 90vw)',pointerEvents:'none'}}>
+   {near&&<div style={{...style,pointerEvents:'auto'}} onClick={e=>e.stopPropagation()}>{near==='reception'?<><strong>Welcome to TROO Studio.</strong><div style={{marginTop:5}}>The stairs are on the right. The second floor contains the instrument station, control room and vocal booth. Access opens when the room is available or reserved for you.</div><div style={{marginTop:6,color:'#9ce9ff'}}>{availability?availability.status==='reserved'?'A reserved session is in progress.':availability.status==='reserved-for-you'?'Welcome to your reserved session.':'Equipment is available for private practice.':'Checking room availability; equipment is unavailable until verified.'}</div><button style={button} onClick={book}>Reserve a session · E</button></>:<><strong>{names[near]}</strong><div style={{margin:'5px 0 7px'}}>Open your private recording and mixing workstation.</div>{studioCanUse(availability)?<button style={button} onClick={()=>void enter(near)}>Open workstation · E</button>:<><div style={{color:"#ffc79c"}}>Equipment unavailable during another booking or when availability cannot be verified.</div><button style={button} onClick={book}>View reservations</button></>}</>}</div>}
   </div></Html>}
+  {reservations&&<Html fullscreen style={{pointerEvents:"none"}}><StudioReservations studio="recording" availability={availability} refresh={refresh} onClose={close}/></Html>}
   {loaded&&<Html fullscreen style={{pointerEvents:'none'}}><Suspense fallback={open?<div style={{...style,position:'absolute',top:'30%',left:'25%',width:'50%',pointerEvents:'auto'}}>Loading private workstation… <button onClick={close} style={button}>Return</button></div>:null}><Workbench station={station} open={open} onClose={close}/></Suspense></Html>}
  </group>;
 }

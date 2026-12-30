@@ -44,3 +44,10 @@ test('synth pitches follow MIDI frequencies',()=>{assert.equal(audio.midiFrequen
 test('solo and mute rules do not leak muted tracks',()=>{assert.equal(audio.audibleTrack({muted:true,solo:true},true),false);assert.equal(audio.audibleTrack({muted:false,solo:false},true),false);assert.equal(audio.audibleTrack({muted:false,solo:true},true),true);assert.equal(audio.audibleTrack({muted:false,solo:false},false),true)});
 test('mix duration includes clip placement',()=>{assert.equal(audio.studioDuration([{offset:2,buffer:{duration:3}},{offset:5,buffer:{duration:2}}]),7)});
 test('WAV output is valid interleaved 16-bit PCM and clamps peaks',()=>{const bytes=audio.studioWav({sampleRate:44100,length:2,numberOfChannels:2,getChannelData:c=>c?[1.2,-1.2]:[0,.5]});const v=new DataView(bytes);assert.equal(Buffer.from(bytes).subarray(0,4).toString(),'RIFF');assert.equal(v.getUint32(4,true),44);assert.equal(v.getUint16(22,true),2);assert.equal(v.getUint32(40,true),8);assert.equal(v.getInt16(44,true),0);assert.equal(v.getInt16(46,true),32767);assert.equal(v.getInt16(48,true),16383);assert.equal(v.getInt16(50,true),-32768)});
+test('reserved recording sessions block climbing; authorized visitors can ascend and revocation permits descent',async()=>{
+ const scene=await loadActualStudio(),f={position:[-23,0,20],scale:1.1,rotationY:Math.PI/2};
+ const root=new THREE.Group();root.position.fromArray(f.position);root.scale.setScalar(f.scale);root.rotation.y=f.rotationY;root.add(scene);addStudioUpperApproach(scene);root.updateMatrixWorld(true);
+ let authorized=false;const walker=studioV9Walker(f,()=>root,()=>authorized);
+ let p=fromInteriorLocal([0,1.72,3.8],f);const go=(x,z)=>{p=walker.move(p,fromInteriorLocal([x,0,z],f));return toInteriorLocal(p,f)[1]-1.7};
+ go(6.3,-2.6);go(8.4,-2.6);assert.ok(go(8.4,4.7)<.31);authorized=true;assert.ok(Math.abs(go(8.4,4.7)-4.2)<.04);authorized=false;assert.ok(go(8.4,-2.6)<.31);
+});

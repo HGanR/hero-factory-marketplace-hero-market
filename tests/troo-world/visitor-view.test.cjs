@@ -17,6 +17,7 @@ function load(file,deps={}){
 }
 const helper=load('src/lib/troo-world/visitor-view.ts');
 const collision=load('src/lib/troo-world/town-collision.ts');
+const bounds=load('src/lib/troo-world/town-mesh-bounds.ts');
 const {visitorPose,visitorFollowView,retractVisitorView,TOWN_ARRIVAL_EYE,TOWN_ARRIVAL_POSE}=helper;
 const equalPoint=(actual,expected)=>actual.forEach((v,i)=>assert.ok(Math.abs(v-expected[i])<1e-6,`${actual} != ${expected}`));
 test('arrival portrait and walking eye share the same southern spawn',()=>{
@@ -62,7 +63,7 @@ function harness(){
  const frames=[],refs=[],effects=[],events=new Map();
  const mockReact={useMemo:f=>f(),useRef:v=>{const ref={current:v};refs.push(ref);return ref;},useEffect:f=>effects.push(f)};
  const mockFiber={useThree:()=>state,useFrame:(f,priority=0)=>frames.push({f,priority})};
- const deps={'react':mockReact,'@react-three/fiber':mockFiber,'@/lib/troo-world/town-collision':collision,'@/lib/troo-world/visitor-view':helper,'@/lib/troo-world/touch-navigation':{attachTouchLook:()=>()=>{}}};
+ const deps={'react':mockReact,'@react-three/fiber':mockFiber,'@/lib/troo-world/town-collision':collision,'@/lib/troo-world/town-mesh-bounds':bounds,'@/lib/troo-world/visitor-view':helper,'@/lib/troo-world/touch-navigation':{attachTouchLook:()=>()=>{}}};
  const register=(file,props,extra={})=>load('src/components/green-terrain/'+file+'.tsx',{...deps,...extra}).default(props);
  return {state,frames,refs,effects,events,register,frame:()=>frames.sort((a,b)=>a.priority-b.priority).forEach(({f})=>f(state,.016))};
 }

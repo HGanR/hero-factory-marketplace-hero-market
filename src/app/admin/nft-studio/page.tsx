@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import Link from "next/link";
+import StudioBookingInbox from "./StudioBookingInbox";
 import dynamic from "next/dynamic";
 const RoyalGold=dynamic(()=>import("@/components/admin/RoyalGold"),{ssr:false});
 type Project={id:string;title:string;kind:"draft"|"template"};
@@ -46,6 +47,7 @@ export default function NftStudio(){
  return <main className="forge2060 flex min-w-0 flex-col gap-2 p-2 text-slate-100" style={{height:"calc(100dvh - 72px)"}}>
  {state==="loading"?<p>Checking administrator session…</p>:state==="denied"?<Link href="/admin">Administrator sign-in required.</Link>:<>
  <div className="forge-brand"><div className="forge-wordmark"><svg viewBox="0 0 64 64" width="54" height="54" aria-hidden="true"><g fill="none" strokeWidth="1.8" strokeLinejoin="round"><path stroke="#8afaff" d="M32 3 58 17 58 47 32 61 6 47 6 17Z M6 17 32 32 58 17 M32 32V61 M32 3V32"/><path stroke="#b77aff" d="M6 47 32 17 58 47 M6 17 32 47 58 17 M32 17V47"/></g></svg><div><h1>NFT STUDIO</h1><span>HOLO MINT FORGE</span></div></div><nav aria-label="Studio workspaces">{workspaces.map((name,i)=><button type="button" key={name} onClick={()=>setWorkspace(name)} aria-current={workspace===name?"page":undefined} title={descriptions[name]}><span aria-hidden="true">{["◇","✦","⚙","▧","⬡","◇","⇧","▣"][i]}</span> {name}</button>)}</nav></div>
+ <StudioBookingInbox/>
  <section className="forge-library shrink-0 rounded-lg border border-cyan-900 px-2 py-1"><div className="flex flex-wrap items-center gap-2"><h1 className="mr-2 whitespace-nowrap text-base font-bold text-cyan-300" title="Design and export sandbox. No live minting or deployment.">Project Library</h1>
  <select aria-label="Saved project" className="min-w-0 max-w-full rounded bg-slate-900 px-2 py-1 text-sm" value={selected} onChange={e=>{setSelected(e.target.value);const p=projects.find(p=>p.id===e.target.value);if(p){setTitle(p.title);setKind(p.kind)}}}><option value="">Choose saved project</option>{projects.map(p=><option key={p.id} value={p.id}>{p.title} ({p.kind})</option>)}</select>
  <input aria-label="Project title" className="min-w-0 max-w-full rounded bg-slate-900 px-2 py-1 text-sm" value={title} maxLength={160} onChange={e=>setTitle(e.target.value)} placeholder="Project title"/>
@@ -62,3 +64,4 @@ export default function NftStudio(){
 .forge-library{padding:9px 14px!important;border:1px solid #63cce8!important;border-radius:13px!important;background:linear-gradient(110deg,#0b3045,#061a2b 60%,#142a48);box-shadow:inset 0 0 10px #00dfff22,0 0 8px #00dfff44}.forge-library h1{color:#eafaff!important}.forge-library input,.forge-library select{border:1px solid #3e7996;background:#041322!important}.forge-library button{border:1px solid #529cc1;background:linear-gradient(#20536e,#092236);box-shadow:inset 0 1px #a4eaff55}.forge-library button:hover:not(:disabled){box-shadow:0 0 9px #00eaff88}.forge-library button:first-of-type{background:linear-gradient(#087c91,#064354);border-color:#3feaff}
 `}</style></main>
 }
+

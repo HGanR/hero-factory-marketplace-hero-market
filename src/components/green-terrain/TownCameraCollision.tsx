@@ -2,6 +2,7 @@
 import {useEffect,useRef,type MutableRefObject} from 'react';
 import {useFrame,useThree} from '@react-three/fiber';
 import * as THREE from 'three';
+import {townMeshBounds} from '@/lib/troo-world/town-mesh-bounds';
 import {constrainTownCamera,type TownBox,type Point3} from '@/lib/troo-world/town-collision';
 
 /** Only marked exterior solids participate; terrain, roads, NPCs, labels and sky do not. */
@@ -14,7 +15,7 @@ export function collectTownVolumes(scene:THREE.Object3D,walking=false):TownBox[]
   root.traverseVisible(node=>{
    const mesh=node as THREE.Mesh;if(!mesh.isMesh)return;
    if(walking&&/ground|patio|plaza|paver|landscap|terrain|sidewalk|road|selection ring|placeholder|^COL_|^TRIGGER_/i.test(mesh.name))return;
-   const bounds=new THREE.Box3().setFromObject(mesh);
+   const bounds=townMeshBounds(mesh);
    if(bounds.isEmpty())return;
    if(walking&&(bounds.min.y>2.65||bounds.max.y<0.1))return;
    if(walking&&(root.userData.staticBuildingKey||root.userData.airportPlacementKey)){
