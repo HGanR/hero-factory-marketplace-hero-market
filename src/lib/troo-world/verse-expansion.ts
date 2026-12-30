@@ -61,5 +61,11 @@ export function inspectExpansionGlb(data:ArrayBuffer){
   }
   if(triangles>MODEL_MAX_TRIANGLES)throw Error('Model exceeds the triangle budget.');
  }
- return {triangles};
+ return {triangles,draws};
 }
+
+/** Bounded, static LODs exported from the original town assets at their review placements.
+ * The full source GLBs and published town remain untouched. */
+export const POPULATED_ASSET_IDS=['airport','smart-trust','seal-maker','nft','recording','sovereign','ai','tax','storefront-a','storefront-b','storefront-c','forest'] as const;
+export const POPULATED_ASSETS=POPULATED_ASSET_IDS.map(id=>({id,url:'/troo-verse/expansion-lod/'+id+'.glb'}));
+export const POPULATED_BUDGET={bytes:9*1024*1024,triangles:110000,draws:260,imagePixels:4*1024*1024,perFileBytes:2*1024*1024} as const;

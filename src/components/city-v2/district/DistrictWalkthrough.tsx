@@ -7,17 +7,20 @@ import {BLOCKS,buildingArrival,currentInterior,EYE_HEIGHT,moveWalker,SPAWN,WALK_
 import DistrictPlanMap from './DistrictPlanMap';
 import ExpansionReview from './ExpansionReview';
 import {buildingName,defaultNames,exportDistrictPlan,parseDistrictPlan,readDistrictPlan,saveDistrictPlan,type BuildingNames} from '../../../lib/troo-world/district-plan';
-import {followPose,orbitPose,ORBIT_START,type CameraMode} from '../../../lib/troo-world/district-camera';
+import {followPose,type CameraMode} from '../../../lib/troo-world/district-camera';
 
+import {attachPopulatedExpansion,type PreviewSession} from './expansion-scene';
+import type {Parcel} from '../../../lib/troo-world/verse-expansion';
+const ORBIT_START={yaw:.45,elevation:1.1,radius:565,x:0,z:3};
 type ViewState={x:number;z:number;heading:number;interior:string|null};
 const startView:ViewState={x:SPAWN.x,z:SPAWN.z,heading:SPAWN.yaw,interior:null};
 const supportedKeys=new Set(['w','a','s','d','q','e','arrowup','arrowdown','arrowleft','arrowright','shift']);
 const controls: {label:string;key:string}[]=[{label:'Turn left',key:'q'},{label:'Walk forward',key:'w'},{label:'Turn right',key:'e'},{label:'Strafe left',key:'a'},{label:'Walk back',key:'s'},{label:'Strafe right',key:'d'}];
 export default function DistrictWalkthrough({storageKey}:{storageKey:string}){
- const [running,setRunning]=useState(false),[loading,setLoading]=useState(false),[failed,setFailed]=useState(''),[view,setView]=useState(startView);
- const [mode,setMode]=useState<CameraMode>('first'),[names,setNames]=useState<BuildingNames>(defaultNames),[selected,setSelected]=useState('troo-exchange'),[editName,setEditName]=useState('TROO EXCHANGE'),[planNotice,setPlanNotice]=useState(''),[ready,setReady]=useState(false),[importing,setImporting]=useState(false);
- const modeRef=useRef<CameraMode>('first'),namesRef=useRef<BuildingNames>(names);
- const viewport=useRef<HTMLDivElement>(null),held=useRef(new Set<string>()),reset=useRef<()=>void>(()=>{}),wake=useRef<()=>void>(()=>{}),arrive=useRef<(id:string)=>void>(()=>{});
+ const [running,setRunning]=useState(false),[loading,setLoading]=useState(false),[failed,setFailed]=useState(''),[view,setView]=useState(startView),[progress,setProgress]=useState('Preparing city…');
+ const [mode,setMode]=useState<CameraMode>('orbit'),[names,setNames]=useState<BuildingNames>(defaultNames),[selected,setSelected]=useState('troo-exchange'),[editName,setEditName]=useState('TROO EXCHANGE'),[planNotice,setPlanNotice]=useState(''),[ready,setReady]=useState(false),[importing,setImporting]=useState(false);
+ const modeRef=useRef<CameraMode>('orbit'),namesRef=useRef<BuildingNames>(names);
+ const viewport=useRef<HTMLDivElement>(null),held=useRef(new Set<string>()),reset=useRef<()=>void>(()=>{}),wake=useRef<()=>void>(()=>{}),arrive=useRef<(id:string)=>void>(()=>{}),focus=useRef<(parcel:Parcel)=>void>(()=>{});
  const selectedBlock=BLOCKS.find(b=>b.id===selected)??BLOCKS[0];
  useEffect(()=>{try{const plan=readDistrictPlan(window.localStorage,storageKey);namesRef.current=plan.names;setNames(plan.names);setEditName(plan.names['troo-exchange']);}catch{setPlanNotice('Saved plan could not be read. Showing default names; restore a valid backup or save new names.');}finally{setReady(true);}},[storageKey]);
  function chooseMode(next:CameraMode){modeRef.current=next;setMode(next);held.current.clear();wake.current();}
@@ -28,27 +31,30 @@ export default function DistrictWalkthrough({storageKey}:{storageKey:string}){
 
  useEffect(()=>{
   if(!running||!viewport.current)return;
-  const host=viewport.current;let renderer:THREE.WebGLRenderer|undefined,world:ReturnType<typeof buildDistrict>|undefined,maps:DistrictMaps|undefined,frame=0,observer:ResizeObserver|undefined,disposed=false,cleanupInput=()=>{};
-  const keys=held.current;keys.clear();let position={x:SPAWN.x,z:SPAWN.z},yaw=SPAWN.yaw,pitch=-.012,orbit={...ORBIT_START},drag=false,pointerId=-1,lastX=0,lastY=0,lastRender=0,lastUI=0,dirty=true;
-  const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(64,1,.12,260);camera.rotation.order='YXZ';
+  const host=viewport.current;let renderer:THREE.WebGLRenderer|undefined,world:ReturnType<typeof buildDistrict>|undefined,maps:DistrictMaps|undefined,expansion:PreviewSession|undefined,frame=0,observer:ResizeObserver|undefined,disposed=false,cleanupInput=()=>{};
+  const abort=new AbortController();const keys=held.current;keys.clear();let position={x:SPAWN.x,z:SPAWN.z},yaw=SPAWN.yaw,pitch=-.012,orbit={...ORBIT_START},drag=false,pointerId=-1,lastX=0,lastY=0,lastRender=0,lastUI=0,dirty=true;
+  const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(64,1,.12,1000);camera.rotation.order='YXZ';
   const updateUI=()=>{const b=currentInterior(position);setView({x:position.x,z:position.z,heading:yaw,interior:b?buildingName(b,namesRef.current):null});};
   const render=()=>{if(disposed||!renderer)return;
-   if(modeRef.current==='orbit'){const p=orbitPose(orbit.yaw,orbit.elevation,orbit.radius);camera.position.set(p.x,p.y,p.z);camera.lookAt(p.targetX,p.targetY,p.targetZ);}
+   if(modeRef.current==='orbit'){const horiz=orbit.radius*Math.cos(orbit.elevation);camera.position.set(orbit.x+Math.sin(orbit.yaw)*horiz,orbit.radius*Math.sin(orbit.elevation),orbit.z+Math.cos(orbit.yaw)*horiz);camera.lookAt(orbit.x,4,orbit.z);}
    else if(modeRef.current==='third'){const p=followPose(position,yaw,pitch);camera.position.set(p.x,p.y,p.z);camera.lookAt(p.targetX,p.targetY,p.targetZ);}
    else {camera.position.set(position.x,EYE_HEIGHT+walkingHeight(position),position.z);camera.rotation.set(pitch,yaw,0,'YXZ');}
    renderer.render(scene,camera);dirty=false;};
   wake.current=()=>{dirty=true;drag=false;pointerId=-1;};
   const fail=(message:string)=>{if(!disposed){keys.clear();setFailed(message);setRunning(false);}};
-  setLoading(true);
+  setLoading(true);setProgress('Loading district materials…');
   async function start(){
   try{
    maps=await loadDistrictMaps();
    if(disposed){Object.values(maps).forEach(t=>t.dispose());maps=undefined;return;}
+   world=buildDistrict(scene,maps,namesRef.current,false);maps=undefined;
+   const loaded=await attachPopulatedExpansion(scene,abort.signal,message=>{if(!disposed)setProgress(message);});
+   if(disposed){loaded.dispose();return;}expansion=loaded;
    renderer=new THREE.WebGLRenderer({antialias:false,alpha:false,powerPreference:'low-power',failIfMajorPerformanceCaveat:true,preserveDrawingBuffer:false,stencil:false});
    renderer.setPixelRatio(1);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;renderer.shadowMap.enabled=false;
    renderer.domElement.style.cssText='display:block;width:100%;height:100%;touch-action:none;outline:none';renderer.domElement.tabIndex=0;renderer.domElement.setAttribute('aria-label','Troo-Verse city camera view');host.appendChild(renderer.domElement);
-   world=buildDistrict(scene,maps,namesRef.current);maps=undefined;setLoading(false);
-  }catch{if(!disposed){setLoading(false);setFailed('Could not load the 3D district on this device. Your world drafts are safe.');setRunning(false);}return;}
+   setLoading(false);
+  }catch(e){if(!disposed){setLoading(false);setFailed(e instanceof Error?'Combined city preview stopped: '+e.message:'Could not load the combined city preview. Your drafts are safe.');setRunning(false);}return;}
   const canvas=renderer!.domElement;wake.current=()=>{dirty=true;drag=false;pointerId=-1;canvas.focus({preventScroll:true});};
   const resize=()=>{if(disposed||!renderer)return;const w=Math.max(1,host.clientWidth),h=Math.max(1,host.clientHeight),scale=Math.min(1,1280/w,720/h);renderer.setSize(Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)),false);camera.aspect=w/h;camera.updateProjectionMatrix();dirty=true;};
   observer=new ResizeObserver(resize);observer.observe(host);resize();
@@ -59,7 +65,7 @@ export default function DistrictWalkthrough({storageKey}:{storageKey:string}){
   const pointerMove=(e:PointerEvent)=>{if(!drag||e.pointerId!==pointerId)return;if(modeRef.current==='orbit'){orbit.yaw-=(e.clientX-lastX)*.004;orbit.elevation=THREE.MathUtils.clamp(orbit.elevation+(e.clientY-lastY)*.004,.35,1.48);}
    else{yaw-=(e.clientX-lastX)*.004;pitch=THREE.MathUtils.clamp(pitch-(e.clientY-lastY)*.003,-1.05,1.05);}lastX=e.clientX;lastY=e.clientY;dirty=true;};
   const pointerUp=(e:PointerEvent)=>{if(e.pointerId!==pointerId)return;drag=false;pointerId=-1;};
-  const wheel=(e:WheelEvent)=>{if(modeRef.current!=='orbit')return;e.preventDefault();orbit.radius=THREE.MathUtils.clamp(orbit.radius+e.deltaY*.06,55,150);dirty=true;};
+  const wheel=(e:WheelEvent)=>{if(modeRef.current!=='orbit')return;e.preventDefault();orbit.radius=THREE.MathUtils.clamp(orbit.radius+e.deltaY*.12,24,620);dirty=true;};
   const contextLost=(e:Event)=>{e.preventDefault();fail('Graphics context lost. The 3D preview has been stopped; do not reopen it if this device has experienced GPU crashes.');};
   const tick=(time:number)=>{if(disposed)return;frame=requestAnimationFrame(tick);if(document.hidden){lastRender=time;return;}
    if(time-lastRender<33)return;const dt=Math.min(.06,(time-lastRender)/1000);lastRender=time;
@@ -69,15 +75,24 @@ export default function DistrictWalkthrough({storageKey}:{storageKey:string}){
    if(dirty){try{render();}catch{fail('3D rendering stopped. Your draft is unchanged.');}if(time-lastUI>100){updateUI();lastUI=time;}}
   };
   reset.current=()=>{position={x:SPAWN.x,z:SPAWN.z};yaw=SPAWN.yaw;pitch=-.012;orbit={...ORBIT_START};keys.clear();dirty=true;updateUI();canvas.focus();};
+  focus.current=(parcel:Parcel)=>{orbit={yaw:.45,elevation:.72,radius:Math.min(480,Math.max(45,Math.max(parcel.w,parcel.d)*1.6)),x:parcel.x,z:parcel.z};chooseMode('orbit');dirty=true;host.scrollIntoView({block:'center',behavior:'smooth'});};
   arrive.current=(id:string)=>{const spot=buildingArrival(id);if(!spot)return;position={x:spot.x,z:spot.z};yaw=spot.yaw;pitch=-.012;chooseMode('first');dirty=true;updateUI();canvas.focus();};
   window.addEventListener('keydown',down);window.addEventListener('keyup',up);window.addEventListener('blur',blur);document.addEventListener('visibilitychange',blur);canvas.addEventListener('pointerdown',pointerDown);canvas.addEventListener('pointermove',pointerMove);canvas.addEventListener('pointerup',pointerUp);canvas.addEventListener('pointercancel',pointerUp);canvas.addEventListener('lostpointercapture',pointerUp);canvas.addEventListener('webglcontextlost',contextLost);canvas.addEventListener('wheel',wheel,{passive:false});frame=requestAnimationFrame(tick);canvas.focus();updateUI();
   cleanupInput=()=>{window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',blur);document.removeEventListener('visibilitychange',blur);canvas.removeEventListener('pointerdown',pointerDown);canvas.removeEventListener('pointermove',pointerMove);canvas.removeEventListener('pointerup',pointerUp);canvas.removeEventListener('pointercancel',pointerUp);canvas.removeEventListener('lostpointercapture',pointerUp);canvas.removeEventListener('webglcontextlost',contextLost);canvas.removeEventListener('wheel',wheel);};
   }
   void start();
-  return()=>{disposed=true;keys.clear();reset.current=()=>{};wake.current=()=>{};arrive.current=()=>{};cancelAnimationFrame(frame);observer?.disconnect();cleanupInput();world?.dispose();if(maps){Object.values(maps).forEach(t=>t.dispose());maps=undefined;}renderer?.dispose();renderer?.domElement.remove();};
+  return()=>{disposed=true;abort.abort();keys.clear();focus.current=()=>{};reset.current=()=>{};wake.current=()=>{};arrive.current=()=>{};cancelAnimationFrame(frame);observer?.disconnect();cleanupInput();expansion?.dispose();world?.dispose();if(maps){Object.values(maps).forEach(t=>t.dispose());maps=undefined;}renderer?.dispose();renderer?.domElement.remove();};
  },[running]);
  const btn='disabled:opacity-40 disabled:cursor-not-allowed rounded-lg border border-slate-500/70 bg-slate-950/75 px-3 py-2 text-sm hover:border-cyan-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200';
  return <div className="space-y-4">
+  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700 bg-[#101d29] p-3"><div className="flex flex-wrap gap-2">{([['orbit','Orbit'],['first','First person'],['third','Third-person camera']] as const).map(([value,label])=><button key={value} className={`${btn} ${mode===value?'border-cyan-300 bg-cyan-950 text-cyan-100':''}`} aria-pressed={mode===value} onClick={()=>chooseMode(value)}>{label}</button>)}</div><p className="text-xs text-slate-300">{mode==='orbit'?'Entire city · drag to orbit · scroll to zoom':mode==='third'?'Meridian follow camera · character model pending':'Walk Meridian at human eye level'}</p></div>
+  <div className="relative overflow-hidden rounded-2xl border border-cyan-900/80 bg-[#0e1c26] shadow-2xl">
+   <div ref={viewport} className={running?'h-[min(69vh,720px)] min-h-[340px] w-full':'hidden'}/>
+   {!running&&<div className="flex min-h-72 flex-col items-center justify-center gap-4 p-5 text-center"><figure className="w-full overflow-hidden rounded-xl border border-slate-700"><img src="/troo-verse/expansion-aerial.jpg" width={1200} height={1200} alt="Offline render of original model placements around Meridian" className="max-h-[620px] w-full object-contain"/><figcaption className="bg-slate-950/80 px-3 py-2 text-xs text-slate-300">Offline city geometry review · browser lighting and optimized model detail differ</figcaption></figure><p className="text-lg font-medium text-slate-100">Explore the expanded TROO-VERSE</p><p className="max-w-md text-sm text-slate-300">Orbit the whole city and see twelve original TROO Town model placements together. Walking and built interiors remain in Meridian. The view loads only when you choose to start. If this device previously experienced a GPU crash, do not start 3D on it; use the still view and district map instead.</p><button className="rounded-lg bg-cyan-300 px-5 py-3 font-semibold text-slate-950 hover:bg-cyan-200" disabled={!ready||importing} onClick={()=>{setFailed('');setView(startView);chooseMode('orbit');setLoading(true);setRunning(true);}}>Explore populated city in 3D</button>{failed&&<p role="alert" className="max-w-md text-sm text-amber-200">{failed}</p>}</div>}
+   {running&&<><div className="pointer-events-none absolute left-3 top-3 rounded-lg border border-white/20 bg-slate-950/75 px-3 py-2 text-sm"><strong>{loading?progress:mode==='orbit'?'TROO-VERSE · 12 original placements':view.interior??'Meridian Boulevard'}</strong><p className="mt-1 text-xs text-slate-300">{loading?'Preparing complete city before rendering.':mode==='orbit'?'All prepared original models loaded together.':view.interior?'Walk through the open entrance to exit.':'Walk to an open entrance or choose a building on the map.'}</p></div><div className="absolute right-3 top-3 flex gap-2"><button className={btn} disabled={loading} onClick={()=>reset.current()}>Reset</button><button className={btn} onClick={()=>setRunning(false)}>Exit 3D</button></div></>}
+  </div>
+  {running&&!loading&&mode!=='orbit'&&<div className="flex flex-wrap items-center justify-between gap-3"><div className="grid grid-cols-3 gap-1.5 sm:flex">{controls.map(c=><button key={c.key} className={`${btn} select-none touch-none`} onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);held.current.add(c.key)}} onPointerUp={()=>held.current.delete(c.key)} onPointerCancel={()=>held.current.delete(c.key)} onLostPointerCapture={()=>held.current.delete(c.key)} onKeyDown={e=>{if(e.key===' '||e.key==='Enter')held.current.add(c.key)}} onKeyUp={e=>{if(e.key===' '||e.key==='Enter')held.current.delete(c.key)}} onBlur={()=>held.current.delete(c.key)}>{c.label}</button>)}</div><p className="text-xs text-slate-300">WASD to move · Q/E or drag to look · Shift to walk faster · Esc to exit</p></div>}
+
   <section className="grid items-start gap-5 rounded-2xl border border-cyan-800/40 bg-[#101d29] p-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(230px,1fr)]">
    <div><h2 className="mb-2 text-lg font-semibold text-slate-100">District site plan</h2><DistrictPlanMap names={names} position={view} heading={view.heading} selected={selected} onSelect={chooseBuilding}/><p className="mt-2 text-xs text-slate-300">Teal: walk-in ground floor · Gold: visitor position · North is up.</p></div>
    <div className="space-y-3"><h3 className="text-lg font-semibold">Building directory</h3>
@@ -91,14 +106,7 @@ export default function DistrictWalkthrough({storageKey}:{storageKey:string}){
     <p className="text-xs leading-relaxed text-slate-400">Building names are saved locally to this browser and account. Their IDs, coordinates, geometry and business connections are not changed. Keep the exported plan as a backup; shared publication is not enabled.</p>
    </div>
   </section>
-  {!running&&<ExpansionReview names={names}/>}
-  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700 bg-[#101d29] p-3"><div className="flex flex-wrap gap-2">{([['orbit','Orbit'],['first','First person'],['third','Third-person camera']] as const).map(([value,label])=><button key={value} className={`${btn} ${mode===value?'border-cyan-300 bg-cyan-950 text-cyan-100':''}`} aria-pressed={mode===value} onClick={()=>chooseMode(value)}>{label}</button>)}</div><p className="text-xs text-slate-300">{mode==='orbit'?'Drag to orbit · scroll to zoom':mode==='third'?'Follow camera only · character model pending':'Walk at human eye level'}</p></div>
-  <div className="relative overflow-hidden rounded-2xl border border-cyan-900/80 bg-[#0e1c26] shadow-2xl">
-   <div ref={viewport} className={running?'h-[min(69vh,720px)] min-h-[340px] w-full':'hidden'}/>
-   {!running&&<div className="flex min-h-72 flex-col items-center justify-center gap-4 p-5 text-center"><figure className="w-full overflow-hidden rounded-xl border border-slate-700"><img src="/troo-verse/meridian/street-review.jpg" width={1152} height={648} alt="Offline render of the actual Meridian Boulevard geometry and materials" className="aspect-video w-full object-cover"/><figcaption className="bg-slate-950/80 px-3 py-2 text-xs text-slate-300">Offline geometry render · real-time browser lighting differs</figcaption></figure><p className="text-lg font-medium text-slate-100">Explore Meridian Boulevard</p><p className="max-w-md text-sm text-slate-300">Walk the boulevard and visit {BLOCKS.filter(b=>b.interior).map(b=>buildingName(b,names)).join(', ')}. The view loads only when you choose to start. If this device previously experienced a GPU crash, do not start 3D on it; use the still view and district map instead.</p><button className="rounded-lg bg-cyan-300 px-5 py-3 font-semibold text-slate-950 hover:bg-cyan-200" disabled={!ready||importing} onClick={()=>{setFailed('');setView(startView);setRunning(true);}}>Start 3D preview</button>{failed&&<p role="alert" className="max-w-md text-sm text-amber-200">{failed}</p>}</div>}
-   {running&&<><div className="pointer-events-none absolute left-3 top-3 rounded-lg border border-white/20 bg-slate-950/75 px-3 py-2 text-sm"><strong>{loading?'Loading district materials…':view.interior??'Meridian Boulevard'}</strong><p className="mt-1 text-xs text-slate-300">{loading?'Preparing textures and geometry.':view.interior?'Walk through the open entrance to exit.':'Walk to an open entrance or choose a building on the map.'}</p></div><div className="absolute right-3 top-3 flex gap-2"><button className={btn} disabled={loading} onClick={()=>reset.current()}>Reset</button><button className={btn} onClick={()=>setRunning(false)}>Exit 3D</button></div></>}
-  </div>
-  {running&&!loading&&mode!=='orbit'&&<div className="flex flex-wrap items-center justify-between gap-3"><div className="grid grid-cols-3 gap-1.5 sm:flex">{controls.map(c=><button key={c.key} className={`${btn} select-none touch-none`} onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);held.current.add(c.key)}} onPointerUp={()=>held.current.delete(c.key)} onPointerCancel={()=>held.current.delete(c.key)} onLostPointerCapture={()=>held.current.delete(c.key)} onKeyDown={e=>{if(e.key===' '||e.key==='Enter')held.current.add(c.key)}} onKeyUp={e=>{if(e.key===' '||e.key==='Enter')held.current.delete(c.key)}} onBlur={()=>held.current.delete(c.key)}>{c.label}</button>)}</div><p className="text-xs text-slate-300">WASD to move · Q/E or drag to look · Shift to walk faster · Esc to exit</p></div>}
+  <ExpansionReview names={names} canFocus={running&&!loading} onFocus={parcel=>focus.current(parcel)}/>
 
  </div>;
 }
