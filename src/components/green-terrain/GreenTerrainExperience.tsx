@@ -743,6 +743,7 @@ function Scene(props: SceneProps) {
   const eyeCamera=walkingOutside?worldEye:interiorEye;
   const thirdPerson=props.thirdPerson&&!presenceLocked(props.eventIdentity);
   const insideOffice=props.layout.imports.find(p=>p.elementKey===props.insideOfficeKey);
+  const [studioWorkbenchOpen,setStudioWorkbenchOpen]=useState(false);
   const eyeHeight=walkingOutside?2:props.insideBuilding==="office"&&insideOffice?1.7*insideOffice.scale:props.eventIdentity?eyeHeightFor(props.eventIdentity.pose):1.7;
   useEffect(()=>{
     if(props.cameraState==="world"){
@@ -804,7 +805,7 @@ function Scene(props: SceneProps) {
       {props.oasisPreview && <><OasisPlatform /><MetropolisRim /></>}
       <TownIntersection/>{!townDiagnostic("ambient")&&<AmbientTown layout={props.layout}/>}
       {props.insideBuilding !== "stadium" && <Suspense fallback={null}><NeonBulletExpress width={props.layout.ambient.railWidth} depth={props.layout.ambient.railLength} x={props.layout.ambient.railX} z={props.layout.ambient.railZ} speed={props.layout.ambient.railSpeed}/></Suspense>}
-      <ImportedTownModels visitorCamera={walking?eyeCamera:undefined} roads={props.layout.objects} onEnterBuilding={props.cameraState==="world"?props.onEnterOffice:undefined} selectedAirportKey={props.selectedAirportKey} selectedAirportPart={props.selectedAirportPart} onSelectAirport={props.onSelectAirport} editorMode={props.isEditorMode} placements={props.layout.imports.filter(p=>(props.oasisPreview||p.position[1]<OASIS_HEIGHT)&&!townDiagnostic("imports")&&!(townDiagnostic("bus")&&p.glbUrl.split(/[?#]/)[0]==="/models/green-terrain/troo-transit-bus.glb"))} onFocusAirport={props.onFocusAirport} canFocusAirport={props.cameraState==="world"}/>
+      <ImportedTownModels insideOfficeKey={walkingInside&&props.insideBuilding==='office'?props.insideOfficeKey:null} onStudioPanelChange={setStudioWorkbenchOpen} visitorCamera={walking?eyeCamera:undefined} roads={props.layout.objects} onEnterBuilding={props.cameraState==="world"?props.onEnterOffice:undefined} selectedAirportKey={props.selectedAirportKey} selectedAirportPart={props.selectedAirportPart} onSelectAirport={props.onSelectAirport} editorMode={props.isEditorMode} placements={props.layout.imports.filter(p=>(props.oasisPreview||p.position[1]<OASIS_HEIGHT)&&!townDiagnostic("imports")&&!(townDiagnostic("bus")&&p.glbUrl.split(/[?#]/)[0]==="/models/green-terrain/troo-transit-bus.glb"))} onFocusAirport={props.onFocusAirport} canFocusAirport={props.cameraState==="world"}/>
       {Object.entries(props.layout.buildings).filter(([,frame])=>frame.visible).map(([id,frame])=><group key={'interior-'+id} position={frame.position} rotation={[0,frame.rotationY,0]} scale={frame.scale}><BuildingInteriorLayer value={frame.interior} allowPosition/>{props.isEditorMode&&(({'nexus-tower':props.nexusSelected,'meridian-tower':props.meridianSelected,'troothhertz-tower':props.troothhertzSelected,'stadium-elyseum':props.stadiumSelected,'veritas-school':props.veritasSelected} as Record<string,boolean>)[id])&&<mesh name={'Building selection ring '+id} position={[0,.12,0]} rotation={[-Math.PI/2,0,0]} raycast={()=>{}}><ringGeometry args={[id==='stadium-elyseum'?74:id==='veritas-school'?38:14,id==='stadium-elyseum'?74.5:id==='veritas-school'?38.5:14.3,96]}/><meshBasicMaterial color="#ffdd44" transparent opacity={.85} side={THREE.DoubleSide} depthWrite={false}/></mesh>}</group>)}
       {/* Bridges connecting TROO CENTER to N/S/E/W plains */}
       <Bridge start={[0, 0, 0]} end={[0, 0, -200]} />
@@ -1056,6 +1057,7 @@ function Scene(props: SceneProps) {
       />
 
       <FirstPersonControls
+        inputPaused={studioWorkbenchOpen&&walkingInside&&props.insideBuilding==="office"&&!!insideOffice&&isStudioV9(insideOffice)}
         touchInput={props.touchInput}
         active={props.cameraState === "inside"}
         movementCamera={props.isEditorMode?undefined:interiorEye}

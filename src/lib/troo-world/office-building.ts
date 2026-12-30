@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {studioV9Walker} from './studio-v9-navigation';
 import {sovereignIDEntry} from './sovereign-id-navigation';
 import {terrainLibraryAssetForModel} from './terrain-library';
 import {fromInteriorLocal,toInteriorLocal,type InteriorFrame} from './stadium-navigation';
@@ -58,12 +59,13 @@ function sovereignIDWalker(frame:InteriorFrame,findModel:()=>THREE.Object3D|unde
 /** Read the supplied model's walkable collision meshes, including its sloping stair ramps. */
 export function officeWalker(frame:InteriorFrame&{glbUrl?:string},findModel:()=>THREE.Object3D|undefined){
  if(frame.glbUrl&&isSovereignID({glbUrl:frame.glbUrl}))return sovereignIDWalker(frame,findModel);
- if(frame.glbUrl&&(isRecordingStudio({glbUrl:frame.glbUrl})||isStudioV9({glbUrl:frame.glbUrl}))){
+ if(frame.glbUrl&&isStudioV9({glbUrl:frame.glbUrl}))return studioV9Walker(frame,findModel);
+ if(frame.glbUrl&&isRecordingStudio({glbUrl:frame.glbUrl})){
   const eye=1.7*frame.scale;let floor=frame.position[1]+.02*frame.scale;
   const ray=new THREE.Raycaster(),origin=new THREE.Vector3(),down=new THREE.Vector3(0,-1,0);
   return{floor:()=>floor,move:(from:[number,number,number],wanted:[number,number,number]):[number,number,number]=>{
    const root=findModel();if(!root)return from;root.updateWorldMatrix(true,true);
-   const surfaces:THREE.Object3D[]=[];const v9=isStudioV9({glbUrl:frame.glbUrl!});root.traverse(n=>{if((n as THREE.Mesh).isMesh&&(/^(Stairs__concrete|Floor1_Reception__floor_wood|Floor2_(ControlRoom|LiveRoom|VocalBooth)__carpet|Floor3_Penthouse__floor_wood)$/.test(n.name)||(v9&&/^(Step_[01]_\d+|Landing_[012]|Studio_Ground_Stair_Approach)$/.test(n.name))))surfaces.push(n)});
+   const surfaces:THREE.Object3D[]=[];root.traverse(n=>{if((n as THREE.Mesh).isMesh&&(/^(Stairs__concrete|Floor1_Reception__floor_wood|Floor2_(ControlRoom|LiveRoom|VocalBooth)__carpet|Floor3_Penthouse__floor_wood)$/.test(n.name)))surfaces.push(n)});
    let p=toInteriorLocal(from,frame);const target=toInteriorLocal(wanted,frame);floor=from[1]-eye;
    const count=Math.max(1,Math.ceil(Math.hypot(target[0]-p[0],target[2]-p[2])/.1)),dx=(target[0]-p[0])/count,dz=(target[2]-p[2])/count;
    const step=(x:number,z:number)=>{if(Math.abs(x)>5.85||Math.abs(z)>4.85)return false;const w=fromInteriorLocal([x,0,z],frame);origin.set(w[0],floor+.32*frame.scale,w[2]);ray.set(origin,down);ray.far=.64*frame.scale;const hit=ray.intersectObjects(surfaces,false).find(h=>h.face&&h.face.normal.y>.5);if(!hit)return false;floor=hit.point.y;p=[x,0,z];return true;};

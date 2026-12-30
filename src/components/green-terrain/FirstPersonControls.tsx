@@ -35,6 +35,7 @@ export interface HoveredAgentInfo {
 
 interface FirstPersonControlsProps {
   active: boolean;
+  inputPaused?:boolean;
   movementCamera?: THREE.Camera;
   touchInput?:RefObject<WalkInput>;
   bounds: BuildingBounds;
@@ -72,6 +73,7 @@ const PLAYER_RADIUS = 0.4;
 
 export default function FirstPersonControls({
   active,
+  inputPaused=false,
   movementCamera,
   touchInput,
   bounds,
@@ -94,6 +96,8 @@ export default function FirstPersonControls({
   const camera = movementCamera ?? renderCamera;
 
   const keys = useRef<Record<string, boolean>>({});
+  const paused=useRef(inputPaused);paused.current=inputPaused;
+  useEffect(()=>{if(inputPaused){keys.current={};if(document.pointerLockElement===gl.domElement)document.exitPointerLock()}},[inputPaused,gl]);
   const yaw = useRef(Math.PI);
   const pitch = useRef(0);
   const isLocked = useRef(false);
@@ -146,11 +150,11 @@ export default function FirstPersonControls({
     initialized.current = true;
   }, [active, camera, renderCamera, movementCamera, onHoverAgent,relocation?.key]);
 
-  useEffect(()=>{if(!active)return;return attachTouchLook(gl.domElement,(dx,dy)=>{yaw.current-=dx*SENSITIVITY*1.7;pitch.current=Math.max(-MAX_PITCH,Math.min(MAX_PITCH,pitch.current-dy*SENSITIVITY*1.7));});},[active,gl]);
+  useEffect(()=>{if(!active)return;return attachTouchLook(gl.domElement,(dx,dy)=>{if(paused.current)return;yaw.current-=dx*SENSITIVITY*1.7;pitch.current=Math.max(-MAX_PITCH,Math.min(MAX_PITCH,pitch.current-dy*SENSITIVITY*1.7));});},[active,gl]);
 
   useEffect(() => {
     if (!active) return;
-    if (freeLook) {
+    if (freeLook&&!paused.current) {
       if(!window.matchMedia?.("(pointer: coarse)").matches)gl.domElement.requestPointerLock?.();
     } else {
       if (document.pointerLockElement === gl.domElement) {
@@ -162,11 +166,11 @@ export default function FirstPersonControls({
   useEffect(() => {
     if (!active) return;
 
-    const onKeyDown = (e: KeyboardEvent) => { keys.current[e.code] = true; };
+    const onKeyDown = (e: KeyboardEvent) => { if(!paused.current)keys.current[e.code] = true; };
     const onKeyUp = (e: KeyboardEvent) => { keys.current[e.code] = false; };
 
     const onMouseMove = (e: MouseEvent) => {
-      if (!isLocked.current) return;
+      if (!isLocked.current||paused.current) return;
       yaw.current -= e.movementX * SENSITIVITY;
       pitch.current -= e.movementY * SENSITIVITY;
       pitch.current = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, pitch.current));
@@ -195,7 +199,7 @@ export default function FirstPersonControls({
   }, [active, gl, onFreeLookChange]);
 
   useFrame((_, delta) => {
-    if (!active || !initialized.current) return;
+    if (!active || !initialized.current||paused.current) return;
 
     const euler = new THREE.Euler(pitch.current, yaw.current, 0, "YXZ");
     camera.quaternion.setFromEuler(euler);
