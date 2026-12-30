@@ -5,7 +5,7 @@ import {buildingName,type BuildingNames} from '../../../lib/troo-world/district-
 const X=(x:number)=>320+x*4,Z=(z:number)=>328+z*4;
 const shorten=(s:string)=>s.length>22?s.slice(0,21)+'…':s;
 export default function DistrictPlanMap({names,position,heading,selected,onSelect}:{names:BuildingNames;position:Point;heading:number;selected:string;onSelect:(id:string)=>void}){
- const id=useId(),[focused,setFocused]=useState('');
+ const id=useId(),[focused,setFocused]=useState(''),within=position.x>=DISTRICT_LIMIT.minX&&position.x<=DISTRICT_LIMIT.maxX&&position.z>=DISTRICT_LIMIT.minZ&&position.z<=DISTRICT_LIMIT.maxZ;
  return <svg viewBox="0 0 640 660" className="mx-auto max-h-[680px] w-full rounded-xl bg-[#111d27]" role="group" aria-labelledby={id}>
   <title id={id}>North-up Meridian Boulevard building plan; choose a building to edit its name</title>
   <rect x={X(DISTRICT_LIMIT.minX)} y={Z(DISTRICT_LIMIT.minZ)} width="288" height="568" rx="2" fill="#b8b5a6"/>
@@ -31,9 +31,9 @@ export default function DistrictPlanMap({names,position,heading,selected,onSelec
    </g>;
   })}
   <text transform="translate(311 461) rotate(-90)" fill="#d2d8dd" fontWeight="600" fontSize="9" letterSpacing="1.6">MERIDIAN BOULEVARD</text>
-  <circle cx={X(position.x)} cy={Z(position.z)} r="5.3" fill="#f8ce77" stroke="#fff4d7" strokeWidth="1.6" pointerEvents="none"/>
-  <path d={`M${X(position.x)} ${Z(position.z)}l${-Math.sin(heading)*9} ${-Math.cos(heading)*9}`} stroke="#fff4d7" strokeWidth="2" pointerEvents="none"/>
+  {within&&<><circle cx={X(position.x)} cy={Z(position.z)} r="5.3" fill="#f8ce77" stroke="#fff4d7" strokeWidth="1.6" pointerEvents="none"/>
+  <path d={`M${X(position.x)} ${Z(position.z)}l${-Math.sin(heading)*9} ${-Math.cos(heading)*9}`} stroke="#fff4d7" strokeWidth="2" pointerEvents="none"/></>}
   <text x="320" y="28" textAnchor="middle" fill="#a7bbc4" fontSize="11">NORTH ↑</text>
-  <text x="320" y="637" textAnchor="middle" fill="#a7bbc4" fontSize="11">72 × 142 m · {position.x===SPAWN.x&&position.z===SPAWN.z?'Visitor arrival':'Visitor position'}</text>
+  <text x="320" y="637" textAnchor="middle" fill="#a7bbc4" fontSize="11">72 × 142 m · {!within?'Visitor in expanded city':position.x===SPAWN.x&&position.z===SPAWN.z?'Visitor arrival':'Visitor position'}</text>
  </svg>;
 }

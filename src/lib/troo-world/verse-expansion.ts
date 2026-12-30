@@ -33,11 +33,11 @@ export const LEGACY_TOWN_ROUTE='/troo-town';
 export const EXPANSION_ROADS:readonly {x:number;z:number;w:number;d:number}[]=[
  ...[-197,-117,-42,42,117,197].map(x=>({x,z:64,w:10,d:322})),
  ...[-98,98,162].map(z=>({x:0,z,w:404,d:10})), {x:0,z:220,w:404,d:8},
- ...[-32,32].flatMap(z=>[-121,121].map(x=>({x,z,w:162,d:10}))),
+ ...[-32,32].flatMap(z=>[-119,119].map(x=>({x,z,w:166,d:10}))),
  {x:0,z:-84.5,w:12.8,d:27},{x:0,z:147,w:12.8,d:154},
 ];
 export const MODEL_LIMIT_BYTES=32*1024*1024;
-export const MODEL_MAX_TRIANGLES=180000;
+export const MODEL_MAX_TRIANGLES=200000;
 export const MODEL_MAX_DRAWS=350;
 export const MODEL_MAX_IMAGE_PIXELS=12*1024*1024;
 /** Validate self-contained GLB before decoding, reject unexpected remote requests. */
@@ -66,6 +66,7 @@ export function inspectExpansionGlb(data:ArrayBuffer){
 
 /** Bounded, static LODs exported from the original town assets at their review placements.
  * The full source GLBs and published town remain untouched. */
-export const POPULATED_ASSET_IDS=['airport','smart-trust','seal-maker','nft','recording','sovereign','ai','tax','storefront-a','storefront-b','storefront-c','forest'] as const;
-export const POPULATED_ASSETS=POPULATED_ASSET_IDS.map(id=>({id,url:'/troo-verse/expansion-lod/'+id+'.glb'}));
-export const POPULATED_BUDGET={bytes:9*1024*1024,triangles:110000,draws:260,imagePixels:4*1024*1024,perFileBytes:2*1024*1024} as const;
+export const POPULATED_ASSET_IDS=['airport','center','smart-trust','seal-maker','nft','recording','sovereign','ai','tax','storefront-a','storefront-b','storefront-c','forest'] as const;
+const REFINISHED_ASSETS=new Set<string>(['airport','center','smart-trust','seal-maker','sovereign','ai']);
+export const POPULATED_ASSETS=POPULATED_ASSET_IDS.map(id=>({id,url:'/troo-verse/'+(REFINISHED_ASSETS.has(id)?'expansion-lod-v2':'expansion-lod')+'/'+id+'.glb'}));
+export const POPULATED_BUDGET={bytes:9*1024*1024,triangles:420000,draws:280,imagePixels:4*1024*1024,perFileBytes:3*1024*1024} as const;

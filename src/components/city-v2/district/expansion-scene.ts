@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {EXPANSION_ROADS,PARCELS,POPULATED_ASSETS,POPULATED_BUDGET,inspectExpansionGlb} from '../../../lib/troo-world/verse-expansion';
-export type PreviewSession={dispose:()=>void};
+export type PreviewSession={dispose:()=>void;updateView:(x:number,z:number,overview:boolean)=>void};
 const check=(signal:AbortSignal)=>{if(signal.aborted)throw Error('Review cancelled.');};
 async function readAsset(url:string,signal:AbortSignal,budget:number){
  const response=await fetch(url,{signal,redirect:'error'});
@@ -21,7 +21,9 @@ function resources(root:THREE.Object3D){
 function addExpansionTerrain(group:THREE.Group){
  const batches=new Map<string,{x:number;z:number;w:number;d:number;y:number}[]>();
  function plane(x:number,z:number,w:number,d:number,y:number,color:string){const entries=batches.get(color)??[];entries.push({x,z,w,d,y});batches.set(color,entries);}
- plane(0,3,416,450,-.42,'#56625a');
+ plane(0,3,416,450,-.13,'#56625a');
+ // Paved pedestrian shoulders sit below asphalt, so intersections never get paved over.
+ for(const r of EXPANSION_ROADS)plane(r.x,r.z,r.w+4,r.d+4,-.085,'#a9a69b');
  for(const [i,r] of EXPANSION_ROADS.entries()){
   const level=-.04+i*.0007;plane(r.x,r.z,r.w,r.d,level,'#333c43');
   const horizontal=r.w>r.d,length=horizontal?r.w:r.d;
@@ -42,6 +44,7 @@ function addExpansionTerrain(group:THREE.Group){
  * Never start a second renderer or silently fall back to an empty district. */
 export async function attachPopulatedExpansion(scene:THREE.Scene,signal:AbortSignal,report:(message:string)=>void):Promise<PreviewSession>{
  const group=new THREE.Group();group.name='TROO-VERSE original asset expansion';
+ const models:{model:THREE.Object3D;parcel:(typeof PARCELS)[number]}[]=[];
  let disposed=false,bytes=0,triangles=0,draws=0,pixels=0;
  const dispose=()=>{if(disposed)return;disposed=true;group.removeFromParent();resources(group).dispose();group.clear();};
  const loader=new GLTFLoader();
@@ -51,7 +54,7 @@ export async function attachPopulatedExpansion(scene:THREE.Scene,signal:AbortSig
    const data=await readAsset(asset.url,signal,Math.min(POPULATED_BUDGET.perFileBytes,POPULATED_BUDGET.bytes-bytes));check(signal);
    const info=inspectExpansionGlb(data);bytes+=data.byteLength;triangles+=info.triangles;draws+=info.draws;
    if(bytes>POPULATED_BUDGET.bytes||triangles>POPULATED_BUDGET.triangles||draws>POPULATED_BUDGET.draws)throw Error('Expansion exceeds geometry budget.');
-   const gltf=await loader.parseAsync(data,'');const model=gltf.scene;group.add(model);check(signal);
+   const gltf=await loader.parseAsync(data,'');const model=gltf.scene;group.add(model);models.push({model,parcel});check(signal);
    for(const t of resources(model).textures){const img=t.image,w=img?.width,h=img?.height;if(!Number.isFinite(w)||!Number.isFinite(h)||w<1||h<1||w>512||h>512)throw Error('Expansion texture exceeds dimensions.');pixels+=w*h;}
    if(pixels>POPULATED_BUDGET.imagePixels)throw Error('Expansion exceeds texture budget.');
    if(gltf.animations.length)throw Error('Expansion must use static overview models.');
@@ -61,8 +64,8 @@ export async function attachPopulatedExpansion(scene:THREE.Scene,signal:AbortSig
   }
   check(signal);addExpansionTerrain(group);scene.add(group);
   const sky=scene.getObjectByName('Atmospheric sky');if(sky)sky.scale.setScalar(4);
-  scene.fog=new THREE.Fog('#dfcbb0',260,700);
+  const overviewFog=new THREE.Fog('#dfcbb0',260,700),streetFog=new THREE.Fog('#dfcbb0',118,180);scene.fog=overviewFog;
   report(POPULATED_ASSETS.length+' original model placements loaded together.');
-  return {dispose};
+  return {dispose,updateView(x,z,overview){for(const {model,parcel} of models){const dx=Math.max(0,Math.abs(x-parcel.x)-parcel.w/2),dz=Math.max(0,Math.abs(z-parcel.z)-parcel.d/2);model.visible=overview||Math.hypot(dx,dz)<180;}scene.fog=overview?overviewFog:streetFog;}};
  }catch(e){dispose();throw e;}
 }

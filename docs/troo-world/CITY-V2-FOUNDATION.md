@@ -47,3 +47,35 @@ The independent, administrator-only branch preview now lives at `/troo-verse`; t
 The existing eight buildings keep stable IDs and authoritative meter-scaled footprints. The interactive north-up survey reads exactly those footprints and shows actual visitor position, trees, parked vehicles, entrances, building names and floor counts. A directory supports editing display names, account-scoped local browser persistence, export of a survey snapshot, and validated name restoration. A name change does not replace building geometry, change coordinates, or create/modify business or agent bindings. It is applied to visual signs on the next 3D start. Backup files include the immutable footprints for reference; restoring them only restores validated display names. Local saves are not shared or production publication.
 
 The opt-in single renderer supports first-person walking, orbit drag/zoom around the district, and a collision-constrained third-person follow camera. All camera modes share the walker position and the same scene; orbit mode pauses walking. The follow camera tracks the visitor but does not draw a substitute body: an approved rigged human model remains necessary for actual third-person avatar animation. The user may select a building and travel to its checked sidewalk arrival point once 3D is running. Closed structures remain closed. The safe map works without WebGL. Keep using that map rather than starting the 3D renderer on the computer that experienced a driver panic.
+
+## Expansion mobility and geometry correction
+
+The former expansion was an orbit-only model placement around Meridian, and the vehicle
+road test stopped before its northern intersection. The refinish keeps the original
+TROO Town and production route unchanged. The connected core and expansion asphalt
+rectangles are now the shared vehicle collision network. A conservative full-footprint
+coverage test checks the union of road rectangles, including intersection turns, not
+just the vehicle center. Pedestrian collision uses the entire 410 × 443 m preview
+area and actual placed building envelopes; the directory offers checked exterior
+arrivals. Original service interiors are not migrated by this work. The existing
+administrator-only route and signed-in driving restriction remain unchanged.
+
+Six versioned static models use the original source geometry, preserving material
+boundaries and simplifying by bounded geometric error rather than a fixed global
+triangle count. TROO Center V6 is present for the first time. Smart Trust, AI Studios,
+Sovereign ID, Seal Maker and Airport retain their source silhouettes and signage;
+tower facade glazing is tinted opaque in this preview, and redundant neon glow
+shells/occluded lighting detail are omitted to limit cost. Other seven prepared
+placements remain as before. The original GLBs remain unchanged. The reviewed
+SUV's new body shell has paired symmetric sides, rounded arches, a continuous roof
+and rear hatch, with unchanged animation target nodes and matching parked LOD.
+Speed, acceleration and steering constants are unchanged.
+
+Static expansion geometry totals approximately 396,437 triangles, 251 draws and
+9,173,460 bytes; the geometry cap was raised to 420,000 triangles to avoid destructive
+simplification. Walking/driving culls distant expansion buildings behind distance
+fog; orbit still shows all thirteen placements. Render resolution, frame-rate limit,
+no shadows, opt-in WebGL, context-loss cleanup and map-only warning remain. CPU
+renders of the revised SUV and four main building models and automated scene/road
+tests are not a GPU compatibility guarantee. Do not start WebGL on the computer
+that previously kernel-panicked. No production promotion or database writes.

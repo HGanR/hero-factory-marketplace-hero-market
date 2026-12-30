@@ -1,11 +1,11 @@
 'use client';
 import {useState} from 'react';
-import {BLOCKS,buildingRect} from '../../../lib/troo-world/district-layout';
+import {BLOCKS,buildingRect,type Point} from '../../../lib/troo-world/district-layout';
 import {buildingName,type BuildingNames} from '../../../lib/troo-world/district-plan';
 import {EXPANSION_BOUNDS,EXPANSION_ROADS,PARCELS,SOURCE_TOWN_REVISION,LEGACY_TOWN_ROUTE,POPULATED_ASSETS,type Parcel} from '../../../lib/troo-world/verse-expansion';
 const colors={shared:'#729e96',member:'#bfa474',landmark:'#8199b0'};
 const X=(x:number)=>425+x*1.8,Z=(z:number)=>420+z*1.8;
-export default function ExpansionReview({names,canFocus,onFocus}:{names:BuildingNames;canFocus:boolean;onFocus:(parcel:Parcel)=>void}){
+export default function ExpansionReview({position,heading,names,canFocus,onFocus,onVisit}:{position:Point;heading:number;names:BuildingNames;canFocus:boolean;onFocus:(parcel:Parcel)=>void;onVisit:(parcel:Parcel)=>void}){
  const [id,setId]=useState('airport');
  const parcel=PARCELS.find(p=>p.id===id)!;
  const populated=POPULATED_ASSETS.some(p=>p.id===parcel.id);
@@ -26,14 +26,16 @@ export default function ExpansionReview({names,canFocus,onFocus}:{names:Building
       {p.id==='airport'&&<><rect x={X(-145)} y={Z(-178)} width={290*1.8} height="18" rx="1" fill="#28333a"/><path d={`M${X(-142)} ${Z(-173)}H${X(142)}`} stroke="#f4e3b5" strokeDasharray="15 8" strokeWidth="2"/></>}
       {p.name.split(' ').reduce<string[]>((lines,word)=>{const last=lines[lines.length-1];if(last&&(last+' '+word).length<=15){lines[lines.length-1]=last+' '+word;}else lines.push(word);return lines;},[]).map((line,i,lines)=><text key={i} x={X(p.x)} y={Z(p.z)+(i-(lines.length-1)/2)*13+4} textAnchor="middle" fill="#fff" fontWeight="600" fontSize={p.id==='airport'?17:12}>{line}</text>)}
      </g>})}
+    <circle cx={X(position.x)} cy={Z(position.z)} r="6" fill="#f8ce77" stroke="#fff4d7" strokeWidth="1.6" pointerEvents="none"/><path d={`M${X(position.x)} ${Z(position.z)}l${-Math.sin(heading)*10} ${-Math.cos(heading)*10}`} stroke="#fff4d7" strokeWidth="2" pointerEvents="none"/>
     <text x="425" y="20" textAnchor="middle" fontSize="13" fill="#d9e5ea">NORTH ↑</text>
    </svg>
    <div className="space-y-3"><h3 className="text-lg font-semibold">Building directory</h3><div className="flex flex-wrap gap-2 text-xs"><span className="text-emerald-200">■ Original model / reserved lot</span><span className="text-amber-200">■ Member lot reserved</span><span className="text-sky-200">■ Legacy landmark reserved</span></div>
     <label className="block text-sm">Select a parcel<select value={id} onChange={e=>select(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-600 bg-slate-950 p-2">{PARCELS.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-    <div className="rounded-lg border border-slate-700 p-3"><strong>{parcel.name}</strong><p className="mt-1 text-sm text-slate-300">{parcel.w} × {parcel.d} m review lot</p><p className="mt-2 text-xs text-slate-300">{parcel.kind==='member'?'A published member placement exists in the original town. The lot is reserved; no member model, ownership or identity is copied.':parcel.kind==='landmark'?'Original landmark uses the existing town runtime. Its new parcel is reserved until that renderer is integrated.':populated?'Original model is present in the combined city overview. Interior and service wiring remain in TROO Town.':'Model not yet available; parcel remains reserved.'}</p></div>
-    <button disabled={!canFocus} className="rounded-lg bg-cyan-300 px-4 py-2 font-semibold text-slate-950 disabled:opacity-40" onClick={()=>onFocus(parcel)}>Focus parcel in city preview</button>
+    <div className="rounded-lg border border-slate-700 p-3"><strong>{parcel.name}</strong><p className="mt-1 text-sm text-slate-300">{parcel.w} × {parcel.d} m review lot</p><p className="mt-2 text-xs text-slate-300">{parcel.kind==='member'?'A published member placement exists in the original town. The lot is reserved; no member model, ownership or identity is copied.':parcel.kind==='landmark'?'Original landmark uses the existing town runtime. Its new parcel is reserved until that renderer is integrated.':populated?'Original model is present in the expanded city. Walk to its exterior; interior and service wiring remain in TROO Town.':'Model not yet available; parcel remains reserved.'}</p></div>
+    <button disabled={!canFocus} className="rounded-lg bg-cyan-300 px-4 py-2 font-semibold text-slate-950 disabled:opacity-40" onClick={()=>onFocus(parcel)}>Orbit around parcel</button>
+    <button disabled={!canFocus||!populated} className="rounded-lg border border-cyan-500 px-4 py-2 font-semibold text-cyan-100 disabled:opacity-40" onClick={()=>onVisit(parcel)}>Walk to building</button>
     <a href={LEGACY_TOWN_ROUTE} className="block text-sm text-cyan-300 hover:underline">Visit original TROO Town for existing services →</a>
-    <p className="text-xs text-slate-400">The combined preview loads twelve optimized original placements alongside Meridian. The TROO Center, five legacy landmarks and two member parcels remain reserved. Bus routes, airport operations and property signage remain in the original town.</p>
+    <p className="text-xs text-slate-400">The combined preview loads thirteen original model placements including TROO Center. Five legacy landmarks and two member parcels remain reserved. Bus routes, airport operations and property signage remain in the original town.</p>
    </div>
   </div>
   <p className="text-xs text-slate-400">Do not start WebGL on a device that has experienced a GPU crash. The map is available without GPU initialization. This plan is a versioned private review, not a published city.</p>

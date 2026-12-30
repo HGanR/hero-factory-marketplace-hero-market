@@ -1,13 +1,12 @@
-import {PARKED_CARS,SOLIDS,canStand,type Point} from './district-layout';
-export const SUV_ROUTE='/troo-verse/vehicles/luxury-suv.glb';
-export const SUV_PARKED_ROUTE='/troo-verse/vehicles/luxury-suv-parked.glb';
+import {PARKED_CARS,SOLIDS,type Point} from './district-layout';
+import {canWalkVerse,EXPANSION_SOLIDS,onRoad,roadCovers} from './verse-navigation';
+export const SUV_ROUTE='/troo-verse/vehicles/luxury-suv-v2.glb';
+export const SUV_PARKED_ROUTE='/troo-verse/vehicles/luxury-suv-parked-v2.glb';
 export const SUV_PALETTES=['#162d39','#e9e2d3','#713b3c','#667b79','#1f232d'] as const;
 export const VEHICLE_START_INDEX=0;
 export type VehicleState=Point&{yaw:number;speed:number;steer:number};
 export const DRIVE_START:VehicleState={...PARKED_CARS[VEHICLE_START_INDEX],yaw:Math.PI,speed:0,steer:0};
-/** Preview-only drive test uses the south segment of Meridian, not pedestrian crossings.
- * A conservatively enlarged oriented footprint is tested against the roadway and other cars. */
-export const DRIVE_LIMIT={minX:-6.25,maxX:6.25,minZ:-24,maxZ:68};
+/** Full connected road network, with conservative collision footprint. */
 export function vehicleFootprint(p:VehicleState){
  const c=Math.abs(Math.cos(p.yaw)),s=Math.abs(Math.sin(p.yaw)),hx=c*1.27+s*3.02,hz=s*1.27+c*3.02;
  return {minX:p.x-hx,maxX:p.x+hx,minZ:p.z-hz,maxZ:p.z+hz};
@@ -15,7 +14,7 @@ export function vehicleFootprint(p:VehicleState){
 export function canDriveAt(p:VehicleState,pedestrians:readonly Point[]=[]){
  if(![p.x,p.z,p.yaw,p.speed,p.steer].every(Number.isFinite))return false;
  const b=vehicleFootprint(p);
- if(b.minX<DRIVE_LIMIT.minX||b.maxX>DRIVE_LIMIT.maxX||b.minZ<DRIVE_LIMIT.minZ||b.maxZ>DRIVE_LIMIT.maxZ)return false;
+ if(!roadCovers(b))return false;
  if(PARKED_CARS.some((q,i)=>i!==VEHICLE_START_INDEX&&b.minX<q.x+1.27&&b.maxX>q.x-1.27&&b.minZ<q.z+3.02&&b.maxZ>q.z-3.02))return false;
  return !pedestrians.some(q=>!Number.isFinite(q.x)||!Number.isFinite(q.z)||(q.x>b.minX-.8&&q.x<b.maxX+.8&&q.z>b.minZ-.8&&q.z<b.maxZ+.8));
 }
@@ -32,13 +31,17 @@ export function canEnterVehicle(visitor:Point,car:VehicleState,authenticated:boo
 }
 export function vehicleExit(car:VehicleState){
  if(Math.abs(car.speed)>=.25)return null;
- const side=car.x>=0?1:-1;
- for(const s of [side,-side])for(const dz of [0,1,-1,2,-2,3,-3]){const p={x:s*8.5,z:car.z+dz};if(canStand(p))return p;}
+ // Find the closest safe non-road exit around the car, including horizontal streets.
+ const solids=walkingSolidsWithVehicle(car);
+ for(let radius=2.2;radius<=14;radius+=.6)for(let i=0;i<16;i++){
+  const a=car.yaw+Math.PI/2+(i%2?1:-1)*Math.ceil(i/2)*Math.PI/8,p={x:car.x+Math.sin(a)*radius,z:car.z+Math.cos(a)*radius};
+  if(!onRoad(p)&&canWalkVerse(p,solids))return p;
+ }
  return null;
 }
 
 export function walkingSolidsWithVehicle(car:VehicleState){
  const staticRects=PARKED_CARS.filter((_,i)=>i!==VEHICLE_START_INDEX).map(p=>vehicleFootprint({...p,yaw:0,speed:0,steer:0}));
  const otherSolids=SOLIDS.filter(r=>!PARKED_CARS.some(p=>r.minX===p.x-1.04&&r.maxX===p.x+1.04&&r.minZ===p.z-2.35&&r.maxZ===p.z+2.35));
- return [...otherSolids,...staticRects,vehicleFootprint(car)];
+ return [...otherSolids,...EXPANSION_SOLIDS,...staticRects,vehicleFootprint(car)];
 }

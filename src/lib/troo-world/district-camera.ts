@@ -8,12 +8,12 @@ export function orbitPose(yaw:number,elevation:number,radius:number){
  return {x:Math.sin(yaw)*horizontal,y:r*Math.sin(e),z:Math.cos(yaw)*horizontal,targetX:0,targetY:6,targetZ:0};
 }
 /** Pull the camera forward to avoid passing through facades, walls, parked cars, and world bounds. */
-export function followPose(position:Point,yaw:number,pitch:number) {
- const ground=walkingHeight(position),desired=4.8;
+export function followPose(position:Point,yaw:number,pitch:number, stand:(p:Point)=>boolean=canStand, height:(p:Point)=>number=walkingHeight) {
+ const ground=height(position),desired=4.8;
  let distance=0;
  for(let d=.12;d<=desired;d+=.12){
   const next={x:position.x+Math.sin(yaw)*d,z:position.z+Math.cos(yaw)*d};
-  if(!canStand(next))break;distance=d;
+  if(!stand(next))break;distance=d;
  }
  return {x:position.x+Math.sin(yaw)*distance,y:ground+EYE_HEIGHT+Math.min(1.5,distance*.31),z:position.z+Math.cos(yaw)*distance,targetX:position.x-Math.sin(yaw)*2,targetY:ground+EYE_HEIGHT+Math.tan(bounded(pitch,-.8,.8))*2,targetZ:position.z-Math.cos(yaw)*2,distance};
 }

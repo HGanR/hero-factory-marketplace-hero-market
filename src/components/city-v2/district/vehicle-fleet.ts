@@ -22,7 +22,7 @@ function recolor(root:THREE.Object3D,color:string){
  const replacements=new Map<THREE.Material,THREE.Material>();
  root.traverse(o=>{if(o instanceof THREE.Mesh){const replace=(m:THREE.Material)=>{
  if(!/^(Paint|Upper)$/.test(m.name))return m;
- let next=replacements.get(m);if(!next){next=m.clone();if(next instanceof THREE.MeshStandardMaterial){next.color.set(m.name==='Paint'?color:'#202a30');next.roughness=.26;next.metalness=.52;}replacements.set(m,next);}return next;
+ let next=replacements.get(m);if(!next){next=m.clone();if(next instanceof THREE.MeshStandardMaterial){next.color.set(m.name==='Paint'?color:'#202a30');next.roughness=.32;next.metalness=.34;}replacements.set(m,next);}return next;
  };o.material=Array.isArray(o.material)?o.material.map(replace):replace(o.material);}});
 }
 export type Fleet={enter:()=>Promise<void>;pose:(state:VehicleState,delta:number)=>void;exit:()=>void;door:(open:boolean)=>void;dispose:()=>void};
