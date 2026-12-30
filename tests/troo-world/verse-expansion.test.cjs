@@ -24,7 +24,7 @@ test('all twelve original static models fit their planned parcels and aggregate 
 });
 test('combined city is primary, remains gated and renders only after all original assets load',()=>{
  const page=fs.readFileSync('src/app/troo-verse/page.tsx','utf8');assert.match(page,/if\(!cityBrowserDraftMode\(\)\)redirect\('\/troo-town'\)/);assert.match(page,/actor.admin/);
- const w=fs.readFileSync('src/components/city-v2/district/DistrictWalkthrough.tsx','utf8');assert.match(w,/buildDistrict\(scene,maps,namesRef.current,false\)/);
+ const w=fs.readFileSync('src/components/city-v2/district/DistrictWalkthrough.tsx','utf8');assert.match(w,/buildDistrict\(scene,maps,namesRef.current,false,false\)/);
  assert.ok(w.indexOf('await attachPopulatedExpansion')<w.indexOf('new THREE.WebGLRenderer'));assert.match(w,/useState<CameraMode>\('orbit'\)/);assert.match(w,/Explore populated city in 3D/);assert.match(w,/powerPreference:'low-power'/);assert.match(w,/renderer.setPixelRatio\(1\)/);
  const s=fs.readFileSync('src/components/city-v2/district/expansion-scene.ts','utf8');assert.match(s,/POPULATED_ASSETS.entries\(\)/);assert.match(s,/scene.add\(group\)/);assert.doesNotMatch(s,/new THREE.WebGLRenderer|getDb|POST|PUT|forceContextLoss/);
 });

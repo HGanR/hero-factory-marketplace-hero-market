@@ -21,7 +21,7 @@ type Mat=THREE.MeshStandardMaterial;
 const V=(x:number,y:number,z:number)=>new THREE.Vector3(x,y,z);
 const PI=Math.PI;
 /** Original street geometry. All positions in meters; no terrain/catalog writes. */
-export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly<Record<string,string>>={},includeBackdrop=true){
+export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly<Record<string,string>>={},includeBackdrop=true,includeLegacyCars=true){
  const materials=new Set<THREE.Material>(), geometries=new Set<THREE.BufferGeometry>(), textures=new Set<THREE.Texture>(Object.values(maps));
  const batches=new Map<Mat,Batch>(), materialPeriods=new Map<Mat,[number,number]>();
  const unitBox=new THREE.BoxGeometry(1,1,1).toNonIndexed();
@@ -191,7 +191,7 @@ export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly
   B(black,0,.52,-2.28,.97,.22,.018);for(let i=-2;i<=2;i++)B(metal,0,.52+i*.039,-2.294,.87,.012,.017);
   B(paint,0,.38,-2.23,1.40,.075,.065);B(black,0,.41,2.23,1.48,.11,.10);B(cream,0,.54,2.279,.45,.14,.014);B(dark,0,.545,2.29,.32,.035,.01);
  }
- PARKED_CARS.forEach((p,i)=>car(p.x,p.z,p.x>0?PI:0,i));
+ if(includeLegacyCars)PARKED_CARS.forEach((p,i)=>car(p.x,p.z,p.x>0?PI:0,i));
  // Different massings and facade systems, not eight copies of the same glass wall.
  function building(b:Block){
   const base=new THREE.Matrix4().makeRotationY(b.side*PI/2);base.setPosition(b.side*11,.16,b.z);
