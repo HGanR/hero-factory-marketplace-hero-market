@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BLOCKS, BENCH_POINTS, DOOR_HEIGHT, furnishings, LOBBY, PARKED_CARS, SHELTER, TREE_POINTS, type Block } from '../../../lib/troo-world/district-layout';
 
-import {baseAsset,findPlacement,type Placement,type VerseLayout} from '../../../lib/troo-world/verse-layout';
+import {baseAsset,findPlacement,VERSE_SHELTER,type Placement,type VerseLayout} from '../../../lib/troo-world/verse-layout';
 export function placementMatrix(p:Placement){
  const a=baseAsset(p.id)!;
  return new THREE.Matrix4().makeTranslation(p.x,0,p.z).multiply(new THREE.Matrix4().makeRotationY(p.rotation*Math.PI/180)).multiply(new THREE.Matrix4().makeTranslation(-a.x,0,-a.z));
@@ -94,12 +94,12 @@ export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly
   const g=new THREE.PlaneGeometry(w,h);geometries.add(g);const mesh=new THREE.Mesh(g,m);mesh.position.set(x,y,z);mesh.rotation.y=PI;mesh.updateMatrix();mesh.applyMatrix4(base);scene.add(mesh);
  }
  // Asphalt, curbs, sidewalks and markings use authentic-looking surface maps at a consistent world scale.
- box(ground,0,-.3,0,84,.4,152);box(asphalt,0,-.065,0,12.8,.13,146);box(asphalt,0,-.059,-35,72,.118,12.4);
- for(const s of [-1,1])for(const [z,len] of [[-57,31.6],[19.6,96.8]]){
+ box(ground,0,-.3,0,84,.4,152);if(!layout){box(asphalt,0,-.065,0,12.8,.13,146);box(asphalt,0,-.059,-35,72,.118,12.4);}
+ for(const s of [-1,1])for(const [z,len] of (layout?[[-57,31.6],[.6,58.8],[52,32]]:[[-57,31.6],[19.6,96.8]])){
   box(paving,s*20.9,.07,z,28.4,.18,len);box(curb,s*6.55,.08,z,.3,.16,len);box(white,s*6.25,.009,z,.095,.012,len);
   for(let p=z-len/2+.45;p<z+len/2;p+=1.35)box(charcoal,s*6.55,.157,p,.29,.009,.015);
  }
- for(let z=-69;z<=70;z+=6){if(Math.abs(z+35)<8)continue;box(gold,-.105,.01,z,.09,.014,3.1);box(gold,.105,.01,z,.09,.014,3.1);}
+ for(let z=-69;z<=70;z+=6){if(Math.abs(z+35)<8||(layout&&Math.abs(z-33)<5))continue;box(gold,-.105,.01,z,.09,.014,3.1);box(gold,.105,.01,z,.09,.014,3.1);}
  for(const z of [-42.5,-27.5]){for(let x=-5.5;x<=5.5;x+=1.15)box(white,x,.019,z,.67,.012,3.4);box(white,0,.018,z+(z<-35?-2.2:2.2),12,.01,.13);}
  for(const x of [-7.7,7.7])for(let z=-40.5;z<-29;z+=1.14)box(white,x,.02,z,2.5,.012,.63);
  // Gutter grates, utility covers, curb cuts, and tactile crossing pads.
@@ -310,7 +310,8 @@ export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly
  }
  BLOCKS.filter(b=>!layout||findPlacement(layout,b.id).enabled).forEach(building);
  // Boulevard bus shelter with glass panels, roof overhang and integrated bench.
- const shelterX=(SHELTER.minX+SHELTER.maxX)/2,shelterZ=(SHELTER.minZ+SHELTER.maxZ)/2;
+ const shelter=layout?VERSE_SHELTER:SHELTER;
+ const shelterX=(shelter.minX+shelter.maxX)/2,shelterZ=(shelter.minZ+shelter.maxZ)/2;
  box(stone,shelterX,.21,shelterZ,1.75,.1,4.2);
  for(const sx of [-1,1])for(const sz of [-1,1])rod(dark,V(shelterX+sx*.79,.25,shelterZ+sz*1.92),V(shelterX+sx*.79,2.80,shelterZ+sz*1.92),.052);
  box(dark,shelterX,2.86,shelterZ,1.97,.19,4.45);box(light,shelterX,2.735,shelterZ,.52,.047,2.88);

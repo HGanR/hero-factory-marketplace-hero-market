@@ -29,11 +29,16 @@ export const PARCELS:readonly Parcel[]=[
  p('stadium','Stadium Elyseum',-157,192,'landmark',undefined,1,0,64),
 ] as const;
 export const LEGACY_TOWN_ROUTE='/troo-town';
-/** Road network outside Meridian. Cross streets stop at the existing core edges. */
+/** Public street network: every axis connects to the next district, including the airport ring. */
+export const AIRPORT_HELIPAD={x:172,z:-160,radius:10} as const;
 export const EXPANSION_ROADS:readonly {x:number;z:number;w:number;d:number}[]=[
- ...[-197,-117,-42,42,117,197].map(x=>({x,z:54.5,w:10,d:341})),
+ ...[-197,197].map(x=>({x,z:8.5,w:10,d:433})),
+ ...[-117,-42,42,117].map(x=>({x,z:54.5,w:10,d:341})),
  ...[-116,-98,98,162].map(z=>({x:0,z,w:404,d:10})), {x:0,z:220,w:404,d:8},
- ...[-35,32].flatMap(z=>[-119,119].map(x=>({x,z,w:166,d:10}))),
+ {x:0,z:-208,w:404,d:10},
+ ...[-35,33].flatMap(z=>[-119,119].map(x=>({x,z,w:166,d:10}))),
+ // A human-scale six-meter connection fits the gap between the Meridian buildings.
+ {x:0,z:33,w:84,d:6},
  {x:0,z:-94.5,w:12.8,d:47},{x:0,z:147,w:12.8,d:154},
 ];
 export const MODEL_LIMIT_BYTES=32*1024*1024;

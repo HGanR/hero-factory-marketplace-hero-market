@@ -117,7 +117,7 @@ test('prepared Smart Trust GLB geometry stays intact when a saved transform move
 test('actual expansion renderer uses saved placements and the same asphalt and paving textures as Meridian',async()=>{
  const THREE=require('three'),sceneDep=load('src/components/city-v2/district/district-scene.ts',{'../../../lib/troo-world/district-layout':layout,'../../../lib/troo-world/verse-layout':placed});
  const {GLTFLoader}=await import('three/examples/jsm/loaders/GLTFLoader.js');
- const {attachPopulatedExpansion}=load('src/components/city-v2/district/expansion-scene.ts',{'../../../lib/troo-world/verse-expansion':expansion,'../../../lib/troo-world/verse-layout':placed,'./district-scene':sceneDep,'three/examples/jsm/loaders/GLTFLoader.js':{GLTFLoader}});
+ const {attachPopulatedExpansion}=load('src/components/city-v2/district/expansion-scene.ts',{'../../../lib/troo-world/verse-expansion':expansion,'../../../lib/troo-world/verse-layout':placed,'./district-scene':sceneDep,'../../../lib/troo-world/verse-navigation':nav,'three/examples/jsm/loaders/GLTFLoader.js':{GLTFLoader}});
  const city=placed.updatePlacement(placed.defaultVerseLayout(),'smart-trust',{x:157,z:65,rotation:90});
  const draft=placed.validateVerseLayout({...city,placements:city.placements.map(p=>placed.baseAsset(p.id).kind==='model'&&!['smart-trust','airport'].includes(p.id)?{...p,enabled:false}:p)});
  const originalFetch=global.fetch,requested=[];

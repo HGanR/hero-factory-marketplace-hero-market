@@ -1,8 +1,9 @@
 import {BLOCKS,buildingRect,entryWalls,furnishings,localRect,SHELTER,SOLIDS,PARKED_CARS,SPAWN,type Point,type Rect} from './district-layout';
-import {EXPANSION_BOUNDS,EXPANSION_ROADS,PARCELS,POPULATED_ASSETS} from './verse-expansion';
+import {AIRPORT_HELIPAD,EXPANSION_BOUNDS,EXPANSION_ROADS,PARCELS,POPULATED_ASSETS} from './verse-expansion';
 
 export const CORE_ROADS=[{x:0,z:0,w:12.8,d:146},{x:0,z:-35,w:72,d:12.4}] as const;
-export const ROAD_RECTS=[...CORE_ROADS,...EXPANSION_ROADS].map(r=>({minX:r.x-r.w/2,maxX:r.x+r.w/2,minZ:r.z-r.d/2,maxZ:r.z+r.d/2}));
+export const ROAD_SPECS=[...CORE_ROADS,...EXPANSION_ROADS];
+export const ROAD_RECTS=ROAD_SPECS.map(r=>({minX:r.x-r.w/2,maxX:r.x+r.w/2,minZ:r.z-r.d/2,maxZ:r.z+r.d/2}));
 export const EXPANSION_MODEL_BOUNDS:Readonly<Record<string,Rect>>={
  'forest':{minX:66.0,maxX:90.0,minZ:115.0,maxZ:145.0},
  'nft':{minX:145.76,maxX:168.24,minZ:-75.38,maxZ:-50.62},
@@ -38,7 +39,10 @@ export function transformRect(r:Rect,p:Placement):Rect{
 export function placementRect(p:Placement){return transformRect(baseAsset(p.id)!.bounds,p);}
 export function blockSolids(b:(typeof BLOCKS)[number]):Rect[]{return b.interior?[...entryWalls(b),...furnishings(b).map(f=>localRect(b,f.x,f.z,f.w,f.d))]:[buildingRect(b)];}
 const buildingSolidCount=BLOCKS.reduce((sum,b)=>sum+blockSolids(b).length,0);
-export const STREET_SOLIDS=[SHELTER,...SOLIDS.slice(1+buildingSolidCount).filter(r=>!PARKED_CARS.some(p=>r.minX===p.x-1.04&&r.maxX===p.x+1.04&&r.minZ===p.z-2.35&&r.maxZ===p.z+2.35))];
+// Keep the shelter on the sidewalk rather than in the new cross street.
+export const VERSE_SHELTER={...SHELTER,minZ:SHELTER.minZ+14,maxZ:SHELTER.maxZ+14};
+export const HELIPAD_RESERVE={minX:AIRPORT_HELIPAD.x-11,maxX:AIRPORT_HELIPAD.x+11,minZ:AIRPORT_HELIPAD.z-11,maxZ:AIRPORT_HELIPAD.z+11};
+export const STREET_SOLIDS=[VERSE_SHELTER,...SOLIDS.slice(1+buildingSolidCount).filter(r=>!PARKED_CARS.some(p=>r.minX===p.x-1.04&&r.maxX===p.x+1.04&&r.minZ===p.z-2.35&&r.maxZ===p.z+2.35))];
 export const intersects=(a:Rect,b:Rect,pad=0)=>a.minX<b.maxX+pad&&a.maxX>b.minX-pad&&a.minZ<b.maxZ+pad&&a.maxZ>b.minZ-pad;
 export const inside=(r:Rect,p:Point)=>p.x>=r.minX&&p.x<=r.maxX&&p.z>=r.minZ&&p.z<=r.maxZ;
 export function modelSolids(layout:VerseLayout){
@@ -59,6 +63,7 @@ export function validateVerseLayout(value:unknown):VerseLayout{
   const bounds=placementRect(p),a=baseAsset(p.id)!;
   if(bounds.minX<EXPANSION_BOUNDS.minX+.5||bounds.maxX>EXPANSION_BOUNDS.maxX-.5||bounds.minZ<EXPANSION_BOUNDS.minZ+.5||bounds.maxZ>EXPANSION_BOUNDS.maxZ-.5)throw Error(a.name+' is outside the city.');
   if(ROAD_RECTS.some(r=>intersects(bounds,r,.45)))throw Error(a.name+' would block a street. Choose a clear lot.');
+  if(intersects(bounds,HELIPAD_RESERVE,.5))throw Error(a.name+' would block the airport helipad.');
   if(occupied.some(r=>intersects(bounds,r,.8))||STREET_SOLIDS.some(r=>intersects(bounds,r,.4)))throw Error(a.name+' overlaps another asset or street fixture.');
   if(inside({minX:bounds.minX-1,maxX:bounds.maxX+1,minZ:bounds.minZ-1,maxZ:bounds.maxZ+1},SPAWN))throw Error(a.name+' blocks the visitor arrival.');
   occupied.push(bounds);

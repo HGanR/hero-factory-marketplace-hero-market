@@ -29,8 +29,8 @@ export function roadCovers(b:Rect){
 }
 export function verseWalkingHeight(p:Point,layout:VerseLayout=defaultVerseLayout()){
  if(layout.placements.some(v=>v.enabled&&baseAsset(v.id)?.kind==='core'&&contains(placementRect(v),p)))return .16;
- if(contains(DISTRICT_LIMIT,p))return walkingHeight(p);
  if(onRoad(p))return 0;
+ if(contains(DISTRICT_LIMIT,p))return walkingHeight(p);
  return PARCELS.some(v=>Math.abs(p.x-v.x)<=v.w/2-1&&Math.abs(p.z-v.z)<=v.d/2-1)?0:-.05;
 }
 export function verseSolids(layout:VerseLayout){return [...STREET_SOLIDS,...modelSolids(layout)];}
@@ -57,3 +57,16 @@ export function assetArrival(id:string,layout:VerseLayout,solids:readonly Rect[]
  return null;
 }
 export function parcelArrival(parcel:Parcel,solids:readonly Rect[]=[...SOLIDS,...EXPANSION_SOLIDS],layout:VerseLayout=defaultVerseLayout()){return assetArrival(parcel.id,layout,solids);}
+
+/** Paved pedestrian connector to the actual saved frontage, never a drivable lane. */
+export function buildingWalkway(id:string,layout:VerseLayout):{x:number;z:number;w:number;d:number}|null{
+ const solids=verseSolids(layout),arrival=assetArrival(id,layout,solids);if(!arrival)return null;
+ const candidates=ROAD_RECTS.map(r=>({x:Math.max(r.minX,Math.min(r.maxX,arrival.x)),z:Math.max(r.minZ,Math.min(r.maxZ,arrival.z))})).filter(p=>p.x===arrival.x||p.z===arrival.z).sort((a,b)=>Math.hypot(a.x-arrival.x,a.z-arrival.z)-Math.hypot(b.x-arrival.x,b.z-arrival.z));
+ for(const p of candidates){
+  const len=Math.hypot(p.x-arrival.x,p.z-arrival.z);if(len<.1||len>80)continue;
+  const count=Math.ceil(len/.3);let clear=true;
+  for(let i=0;i<=count;i++){const t=i/count;if(!canWalkVerse({x:p.x+(arrival.x-p.x)*t,z:p.z+(arrival.z-p.z)*t},solids)){clear=false;break;}}
+  if(clear)return {x:(p.x+arrival.x)/2,z:(p.z+arrival.z)/2,w:Math.max(2.1,Math.abs(p.x-arrival.x)+.7),d:Math.max(2.1,Math.abs(p.z-arrival.z)+.7)};
+ }
+ return null;
+}

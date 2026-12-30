@@ -1,10 +1,10 @@
 'use client';
-import {EXPANSION_BOUNDS,PARCELS} from '../../../lib/troo-world/verse-expansion';
+import {AIRPORT_HELIPAD,EXPANSION_BOUNDS,PARCELS} from '../../../lib/troo-world/verse-expansion';
 import {ROAD_RECTS,placementRect,baseAsset,intersects,type VerseLayout} from '../../../lib/troo-world/verse-layout';
 import type {Point} from '../../../lib/troo-world/district-layout';
 import type {BuildingNames} from '../../../lib/troo-world/district-plan';
 const B=EXPANSION_BOUNDS, W=B.maxX-B.minX,H=B.maxZ-B.minZ;
-export default function VerseLayoutMap({layout,selected,names,position,heading=0,onSelect,onPlace}:{layout:VerseLayout;selected:string;names?:BuildingNames;position?:Point;heading?:number;onSelect:(id:string)=>void;onPlace?:(p:Point)=>void}){
+export default function VerseLayoutMap({layout,selected,names,position,heading=0,onSelect,onPlace,route}:{layout:VerseLayout;selected:string;names?:BuildingNames;position?:Point;heading?:number;onSelect:(id:string)=>void;onPlace?:(p:Point)=>void;route?:readonly Point[]}){
  return <svg viewBox={`${B.minX-7} ${B.minZ-7} ${W+14} ${H+14}`} className="w-full max-h-[760px] rounded-xl bg-[#101e29]" aria-label="North-up TROO-VERSE layout" role="group" onClick={e=>{
   if(!onPlace)return;const svg=e.currentTarget,matrix=svg.getScreenCTM();if(!matrix)return;
   const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse());onPlace({x:Math.round(p.x*2)/2,z:Math.round(p.y*2)/2});
@@ -18,6 +18,8 @@ export default function VerseLayoutMap({layout,selected,names,position,heading=0
    <text x={(r.minX+r.maxX)/2} y={(r.minZ+r.maxZ)/2} textAnchor="middle" dominantBaseline="middle" fill="#fff" fontSize={a.id==='airport'?8:Math.min(5.5,(r.maxX-r.minX)*1.5/Math.max(name.length,1))} fontWeight="600" pointerEvents="none">{name}</text>
   </g>})}
   {PARCELS.filter(p=>!p.model&&!layout.placements.some(v=>v.enabled&&intersects(placementRect(v),{minX:p.x-p.w/2,maxX:p.x+p.w/2,minZ:p.z-p.d/2,maxZ:p.z+p.d/2}))).map(p=><text key={p.id} x={p.x} y={p.z} textAnchor="middle" fill="#cfdbd8" fontSize="4.8" pointerEvents="none">{p.name}</text>)}
+  <g pointerEvents="none"><rect x={AIRPORT_HELIPAD.x-10} y={AIRPORT_HELIPAD.z-10} width="20" height="20" rx="1" fill="#344753" stroke="#dce9db" strokeWidth=".7"/><text x={AIRPORT_HELIPAD.x} y={AIRPORT_HELIPAD.z+2.5} textAnchor="middle" fontSize="8" fontWeight="700" fill="#f0f6ef">H</text><text x={AIRPORT_HELIPAD.x} y={AIRPORT_HELIPAD.z+15} textAnchor="middle" fontSize="4.2" fill="#eff7ff">HELIPAD</text></g>
+  {route&&route.length>0&&<polyline points={route.map(p=>p.x+','+p.z).join(' ')} fill="none" stroke="#40f5cf" strokeWidth="2.1" strokeLinejoin="round" pointerEvents="none"/>}
   <text x="0" y={B.minZ+5} fill="#edf7f8" fontSize="5" textAnchor="middle">NORTH ↑</text>
   {position&&<g pointerEvents="none"><circle cx={position.x} cy={position.z} r="2.7" fill="#ffce7b" stroke="#fff" strokeWidth=".7"/><path d={`M${position.x} ${position.z}l${-Math.sin(heading)*5} ${-Math.cos(heading)*5}`} stroke="#fff" strokeWidth="1"/></g>}
  </svg>
