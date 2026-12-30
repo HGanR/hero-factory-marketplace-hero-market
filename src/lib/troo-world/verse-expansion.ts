@@ -1,0 +1,63 @@
+/** Review-only parcel plan based on the public TROO Town layout, revision 49.
+ * No private property identifiers, service configurations, or legacy writes. */
+export const SOURCE_TOWN_REVISION=49;
+export const EXPANSION_BOUNDS={minX:-205,maxX:205,minZ:-218,maxZ:225};
+export type ParcelKind='shared'|'member'|'landmark';
+export type Parcel={id:string;name:string;x:number;z:number;w:number;d:number;kind:ParcelKind;model?:string;scale?:number;yaw?:number};
+const model=(file:string)=>'/models/world-assets/'+file;
+const p=(id:string,name:string,x:number,z:number,kind:ParcelKind,asset?:string,scale=1,yaw=0,w=60,d=48):Parcel=>({id,name,x,z,w,d,kind,...(asset?{model:asset,scale,yaw}:{})});
+export const PARCELS:readonly Parcel[]=[
+ p('airport','TROO Airport',0,-161,'shared',model('airport_cycle_30min.glb'),.15,0,320,100),
+ p('center','TROO Center',-78,-63,'shared',model('TROO_CENTER_V6.glb'),1,Math.PI/2),
+ p('smart-trust','Smart Trust HQ',78,-63,'shared',model('SMART_TRUST_HQ_V5.glb'),1,-Math.PI/2),
+ p('seal-maker','Seal Maker Studios',-157,-63,'shared',model('SEAL_MAKER_STUDIOS_V1.glb'),1,Math.PI/2,64,48),
+ p('nft','NFT Studio',157,-63,'shared',model('NFT_STUDIO_V4.glb'),1,-Math.PI/2,64),
+ p('recording','Recording Studio V9',-78,0,'shared',model('TROO-Studio-V9-Materials.glb'),1.1,Math.PI/2),
+ p('sovereign','Sovereign ID Studio',78,0,'shared',model('TROO_ID_STUDIO_V1.glb'),1.45,-Math.PI/2),
+ p('ai','TROO AI Studios V7',-157,0,'shared',model('TROO_AI_STUDIOS_V7.glb'),1,Math.PI/2,64),
+ p('tax','Tax Preparation Center',157,0,'shared',model('TAX_PREPARATION_CENTER_V1.glb'),1,-Math.PI/2,64),
+ p('storefront-a','Storefront 1',-78,65,'shared',model('storefront-v2/storefront_v2.glb'),.65,Math.PI/2),
+ p('storefront-b','Storefront 2',78,65,'shared',model('storefront-v2/storefront_v2.glb'),.65,-Math.PI/2),
+ p('member-a','Member property 1',-157,65,'member',undefined,1,0,64),
+ p('member-b','Member property 2',157,65,'member',undefined,1,0,64),
+ p('storefront-c','Storefront 3',-78,130,'shared',model('storefront-v3/storefront_v3.glb'),1,Math.PI/2),
+ p('forest','Forest Habitat',78,130,'shared','/models/green-terrain/forest-habitat.glb',1,-Math.PI/2),
+ p('nexus','Nexus Tower',-157,130,'landmark',undefined,1,0,64),
+ p('meridian-tower','Meridian Tower',157,130,'landmark',undefined,1,0,64),
+ p('troothhurtz','Troothhurtz Tower',-78,192,'landmark'),
+ p('veritas','Veritas School',78,192,'landmark'),
+ p('stadium','Stadium Elyseum',-157,192,'landmark',undefined,1,0,64),
+] as const;
+export const LEGACY_TOWN_ROUTE='/troo-town';
+/** Road network outside Meridian. Cross streets stop at the existing core edges. */
+export const EXPANSION_ROADS:readonly {x:number;z:number;w:number;d:number}[]=[
+ ...[-197,-117,-42,42,117,197].map(x=>({x,z:64,w:10,d:322})),
+ ...[-98,98,162].map(z=>({x:0,z,w:404,d:10})), {x:0,z:220,w:404,d:8},
+ ...[-32,32].flatMap(z=>[-121,121].map(x=>({x,z,w:162,d:10}))),
+ {x:0,z:-84.5,w:12.8,d:27},{x:0,z:147,w:12.8,d:154},
+];
+export const MODEL_LIMIT_BYTES=32*1024*1024;
+export const MODEL_MAX_TRIANGLES=180000;
+export const MODEL_MAX_IMAGE_PIXELS=12*1024*1024;
+/** Validate self-contained GLB before decoding, reject unexpected remote requests. */
+export function inspectExpansionGlb(data:ArrayBuffer){
+ if(data.byteLength<20||data.byteLength>MODEL_LIMIT_BYTES)throw Error('Model exceeds the preview size budget.');
+ const h=new DataView(data);if(h.getUint32(0,true)!==0x46546c67||h.getUint32(4,true)!==2||h.getUint32(8,true)!==data.byteLength||h.getUint32(16,true)!==0x4e4f534a)throw Error('Asset is not a valid GLB.');
+ const len=h.getUint32(12,true);if(len>2*1024*1024||len+20>data.byteLength)throw Error('Model metadata exceeds the review budget.');
+ const g=JSON.parse(new TextDecoder().decode(new Uint8Array(data,20,len)));
+ if((g.buffers??[]).some((v:{uri?:unknown})=>v.uri!==undefined)||(g.images??[]).some((v:{uri?:unknown})=>v.uri!==undefined))throw Error('Only self-contained models are allowed.');
+ if((g.images??[]).length>32||(g.nodes??[]).length>3000||(g.materials??[]).length>160)throw Error('Model complexity exceeds the review budget.');
+ if(g.extensionsUsed?.some((e:string)=>/compression|meshopt|draco|basisu/i.test(e)))throw Error('Compressed models need a prepared review export.');
+ let triangles=0;
+ for(const n of g.nodes??[]){
+  if(n.extensions?.EXT_mesh_gpu_instancing)throw Error('Instanced model needs a prepared review export.');
+  if(n.mesh===undefined)continue;
+  for(const prim of g.meshes?.[n.mesh]?.primitives??[]){
+   const count=g.accessors?.[prim.indices??prim.attributes?.POSITION]?.count;
+   if(!Number.isSafeInteger(count)||count<0)throw Error('Invalid mesh budget.');
+   triangles+=prim.mode===undefined||prim.mode===4?count/3:count;
+  }
+  if(triangles>MODEL_MAX_TRIANGLES)throw Error('Model exceeds the triangle budget.');
+ }
+ return {triangles};
+}

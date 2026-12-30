@@ -4,6 +4,8 @@ import {engineRouteActor} from '@/lib/security/engine-route-access';
 import {cityBrowserDraftMode} from '@/lib/troo-world/city-preview-mode';
 import DistrictWalkthrough from '@/components/city-v2/district/DistrictWalkthrough';
 export const dynamic='force-dynamic';
+// Prepared social artwork for the future public route; access remains gated.
+export const metadata={title:'TROO-VERSE | Your World. Your Possibilities.',description:'Explore a new virtual city by TroothHurtz.',openGraph:{title:'TROO-VERSE',description:'Your world. Your possibilities.',url:'https://troothhurtz.app/troo-verse',images:[{url:'https://troothhurtz.app/troo-verse/social.jpg',width:1200,height:630,alt:'TROO-VERSE promotional city concept'}]},twitter:{card:'summary_large_image',title:'TROO-VERSE',description:'Your world. Your possibilities.',images:['https://troothhurtz.app/troo-verse/social.jpg']}};
 /** Separate URL, exact branch and administrator gate; production remains unavailable. */
 export default async function TrooVersePage(){
  if(!cityBrowserDraftMode())redirect('/troo-town');

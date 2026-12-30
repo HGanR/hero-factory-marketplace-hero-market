@@ -5,6 +5,7 @@ import {buildDistrict,loadDistrictMaps,type DistrictMaps} from './district-scene
 import {BLOCKS,buildingArrival,currentInterior,EYE_HEIGHT,moveWalker,SPAWN,WALK_SPEED,walkingHeight} from '../../../lib/troo-world/district-layout';
 
 import DistrictPlanMap from './DistrictPlanMap';
+import ExpansionReview from './ExpansionReview';
 import {buildingName,defaultNames,exportDistrictPlan,parseDistrictPlan,readDistrictPlan,saveDistrictPlan,type BuildingNames} from '../../../lib/troo-world/district-plan';
 import {followPose,orbitPose,ORBIT_START,type CameraMode} from '../../../lib/troo-world/district-camera';
 
@@ -90,6 +91,7 @@ export default function DistrictWalkthrough({storageKey}:{storageKey:string}){
     <p className="text-xs leading-relaxed text-slate-400">Building names are saved locally to this browser and account. Their IDs, coordinates, geometry and business connections are not changed. Keep the exported plan as a backup; shared publication is not enabled.</p>
    </div>
   </section>
+  {!running&&<ExpansionReview names={names}/>}
   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700 bg-[#101d29] p-3"><div className="flex flex-wrap gap-2">{([['orbit','Orbit'],['first','First person'],['third','Third-person camera']] as const).map(([value,label])=><button key={value} className={`${btn} ${mode===value?'border-cyan-300 bg-cyan-950 text-cyan-100':''}`} aria-pressed={mode===value} onClick={()=>chooseMode(value)}>{label}</button>)}</div><p className="text-xs text-slate-300">{mode==='orbit'?'Drag to orbit · scroll to zoom':mode==='third'?'Follow camera only · character model pending':'Walk at human eye level'}</p></div>
   <div className="relative overflow-hidden rounded-2xl border border-cyan-900/80 bg-[#0e1c26] shadow-2xl">
    <div ref={viewport} className={running?'h-[min(69vh,720px)] min-h-[340px] w-full':'hidden'}/>
