@@ -2861,3 +2861,7 @@ export async function completeSkipperCampaignIncomingScan(
     return rejectCompletion();
   }
 }
+
+
+// Shared read-only locked checkpoint normalization; no mutation or authority.
+export { readLockedCheckpoint as readLockedSkipperCampaignIncomingScanCheckpoint };

@@ -16,6 +16,7 @@ import {
 
 import {
   inspectLockedSkipperCampaignIncomingExecutionFence,
+  inspectLockedSkipperInterruptedIncomingFence,
   type CampaignIncomingStage,
 } from "./skipper-campaign-incoming-execution-fence";
 
@@ -123,6 +124,20 @@ inspectLockedSkipperCampaignIncomingScope(
   stage: CampaignIncomingStage,
   signal?: AbortSignal
 ): Promise<SkipperCampaignIncomingScope> {
+  return inspectIncomingScope(transaction, runId, stage, signal, false);
+}
+
+/** Scope evidence only, for the dedicated interrupted-scan transaction. */
+export async function inspectLockedSkipperInterruptedIncomingScope(
+  transaction: IncomingTransaction, runId: string, signal?: AbortSignal
+): Promise<SkipperCampaignIncomingScope> {
+  return inspectIncomingScope(transaction, runId, "incoming_sync", signal, true);
+}
+
+async function inspectIncomingScope(
+  transaction: IncomingTransaction, runId: string, stage: CampaignIncomingStage,
+  signal: AbortSignal | undefined, interrupted: boolean
+): Promise<SkipperCampaignIncomingScope> {
   signal?.throwIfAborted();
 
   if (!incomingScopeEnabled()) {
@@ -166,13 +181,9 @@ inspectLockedSkipperCampaignIncomingScope(
     }
   }
 
-  const fence =
-    await inspectLockedSkipperCampaignIncomingExecutionFence(
-      transaction,
-      runId,
-      stage,
-      signal
-    );
+  const fence = interrupted
+    ? await inspectLockedSkipperInterruptedIncomingFence(transaction, runId, signal)
+    : await inspectLockedSkipperCampaignIncomingExecutionFence(transaction, runId, stage, signal);
 
   assertScopeEnabled();
 

@@ -291,6 +291,16 @@ export async function runSkipperCommercialExecution(
   const runId = await acquireSkipperCommercialExecution(signal);
 
   if (!runId) {
+    // Recovery is a separate incoming-only transaction, not a retry or
+    // an alternative provider route. A later scheduler invocation must
+    // acquire ownership and perform the normal full reconciliation.
+    if (mode === "campaign" && selectedModeEnabled() &&
+        process.env.SKIPPER_CAMPAIGN_INCOMING_RECOVERY_ENABLED === "true") {
+      const { recoverSkipperInterruptedIncomingScan } = await import("./skipper-campaign-incoming-scan-recovery");
+      if (await recoverSkipperInterruptedIncomingScan(signal)) {
+        return { status: "busy" as const, incomingScanRecovered: true as const };
+      }
+    }
     return { status: "busy" as const };
   }
 

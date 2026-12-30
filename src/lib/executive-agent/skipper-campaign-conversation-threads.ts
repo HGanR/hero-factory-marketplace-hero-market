@@ -17,6 +17,7 @@ import {
 
 import {
   inspectLockedSkipperCampaignIncomingScope,
+  inspectLockedSkipperInterruptedIncomingScope,
   type SkipperCampaignIncomingScope,
 } from "./skipper-campaign-incoming-scope";
 
@@ -182,6 +183,22 @@ inspectLockedSkipperCampaignConversationThreads(
   cursor: CampaignConversationCursor | null = null,
   signal?: AbortSignal
 ): Promise<CampaignConversationPage> {
+  return inspectConversationThreads(transaction, runId, cursor, signal, false);
+}
+
+/** Read-only thread association for an interrupted incoming scan.
+ * No provider or independent connection is authorized by this receipt. */
+export async function inspectLockedSkipperInterruptedConversationThreads(
+  transaction: IncomingTransaction, runId: string, cursor: CampaignConversationCursor | null,
+  signal?: AbortSignal
+): Promise<CampaignConversationPage> {
+  return inspectConversationThreads(transaction, runId, cursor, signal, true);
+}
+
+async function inspectConversationThreads(
+  transaction: IncomingTransaction, runId: string, cursor: CampaignConversationCursor | null,
+  signal: AbortSignal | undefined, interrupted: boolean
+): Promise<CampaignConversationPage> {
   signal?.throwIfAborted();
 
   if (!isSkipperAuthorityGeneration(runId)) {
@@ -195,13 +212,9 @@ inspectLockedSkipperCampaignConversationThreads(
   const adminUsername =
     (process.env.ADMIN_USERNAME ?? "").trim();
 
-  const scope =
-    await inspectLockedSkipperCampaignIncomingScope(
-      transaction,
-      runId,
-      "incoming_sync",
-      signal
-    );
+  const scope = interrupted
+    ? await inspectLockedSkipperInterruptedIncomingScope(transaction, runId, signal)
+    : await inspectLockedSkipperCampaignIncomingScope(transaction, runId, "incoming_sync", signal);
 
   signal?.throwIfAborted();
 
