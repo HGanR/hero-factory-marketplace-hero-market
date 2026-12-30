@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useRef} from 'react';
+import {useEffect,useRef,type MutableRefObject} from 'react';
 import {useFrame,useThree} from '@react-three/fiber';
 import * as THREE from 'three';
 import {constrainTownCamera,type TownBox,type Point3} from '@/lib/troo-world/town-collision';
@@ -27,14 +27,14 @@ export function collectTownVolumes(scene:THREE.Object3D,walking=false):TownBox[]
  });
  return boxes;
 }
-export default function TownCameraCollision({active,walking,revision,orbitRef}:{active:boolean;walking:boolean;revision:unknown;orbitRef:React.RefObject<any>}){
- const {camera,scene}=useThree();const previous=useRef<Point3|null>(null),volumes=useRef<TownBox[]>([]),elapsed=useRef(1);
+export default function TownCameraCollision({active,walking,revision,orbitRef,movementCamera,walkingVolumes}:{active:boolean;walking:boolean;revision:unknown;orbitRef:React.RefObject<any>;movementCamera?:THREE.Camera;walkingVolumes?:MutableRefObject<TownBox[]>}){
+ const {camera:renderCamera,scene}=useThree();const camera=walking&&movementCamera?movementCamera:renderCamera;const previous=useRef<Point3|null>(null),volumes=useRef<TownBox[]>([]),elapsed=useRef(1);
  useEffect(()=>{previous.current=null;elapsed.current=1;},[active,walking,revision]);
  // Registered after the outdoor controller. Drei OrbitControls updates at priority -1.
- // Priority zero preserves R3F's automatic render loop.
+ // Walk collision precedes the follow camera; orbit collision still runs after OrbitControls.
  useFrame((_,delta)=>{
   if(!active){previous.current=null;return;}
-  elapsed.current+=delta;if(elapsed.current>=0.25){volumes.current=collectTownVolumes(scene,walking);elapsed.current=0;}
+  elapsed.current+=delta;if(elapsed.current>=0.25){volumes.current=collectTownVolumes(scene,walking);elapsed.current=0;if(walking&&walkingVolumes)walkingVolumes.current=volumes.current;}
   const wanted=camera.position.toArray() as Point3;
   const safe=constrainTownCamera(previous.current??wanted,wanted,volumes.current,walking);
   if(safe.some((v,i)=>Math.abs(v-wanted[i])>1e-7)){
@@ -42,6 +42,6 @@ export default function TownCameraCollision({active,walking,revision,orbitRef}:{
    if(!walking&&orbitRef.current){orbitRef.current.update();camera.position.fromArray(safe);camera.lookAt(orbitRef.current.target);}
   }
   previous.current=safe;
- });
+ }, walking ? -3 : 0);
  return null;
 }

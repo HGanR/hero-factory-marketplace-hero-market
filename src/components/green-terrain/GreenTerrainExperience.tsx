@@ -31,6 +31,8 @@ import { GREEN_WORLD_ID, DEFAULT_BUILDINGS, validateLayout, modelUrl, type Green
 import {admissionEvent,type StadiumEvent} from '@/lib/troo-world/stadium-events';
 import {rotateTownSelection,INTERSECTION_SPAWN,type TownSelection} from "@/lib/troo-world/town-placement";
 import TownPresenceLayer from './TownPresenceLayer';
+import TownWalkingView from './TownWalkingView';
+import type {TownBox,Point3} from '@/lib/troo-world/town-collision';
 import TownEnvironment from "./TownEnvironment";
 import TownRenderQuality from "./TownRenderQuality";
 import TownVoicePanel from './TownVoicePanel';
@@ -686,6 +688,7 @@ interface SceneProps {
   snapToPosition: [number, number, number] | null;
   onSnapComplete: () => void;
   worldFirstPerson: boolean;
+  thirdPerson: boolean;
   touchInput: React.RefObject<WalkInput>;
   presenceView: ReturnType<typeof useTownPresence>;
   eventIdentity?:PresenceIdentity;
@@ -727,7 +730,34 @@ function Scene(props: SceneProps) {
     orbitRef.current.update();
   }, [props.sideViewRequest]);
   const { camera,scene } = useThree();
+  // Keep the two walking positions independent of both the rendered camera and each other.
+  const worldEye=useMemo(()=>camera.clone(),[camera]);
+  const interiorEye=useMemo(()=>camera.clone(),[camera]);
+  const walkingVolumes=useRef<TownBox[]>([]);
+  const showPortrait=useRef(false);
+  const returnToStreet=useRef<{position:Point3;lookAt:Point3}|null>(null);
+  const lastExteriorWalk=useRef(false);
+  const walkingOutside=props.cameraState==="world"&&props.worldFirstPerson&&!props.isEditorMode;
+  const walkingInside=props.cameraState==="inside"&&!props.isEditorMode;
+  const walking=walkingOutside||walkingInside;
+  const eyeCamera=walkingOutside?worldEye:interiorEye;
+  const thirdPerson=props.thirdPerson&&!presenceLocked(props.eventIdentity);
   const insideOffice=props.layout.imports.find(p=>p.elementKey===props.insideOfficeKey);
+  const eyeHeight=walkingOutside?2:props.insideBuilding==="office"&&insideOffice?1.7*insideOffice.scale:props.eventIdentity?eyeHeightFor(props.eventIdentity.pose):1.7;
+  useEffect(()=>{
+    if(props.cameraState==="world"){
+      lastExteriorWalk.current=walkingOutside;
+      return;
+    }
+    if(props.cameraState!=="flying-out"||!props.worldFirstPerson||!thirdPerson||props.isEditorMode)return;
+    // A visitor who entered on foot normally returns to the same spot.
+    // A showroom exit or entry from orbit gets a safe exterior walking arrival.
+    if(lastExteriorWalk.current&&!props.buildingTarget?.exitTarget)return;
+    const id=props.insideBuilding==='stadium'?'stadium-elyseum':props.insideBuilding==='nexus'?'nexus-tower':props.insideBuilding==='meridian'?'meridian-tower':'troothhertz-tower';
+    const frame=props.insideBuilding==='office'?insideOffice:props.layout.buildings[id];
+    const destination=props.buildingTarget?.exitTarget??(frame?showroomExterior(frame,props.insideBuilding==='stadium'):undefined);
+    if(destination)returnToStreet.current={position:destination.position.toArray() as Point3,lookAt:destination.lookAt.toArray() as Point3};
+  },[props.cameraState,props.worldFirstPerson,thirdPerson,props.isEditorMode,props.buildingTarget,props.insideBuilding,props.layout,insideOffice,walkingOutside]);
   const interiorMotion=useMemo(()=>{
     if(props.insideBuilding==='office'&&insideOffice)return officeWalker(insideOffice,()=>scene.getObjectByName('Imported '+insideOffice.elementKey));
     const id=props.insideBuilding==='stadium'?'stadium-elyseum':props.insideBuilding==='nexus'?'nexus-tower':props.insideBuilding==='meridian'?'meridian-tower':'troothhertz-tower';
@@ -774,7 +804,7 @@ function Scene(props: SceneProps) {
       {props.oasisPreview && <><OasisPlatform /><MetropolisRim /></>}
       <TownIntersection/>{!townDiagnostic("ambient")&&<AmbientTown layout={props.layout}/>}
       {props.insideBuilding !== "stadium" && <Suspense fallback={null}><NeonBulletExpress width={props.layout.ambient.railWidth} depth={props.layout.ambient.railLength} x={props.layout.ambient.railX} z={props.layout.ambient.railZ} speed={props.layout.ambient.railSpeed}/></Suspense>}
-      <ImportedTownModels roads={props.layout.objects} onEnterBuilding={props.cameraState==="world"?props.onEnterOffice:undefined} selectedAirportKey={props.selectedAirportKey} selectedAirportPart={props.selectedAirportPart} onSelectAirport={props.onSelectAirport} editorMode={props.isEditorMode} placements={props.layout.imports.filter(p=>(props.oasisPreview||p.position[1]<OASIS_HEIGHT)&&!townDiagnostic("imports")&&!(townDiagnostic("bus")&&p.glbUrl.split(/[?#]/)[0]==="/models/green-terrain/troo-transit-bus.glb"))} onFocusAirport={props.onFocusAirport} canFocusAirport={props.cameraState==="world"}/>
+      <ImportedTownModels visitorCamera={walking?eyeCamera:undefined} roads={props.layout.objects} onEnterBuilding={props.cameraState==="world"?props.onEnterOffice:undefined} selectedAirportKey={props.selectedAirportKey} selectedAirportPart={props.selectedAirportPart} onSelectAirport={props.onSelectAirport} editorMode={props.isEditorMode} placements={props.layout.imports.filter(p=>(props.oasisPreview||p.position[1]<OASIS_HEIGHT)&&!townDiagnostic("imports")&&!(townDiagnostic("bus")&&p.glbUrl.split(/[?#]/)[0]==="/models/green-terrain/troo-transit-bus.glb"))} onFocusAirport={props.onFocusAirport} canFocusAirport={props.cameraState==="world"}/>
       {Object.entries(props.layout.buildings).filter(([,frame])=>frame.visible).map(([id,frame])=><group key={'interior-'+id} position={frame.position} rotation={[0,frame.rotationY,0]} scale={frame.scale}><BuildingInteriorLayer value={frame.interior} allowPosition/>{props.isEditorMode&&(({'nexus-tower':props.nexusSelected,'meridian-tower':props.meridianSelected,'troothhertz-tower':props.troothhertzSelected,'stadium-elyseum':props.stadiumSelected,'veritas-school':props.veritasSelected} as Record<string,boolean>)[id])&&<mesh name={'Building selection ring '+id} position={[0,.12,0]} rotation={[-Math.PI/2,0,0]} raycast={()=>{}}><ringGeometry args={[id==='stadium-elyseum'?74:id==='veritas-school'?38:14,id==='stadium-elyseum'?74.5:id==='veritas-school'?38.5:14.3,96]}/><meshBasicMaterial color="#ffdd44" transparent opacity={.85} side={THREE.DoubleSide} depthWrite={false}/></mesh>}</group>)}
       {/* Bridges connecting TROO CENTER to N/S/E/W plains */}
       <Bridge start={[0, 0, 0]} end={[0, 0, -200]} />
@@ -1028,6 +1058,7 @@ function Scene(props: SceneProps) {
       <FirstPersonControls
         touchInput={props.touchInput}
         active={props.cameraState === "inside"}
+        movementCamera={props.isEditorMode?undefined:interiorEye}
         bounds={props.insideBuilding === "office"&&insideOffice?{minX:insideOffice.position[0]-20*insideOffice.scale,maxX:insideOffice.position[0]+20*insideOffice.scale,minZ:insideOffice.position[2]-20*insideOffice.scale,maxZ:insideOffice.position[2]+20*insideOffice.scale,floorY:insideOffice.position[1]+.45*insideOffice.scale}:props.insideBuilding === "nexus" ? {
           minX: props.nexusPos[0] - 5.5, maxX: props.nexusPos[0] + 5.5,
           minZ: props.nexusPos[2] - 4.5, maxZ: props.nexusPos[2] + 5.5,
@@ -1084,7 +1115,9 @@ function Scene(props: SceneProps) {
       {/* World first-person controls (when in world view and first-person mode enabled) */}
       <WorldFirstPersonControls
         touchInput={props.touchInput}
-        active={props.worldFirstPerson && props.cameraState === "world" && !props.isEditorMode}
+        active={walkingOutside}
+        movementCamera={worldEye}
+        resumeAt={returnToStreet}
         freeLook={props.worldFreeLook}
         onFreeLookChange={props.onWorldFreeLookChange}
         terrainBounds={{ minX: -199, maxX: 199, minZ: -199, maxZ: 199 }}
@@ -1101,8 +1134,9 @@ function Scene(props: SceneProps) {
         target={[0,0,0]}
         enableDamping={false}
       />
-      {!townDiagnostic("presence")&&<TownPresenceLayer active={!props.isEditorMode} trackCamera={(props.worldFirstPerson&&props.cameraState==='world')||props.cameraState==='inside'} cameraEyeHeight={props.cameraState==='world'?2:props.insideBuilding==='office'&&insideOffice?1.7*insideOffice.scale:1.7} selfPortraitUrl={props.presenceView.profile?.portraitUrl} avatar={props.eventIdentity?.avatar??props.presenceView.profile?.avatar} pose={props.presenceView.pose} peers={props.presenceView.peers} fixed={presenceLocked(props.eventIdentity)?props.eventIdentity:undefined} onSelectPeer={props.eventIdentity?.role==='host'?props.presenceView.selectPeer:undefined} zone={props.eventIdentity?.pose.zone??(props.cameraState==='inside'?(props.insideBuilding==='office'?'office:'+(props.insideOfficeKey??'office').replace(/[^a-zA-Z0-9_-]/g,'_'):props.insideBuilding??'world'):'world')}/>}
-      <TownCameraCollision active={props.cameraState === "world"} walking={props.worldFirstPerson && !props.isEditorMode} revision={props.layout} orbitRef={orbitRef}/>
+      <TownCameraCollision active={props.cameraState === "world"} walking={walkingOutside} revision={props.layout} orbitRef={orbitRef} movementCamera={worldEye} walkingVolumes={walkingVolumes}/>
+      <TownWalkingView active={walking} thirdPerson={thirdPerson} eyeCamera={eyeCamera} eyeHeight={eyeHeight} inside={walkingInside} volumes={walkingVolumes} interiorKey={props.insideBuilding==='stadium'?'stadium-elyseum':props.insideBuilding==='nexus'?'nexus-tower':props.insideBuilding==='meridian'?'meridian-tower':'troothhertz-tower'} officeKey={props.insideBuilding==='office'?props.insideOfficeKey:undefined} showPortrait={showPortrait}/>
+      {!townDiagnostic("presence")&&<TownPresenceLayer active={!props.isEditorMode} trackCamera={walking} eyeCamera={walking?eyeCamera:undefined} cameraEyeHeight={eyeHeight} thirdPerson={thirdPerson&&walking} showPortrait={showPortrait} transitioning={props.cameraState==="flying-in"||props.cameraState==="flying-out"} selfPortraitUrl={props.presenceView.profile?.portraitUrl} avatar={props.eventIdentity?.avatar??props.presenceView.profile?.avatar} pose={props.presenceView.pose} peers={props.presenceView.peers} fixed={presenceLocked(props.eventIdentity)?props.eventIdentity:undefined} onSelectPeer={props.eventIdentity?.role==='host'?props.presenceView.selectPeer:undefined} zone={props.eventIdentity?.pose.zone??(props.cameraState==='inside'?(props.insideBuilding==='office'?'office:'+(props.insideOfficeKey??'office').replace(/[^a-zA-Z0-9_-]/g,'_'):props.insideBuilding??'world'):'world')}/>}
     </>
   );
 }
@@ -1351,6 +1385,7 @@ export default function GreenTerrainExperience({readOnly=false,initialLayoutRequ
   const [eventConnection,setEventConnection]=useState<EventConnection|null>(null);
   const touchInput=useRef<WalkInput>({forward:0,strafe:0});
   const [worldFirstPerson, setWorldFirstPerson] = useState(false);
+  const [thirdPerson, setThirdPerson] = useState(false);
   const [worldFreeLook, setWorldFreeLook] = useState(false);
   const presenceView=useTownPresence(!isEditorMode,eventConnection,readOnly);
 
@@ -1615,12 +1650,15 @@ export default function GreenTerrainExperience({readOnly=false,initialLayoutRequ
     setTroothhertzSelected(false);
     setStadiumSelected(false);
     setVeritasSelected(false);
-    if(buildingTarget?.exitTarget){
+    if(thirdPerson&&!isEditorMode&&!presenceLocked(eventConnection?presenceView.identity:undefined)){
+      setWorldFirstPerson(true);
+      setWorldFreeLook(false);
+    }else if(buildingTarget?.exitTarget){
       setWorldFirstPerson(false);
       setWorldFreeLook(false);
     }
     setCameraState("flying-out");
-  }, [buildingTarget]);
+  }, [buildingTarget,thirdPerson,isEditorMode,eventConnection,presenceView.identity]);
 
   const handleViewNexusAgents = useCallback(() => {
     setShowNexusPanel(true);
@@ -2058,6 +2096,7 @@ export default function GreenTerrainExperience({readOnly=false,initialLayoutRequ
           presenceView={presenceView}
           eventIdentity={eventConnection?presenceView.identity:undefined}
           worldFirstPerson={worldFirstPerson}
+          thirdPerson={thirdPerson}
           worldFreeLook={worldFreeLook}
           onWorldFreeLookChange={setWorldFreeLook}
         />
@@ -2242,42 +2281,27 @@ export default function GreenTerrainExperience({readOnly=false,initialLayoutRequ
           🌲 {trees.length} · 🏢 Nexus · 🏙️ Meridian · 🏫 Veritas · 📦 {placedObjects.length}
         </div>
 
-        {/* First-person toggle (only in world view, not editor mode) */}
-        {cameraState === "world" && !isEditorMode && (
-          <div style={{
-            position: "absolute", top: 60, right: 18,
-            pointerEvents: "auto",
-          }}>
-            <button
-              onClick={() => {
-                setWorldFirstPerson(prev => !prev);
-                if (worldFirstPerson) {
-                  setWorldFreeLook(false);
+        {/* Camera selection stays available inside buildings; walking controls are shared. */}
+        {!isEditorMode&&(cameraState==="world"||cameraState==="inside")&&!presenceLocked(eventConnection?presenceView.identity:undefined)&&(
+          <div style={{position:"absolute",top:cameraState==="inside"?78:60,right:18,pointerEvents:"auto",display:"flex",gap:6,alignItems:"center"}}>
+            <select
+              aria-label="Camera view"
+              value={cameraState==="world"&&!worldFirstPerson?"orbit":thirdPerson?"third":"first"}
+              onChange={e=>{
+                const mode=e.target.value;
+                if(cameraState==="world"){
+                  setWorldFirstPerson(mode!=="orbit");
+                  if(mode==="orbit")setWorldFreeLook(false);
                 }
+                if(mode!=="orbit")setThirdPerson(mode==="third");
               }}
-              style={{
-                background: worldFirstPerson 
-                  ? "linear-gradient(135deg, rgba(42,111,189,0.9), rgba(30,80,150,0.9))"
-                  : "rgba(10,20,40,0.75)",
-                backdropFilter: "blur(6px)",
-                border: worldFirstPerson 
-                  ? "1px solid rgba(90,159,212,0.7)"
-                  : "1px solid rgba(255,255,255,0.12)",
-                borderRadius: 8,
-                padding: "8px 14px",
-                color: worldFirstPerson ? "#fff" : "rgba(255,255,255,0.85)",
-                fontFamily: "system-ui, sans-serif",
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-              }}
+              style={{background:"rgba(10,20,40,0.88)",backdropFilter:"blur(8px)",border:"1px solid rgba(90,159,212,0.7)",borderRadius:8,padding:"8px 10px",color:"#d8edff",fontFamily:"system-ui, sans-serif",fontSize:12,fontWeight:600,cursor:"pointer"}}
             >
-              <span>{worldFirstPerson ? "🚶" : "👁️"}</span>
-              {worldFirstPerson ? "First Person" : "Orbit View"}
-            </button>
+              {cameraState==="world"&&<option value="orbit">Orbit View</option>}
+              <option value="first">First Person</option>
+              <option value="third">Third Person</option>
+            </select>
+            {cameraState==="world"&&worldFirstPerson&&<button type="button" aria-pressed={worldFreeLook} onClick={()=>setWorldFreeLook(v=>!v)} style={{background:"rgba(10,20,40,0.88)",border:"1px solid rgba(90,159,212,0.7)",borderRadius:8,padding:"8px 10px",color:"#d8edff",fontSize:12,fontWeight:600,cursor:"pointer"}}>{worldFreeLook?"Free Look ON":"Free Look"}</button>}
           </div>
         )}
 

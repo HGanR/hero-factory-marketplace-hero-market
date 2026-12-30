@@ -35,6 +35,7 @@ export interface HoveredAgentInfo {
 
 interface FirstPersonControlsProps {
   active: boolean;
+  movementCamera?: THREE.Camera;
   touchInput?:RefObject<WalkInput>;
   bounds: BuildingBounds;
   freeLook: boolean;
@@ -71,6 +72,7 @@ const PLAYER_RADIUS = 0.4;
 
 export default function FirstPersonControls({
   active,
+  movementCamera,
   touchInput,
   bounds,
   freeLook,
@@ -88,7 +90,8 @@ export default function FirstPersonControls({
   movementScale=1,
   relocation,
 }: FirstPersonControlsProps) {
-  const { camera, scene, gl } = useThree();
+  const { camera: renderCamera, scene, gl } = useThree();
+  const camera = movementCamera ?? renderCamera;
 
   const keys = useRef<Record<string, boolean>>({});
   const yaw = useRef(Math.PI);
@@ -134,13 +137,14 @@ export default function FirstPersonControls({
       lastHoveredAgentId.current = null;
       return;
     }
+    if(!initialized.current&&movementCamera){camera.position.copy(renderCamera.position);camera.quaternion.copy(renderCamera.quaternion);}
     if(relocation&&lastRelocation.current!==relocation.key){lastRelocation.current=relocation.key;camera.position.fromArray(relocation.position);camera.lookAt(...relocation.lookAt);targetEyeY.current=null;isLerpingFloor.current=false;}
     const euler = new THREE.Euler().setFromQuaternion(camera.quaternion, "YXZ");
     yaw.current = euler.y;
     pitch.current = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, euler.x));
     currentEyeY.current = camera.position.y;
     initialized.current = true;
-  }, [active, camera, onHoverAgent,relocation?.key]);
+  }, [active, camera, renderCamera, movementCamera, onHoverAgent,relocation?.key]);
 
   useEffect(()=>{if(!active)return;return attachTouchLook(gl.domElement,(dx,dy)=>{yaw.current-=dx*SENSITIVITY*1.7;pitch.current=Math.max(-MAX_PITCH,Math.min(MAX_PITCH,pitch.current-dy*SENSITIVITY*1.7));});},[active,gl]);
 
@@ -308,6 +312,7 @@ export default function FirstPersonControls({
     }
 
     if (onHoverAgent) {
+      camera.updateMatrixWorld(true);
       _raycaster.setFromCamera(_center, camera);
       _raycaster.far = AGENT_RAYCAST_DISTANCE;
 
@@ -332,7 +337,7 @@ export default function FirstPersonControls({
         onHoverAgent(foundAgent);
       }
     }
-  });
+  }, -4);
 
   return null;
 }
