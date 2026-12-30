@@ -1191,7 +1191,20 @@ function TownLoadingBar({layoutPending=false,portal=false}:{layoutPending?:boole
   </div>;
 }
 
-export default function GreenTerrainExperience({readOnly=false,initialLayoutRequest}:{readOnly?:boolean;initialLayoutRequest?:TownLayoutRequest}) {
+function TownGraphicsWatch({onFailure}:{onFailure:()=>void}){
+ const {gl}=useThree();
+ useEffect(()=>{
+  const canvas=gl.domElement;
+  const lost=()=>onFailure();
+  canvas.addEventListener('webglcontextlost',lost);
+  if(gl.getContext().isContextLost())onFailure();
+  return()=>canvas.removeEventListener('webglcontextlost',lost);
+ },[gl,onFailure]);
+ return null;
+}
+export default function GreenTerrainExperience({readOnly=false,initialLayoutRequest,graphicsProfile='standard',onGraphicsReady,onGraphicsFailure}:{readOnly?:boolean;initialLayoutRequest?:TownLayoutRequest;graphicsProfile?:'standard'|'low';onGraphicsReady?:()=>void;onGraphicsFailure?:()=>void}) {
+  const lowGraphics=readOnly&&graphicsProfile==='low';
+
   const [presentation,setPresentation]=useState<GreenLayout['buildings']>(()=>structuredClone(DEFAULT_BUILDINGS));
   const [stadium,setStadium]=useState<GreenLayout['stadium']>();
   const [admission,setAdmission]=useState<StadiumEvent|null>(null);
@@ -1542,6 +1555,7 @@ export default function GreenTerrainExperience({readOnly=false,initialLayoutRequ
   const [progressiveImports]=useState(()=>readOnly&&typeof window!=="undefined"&&!new URLSearchParams(window.location.search).has("destination"));
   const [portalSceneCreated,setPortalSceneCreated]=useState(false);
   const portalAssets=useProgress();
+  useEffect(()=>{if(readOnly&&portalComplete)onGraphicsReady?.()},[readOnly,portalComplete,onGraphicsReady]);
 
   useEffect(()=>{
     if(!readOnly||portalComplete||!layoutReady||
@@ -1978,18 +1992,19 @@ export default function GreenTerrainExperience({readOnly=false,initialLayoutRequ
     <div style={{ width: "100vw", height: "100dvh", background: "#6ab8d4", position: "relative", overflow: "hidden" }}>
       {layoutError&&<div role="status" style={{position:'absolute',top:12,left:12,right:12,zIndex:400,padding:12,background:'#102030',color:'white'}}>Could not refresh the saved town. The last loaded layout remains visible. <button type="button" onClick={retryLayout}>Retry refresh</button></div>}
       <Canvas
-        shadows
+        shadows={!lowGraphics}
         onPointerMissed={()=>{if(cameraState!=="world" || isEditorMode)return;setNexusSelected(false);setMeridianSelected(false);setTroothhertzSelected(false);setStadiumSelected(false);setVeritasSelected(false);setSelectedAirportKey(null);}}
         camera={{ position: [0, 28, 65], fov: 55, near: 0.1, far: 1200 }}
-        gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.85 }}
+        gl={{ antialias: !lowGraphics, powerPreference: lowGraphics?"low-power":"default", failIfMajorPerformanceCaveat: lowGraphics, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.85 }}
         scene={{ background: new THREE.Color("#6ab8d4") }}
-        dpr={[1, 1.5]}
+        dpr={lowGraphics?1:[1, 1.5]}
         style={{ position: "absolute", inset: 0, touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}
       >
         {readOnly&&!portalComplete&&(
           <PortalFirstFrame onReady={()=>setPortalSceneCreated(true)}/>
         )}
-        <TownRenderQuality enhanced={readOnly&&!townDiagnostic("post")} />
+        {readOnly&&onGraphicsFailure&&<TownGraphicsWatch onFailure={onGraphicsFailure}/>}
+        {!lowGraphics&&<TownRenderQuality enhanced={readOnly&&!townDiagnostic("post")} />}
         <Scene
           oasisPreview={oasisPreview}
           activeTier={activeTier}
