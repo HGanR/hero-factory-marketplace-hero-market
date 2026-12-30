@@ -9,12 +9,10 @@
 
 "use client";
 import TownIntersection from './TownIntersection';
-import PropertyAgentAssignmentEditor from "./PropertyAgentAssignmentEditor";
 import PropertyListings from "./PropertyListings";
 import { OasisPlatform, MetropolisRim, OASIS_HEIGHT, type WorldTier } from "./OasisTier";
 
 import {moveAirportPart,airportPartOrigin,type AirportPartId} from '@/lib/troo-world/airport-parts';
-import BuildingInteriorEditor from '../world-editor/BuildingInteriorEditor';
 import BuildingInteriorLayer from '../world-viewer/BuildingInteriorLayer';
 import {officeEntry,officeWalker,isOffice,isRecordingStudio,isStudioV9,isSovereignID,importedBuildingName,BUILDING_NAMES} from '@/lib/troo-world/office-building';
 import {sovereignIDExterior} from "@/lib/troo-world/sovereign-id-navigation";
@@ -31,7 +29,6 @@ import * as THREE from "three";
 import dynamic from "next/dynamic";
 import { GREEN_WORLD_ID, DEFAULT_BUILDINGS, validateLayout, modelUrl, type GreenLayout, type BuildingId, type BuildingState } from "@/lib/troo-world/green-terrain-layout";
 import {admissionEvent,type StadiumEvent} from '@/lib/troo-world/stadium-events';
-import SelectionRotationControls from "./SelectionRotationControls";
 import {rotateTownSelection,INTERSECTION_SPAWN,type TownSelection} from "@/lib/troo-world/town-placement";
 import TownPresenceLayer from './TownPresenceLayer';
 import TownEnvironment from "./TownEnvironment";
@@ -44,16 +41,11 @@ import type {WalkInput} from "@/lib/troo-world/touch-navigation";
 import AmbientTown from "@/components/green-terrain/AmbientTown";
 import {AIRPORT,isAirport,placeAirport,airportView,type ImportedPlacement} from '@/lib/troo-world/airport';
 import {TERRAIN_LIBRARY_ASSETS,placeTerrainLibraryAsset} from '@/lib/troo-world/terrain-library';
-import AirportRoutesEditor from '@/components/green-terrain/AirportRoutesEditor';
-import InteractionController from './TownEditorInteraction';
 import ImportedTownModels from "@/components/green-terrain/ImportedTownModels";
 import { WorldObjectRenderer, type WorldObjectType } from "@/components/green-terrain/WorldObjects";
 import { useSavedTownLayout } from "./useSavedTownLayout";
-import WorldManagementUI from "@/components/green-terrain/WorldManagementUI";
-import BuildingInfoPanel from "@/components/green-terrain/BuildingInfoPanel";
-import TroothhertzInfoPanel from "@/components/green-terrain/TroothhertzInfoPanel";
-import PropertyVisitorChat from "./PropertyVisitorChat";
-import AgentChatPanel from "@/components/green-terrain/AgentChatPanel";
+import type { TownLayoutRequest } from "./town-layout-request";
+import { FLAT_RADIUS, PLAIN_CENTERS, terrainHeight } from "@/lib/troo-world/terrain-height";
 import { TROOTHHERTZ_AGENTS, type TroothAgent } from "@/components/green-terrain/TroothhertzTower";
 import CameraController, { type CameraState, type BuildingTarget, type PlainTarget } from "@/components/green-terrain/CameraController";
 import FirstPersonControls, { type BuildingBounds, type HoveredAgentInfo, type CollisionBox } from "@/components/green-terrain/FirstPersonControls";
@@ -65,60 +57,24 @@ import SeatedAgent from "@/components/green-terrain/SeatedAgent";
 import type { AgentData } from "@/data/greenTerrainBuildingData";
 import { BUILDING_CONFIG, getAgentsByFloor } from "@/data/greenTerrainBuildingData";
 
+// Keep editor tools and on-demand panels out of the public viewer's initial bundle.
+const PropertyAgentAssignmentEditor = dynamic(() => import("./PropertyAgentAssignmentEditor"), {ssr:false});
+const BuildingInteriorEditor = dynamic(() => import("../world-editor/BuildingInteriorEditor"), {ssr:false});
+const SelectionRotationControls = dynamic(() => import("./SelectionRotationControls"), {ssr:false});
+const AirportRoutesEditor = dynamic(() => import("./AirportRoutesEditor"), {ssr:false});
+const WorldManagementUI = dynamic(() => import("./WorldManagementUI"), {ssr:false});
+const BuildingInfoPanel = dynamic(() => import("./BuildingInfoPanel"), {ssr:false});
+const TroothhertzInfoPanel = dynamic(() => import("./TroothhertzInfoPanel"), {ssr:false});
+const PropertyVisitorChat = dynamic(() => import("./PropertyVisitorChat"), {ssr:false});
+const AgentChatPanel = dynamic(() => import("./AgentChatPanel"), {ssr:false});
+const InteractionController = lazy(() => import('./TownEditorInteraction'));
+
 const StadiumAdmission = dynamic(() => import('./StadiumAdmission'), {ssr:false});
 const CorporateBuilding = lazy(() => import("@/components/green-terrain/CorporateBuilding"));
 const MeridianTower = lazy(() => import("@/components/green-terrain/MeridianTower"));
 const TroothhertzTower = lazy(() => import("@/components/green-terrain/TroothhertzTower"));
 const StadiumElyseum = lazy(() => import("@/components/green-terrain/StadiumElyseum"));
 const VeritasSchool = lazy(() => import("@/components/green-terrain/VeritasSchool"));
-
-// ─── Terrain helpers ──────────────────────────────────────────────────────────
-function fade(t: number) { return t * t * t * (t * (t * 6 - 15) + 10); }
-function lerpN(a: number, b: number, t: number) { return a + t * (b - a); }
-function grad(h: number, x: number, y: number) { const u = (h & 2) ? -x : x, v = (h & 1) ? -y : y; return u + v; }
-const _p = new Uint8Array(512);
-(() => {
-  const s = Array.from({ length: 256 }, (_, i) => i);
-  let seed = 42;
-  for (let i = 255; i > 0; i--) { seed = (seed * 1664525 + 1013904223) & 0xffffffff; const j = Math.abs(seed) % (i + 1); [s[i], s[j]] = [s[j], s[i]]; }
-  for (let i = 0; i < 512; i++) _p[i] = s[i & 255];
-})();
-function noise2(x: number, y: number) {
-  const X = Math.floor(x) & 255, Y = Math.floor(y) & 255;
-  const xf = x - Math.floor(x), yf = y - Math.floor(y);
-  const u = fade(xf), v = fade(yf);
-  return lerpN(lerpN(grad(_p[_p[X]+Y],xf,yf),grad(_p[_p[X+1]+Y],xf-1,yf),u),lerpN(grad(_p[_p[X]+Y+1],xf,yf-1),grad(_p[_p[X+1]+Y+1],xf-1,yf-1),u),v);
-}
-function fbm(x: number, y: number, o = 5) { let v=0,a=0.5,f=1,m=0; for(let i=0;i<o;i++){v+=noise2(x*f,y*f)*a;m+=a;a*=0.5;f*=2;} return v/m; }
-const FLAT_RADIUS = 120;
-// Center City (0,0) + 4 plains further out so they feel like distinct areas (not edge of center)
-const PLAIN_CENTERS: [number, number][] = [[0, 0], [0, -95], [0, 95], [95, 0], [-95, 0]];
-
-function terrainHeight(x: number, z: number, stadiumDepress?: { pos: [number,number,number]; radius: number; depth: number }) {
-  const nx = x / 200 + 0.5, nz = z / 200 + 0.5;
-  let h = fbm(nx * 3, nz * 3) * 8 + fbm(nx * 7, nz * 7) * 2;
-  let minD = Infinity;
-  for (const [cx, cz] of PLAIN_CENTERS) {
-    const d = Math.sqrt((x - cx) ** 2 + (z - cz) ** 2);
-    minD = Math.min(minD, d);
-  }
-  if (minD < FLAT_RADIUS) h = 0;
-  else {
-    const t = Math.min(1, (minD - FLAT_RADIUS) / 30);
-    h *= t * t * (3 - 2 * t);
-  }
-  // Depression near stadium so terrain doesn't overlay it
-  if (stadiumDepress) {
-    const dx = x - stadiumDepress.pos[0], dz = z - stadiumDepress.pos[2];
-    const dist = Math.sqrt(dx*dx + dz*dz);
-    if (dist < stadiumDepress.radius) {
-      const fade = Math.min(1, dist / stadiumDepress.radius);
-      const depress = stadiumDepress.depth * (1 - fade * fade);
-      h = Math.max(-1, h - depress);
-    }
-  }
-  return h;
-}
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface TreeData { id: number; pos: [number,number,number]; scale: number; phase: number; rotationY?:number; }
@@ -157,14 +113,15 @@ function Terrain({ stadiumPos }: { stadiumPos?: [number,number,number] }) {
     const g = new THREE.PlaneGeometry(400,400,256,256);
     g.rotateX(-Math.PI/2);
     const pos=g.attributes.position as THREE.BufferAttribute;
-    const cols:number[]=[];
+    const cols=new Float32Array(pos.count*3);
     const cL=new THREE.Color(0x2d6a2d),cM=new THREE.Color(0x4a8a3a),cH=new THREE.Color(0x7ab84a);
+    const c=new THREE.Color();
     for(let i=0;i<pos.count;i++){
       const h=terrainHeight(pos.getX(i),pos.getZ(i), depress);
       pos.setY(i,h);
       const t=Math.min(1,Math.max(0,h/8));
-      const c=t<0.5?cL.clone().lerp(cM,t*2):cM.clone().lerp(cH,(t-0.5)*2);
-      cols.push(c.r,c.g,c.b);
+      if(t<0.5)c.copy(cL).lerp(cM,t*2);else c.copy(cM).lerp(cH,(t-0.5)*2);
+      cols[i*3]=c.r;cols[i*3+1]=c.g;cols[i*3+2]=c.b;
     }
     g.setAttribute("color",new THREE.Float32BufferAttribute(cols,3));
     g.computeVertexNormals();
@@ -950,6 +907,7 @@ function Scene(props: SceneProps) {
       </BuildingPresentation>
 
       {props.isEditorMode && props.cameraState==="world" && (
+        <Suspense fallback={null}>
         <InteractionController
           imports={props.layout.imports}
           terrainHeight={terrainHeight}
@@ -974,6 +932,7 @@ function Scene(props: SceneProps) {
           onMoveVeritas={props.onMoveVeritas}
           orbitRef={orbitRef}
         />
+        </Suspense>
       )}
 
       {/* SeatedAgents on each floor of Nexus (10 floors: Lobby + 9 financial disciplines) */}
@@ -1192,7 +1151,7 @@ function TownLoadingBar({layoutPending=false,portal=false}:{layoutPending?:boole
   </div>;
 }
 
-export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boolean}) {
+export default function GreenTerrainExperience({readOnly=false,initialLayoutRequest}:{readOnly?:boolean;initialLayoutRequest?:TownLayoutRequest}) {
   const [presentation,setPresentation]=useState<GreenLayout['buildings']>(()=>structuredClone(DEFAULT_BUILDINGS));
   const [stadium,setStadium]=useState<GreenLayout['stadium']>();
   const [admission,setAdmission]=useState<StadiumEvent|null>(null);
@@ -1341,7 +1300,7 @@ export default function GreenTerrainExperience({readOnly=false}:{readOnly?:boole
       setTroothhertzPos(next.buildings['troothhertz-tower'].position);setStadiumPos(next.buildings['stadium-elyseum'].position);setStadiumScale(next.buildings['stadium-elyseum'].scale);setVeritasPos(next.buildings['veritas-school'].position);
       setTrees(next.trees);setPlacedObjects(next.objects);setImports(next.imports);setAmbient(next.ambient);setStadium(next.stadium);setRevision(savedRevision);setPreviewMode(Boolean(preview));
   },[]);
-  const {ready:layoutReady,error:layoutError,retry:retryLayout}=useSavedTownLayout(readOnly,applySavedLayout);
+  const {ready:layoutReady,error:layoutError,retry:retryLayout}=useSavedTownLayout(readOnly,applySavedLayout,initialLayoutRequest);
   const saveSnapshot=async()=>{
     if(readOnly||!layoutReady)throw new Error('Load the current saved layout before editing.');
     const response=await fetch('/api/admin/troo-world/green-terrain-layout',{method:'PUT',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({layout:validateLayout(layout),expectedRevision:revision})});
