@@ -38,14 +38,14 @@ export async function openExpansion(host:HTMLDivElement,p:Parcel,names:Readonly<
   const scale=Math.min(p.scale??1,(p.w-6)/size.x,(p.d-6)/size.z,70/size.y);
   model.scale.setScalar(scale);model.position.set(p.x-center.x*scale,.05-box.min.y*scale,p.z-center.z*scale);
   maps=await loadDistrictMaps();check();
-  world=buildDistrict(scene,maps,names);maps=undefined;
+  world=buildDistrict(scene,maps,names,false);maps=undefined;
   const sky=scene.getObjectByName('Atmospheric sky');if(sky)sky.scale.setScalar(4);
   scene.fog=new THREE.Fog('#dfcbb0',260,620);
   const mat=(color:string)=>new THREE.MeshStandardMaterial({color,roughness:.92});
   const ground=mat('#56625a'),road=mat('#333c43'),paving=mat('#a4aaa0'),reserved=mat('#687a81'),member=mat('#9c865b'),selected=mat('#70b19f'),paint=mat('#dfbf78');
   function plane(x:number,z:number,w:number,d:number,y:number,m:THREE.Material){const mesh=new THREE.Mesh(new THREE.PlaneGeometry(w,d),m);mesh.rotation.x=-Math.PI/2;mesh.position.set(x,y,z);extras.add(mesh);}
   plane(0,3,416,450,-.4,ground);
-  for(const r of EXPANSION_ROADS){plane(r.x,r.z,r.w,r.d,-.025,road);const horizontal=r.w>r.d;const length=horizontal?r.w:r.d;for(let a=-length/2+5;a<length/2-3;a+=12)plane(r.x+(horizontal?a:0),r.z+(horizontal?0:a),horizontal?4:.15,horizontal?.15:4,-.015,paint);}
+  for(const [i,r] of EXPANSION_ROADS.entries()){const level=-.04+i*.0007;plane(r.x,r.z,r.w,r.d,level,road);const horizontal=r.w>r.d;const length=horizontal?r.w:r.d;for(let a=-length/2+5;a<length/2-3;a+=12)plane(r.x+(horizontal?a:0),r.z+(horizontal?0:a),horizontal?4:.15,horizontal?.15:4,level+.012,paint);}
   for(const lot of PARCELS)plane(lot.x,lot.z,lot.w-2,lot.d-2,0,lot.id===p.id?selected:lot.kind==='member'?member:lot.kind==='landmark'?reserved:paving);
   scene.add(extras,model);
   renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'low-power',failIfMajorPerformanceCaveat:true,preserveDrawingBuffer:false,stencil:false});

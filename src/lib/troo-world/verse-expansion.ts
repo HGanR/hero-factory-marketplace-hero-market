@@ -7,7 +7,7 @@ export type Parcel={id:string;name:string;x:number;z:number;w:number;d:number;ki
 const model=(file:string)=>'/models/world-assets/'+file;
 const p=(id:string,name:string,x:number,z:number,kind:ParcelKind,asset?:string,scale=1,yaw=0,w=60,d=48):Parcel=>({id,name,x,z,w,d,kind,...(asset?{model:asset,scale,yaw}:{})});
 export const PARCELS:readonly Parcel[]=[
- p('airport','TROO Airport',0,-161,'shared',model('airport_cycle_30min.glb'),.15,0,320,100),
+ p('airport','TROO Airport',0,-161,'shared',model('airport_cycle_30min.glb'),.49,0,320,100),
  p('center','TROO Center',-78,-63,'shared',model('TROO_CENTER_V6.glb'),1,Math.PI/2),
  p('smart-trust','Smart Trust HQ',78,-63,'shared',model('SMART_TRUST_HQ_V5.glb'),1,-Math.PI/2),
  p('seal-maker','Seal Maker Studios',-157,-63,'shared',model('SEAL_MAKER_STUDIOS_V1.glb'),1,Math.PI/2,64,48),
@@ -38,6 +38,7 @@ export const EXPANSION_ROADS:readonly {x:number;z:number;w:number;d:number}[]=[
 ];
 export const MODEL_LIMIT_BYTES=32*1024*1024;
 export const MODEL_MAX_TRIANGLES=180000;
+export const MODEL_MAX_DRAWS=350;
 export const MODEL_MAX_IMAGE_PIXELS=12*1024*1024;
 /** Validate self-contained GLB before decoding, reject unexpected remote requests. */
 export function inspectExpansionGlb(data:ArrayBuffer){
@@ -48,11 +49,12 @@ export function inspectExpansionGlb(data:ArrayBuffer){
  if((g.buffers??[]).some((v:{uri?:unknown})=>v.uri!==undefined)||(g.images??[]).some((v:{uri?:unknown})=>v.uri!==undefined))throw Error('Only self-contained models are allowed.');
  if((g.images??[]).length>32||(g.nodes??[]).length>3000||(g.materials??[]).length>160)throw Error('Model complexity exceeds the review budget.');
  if(g.extensionsUsed?.some((e:string)=>/compression|meshopt|draco|basisu/i.test(e)))throw Error('Compressed models need a prepared review export.');
- let triangles=0;
+ let triangles=0,draws=0;
  for(const n of g.nodes??[]){
   if(n.extensions?.EXT_mesh_gpu_instancing)throw Error('Instanced model needs a prepared review export.');
   if(n.mesh===undefined)continue;
   for(const prim of g.meshes?.[n.mesh]?.primitives??[]){
+   if(++draws>MODEL_MAX_DRAWS)throw Error('Model needs an optimized review export (too many draw calls).');
    const count=g.accessors?.[prim.indices??prim.attributes?.POSITION]?.count;
    if(!Number.isSafeInteger(count)||count<0)throw Error('Invalid mesh budget.');
    triangles+=prim.mode===undefined||prim.mode===4?count/3:count;

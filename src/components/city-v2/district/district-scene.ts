@@ -21,7 +21,7 @@ type Mat=THREE.MeshStandardMaterial;
 const V=(x:number,y:number,z:number)=>new THREE.Vector3(x,y,z);
 const PI=Math.PI;
 /** Original street geometry. All positions in meters; no terrain/catalog writes. */
-export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly<Record<string,string>>={}){
+export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly<Record<string,string>>={},includeBackdrop=true){
  const materials=new Set<THREE.Material>(), geometries=new Set<THREE.BufferGeometry>(), textures=new Set<THREE.Texture>(Object.values(maps));
  const batches=new Map<Mat,Batch>(), materialPeriods=new Map<Mat,[number,number]>();
  const unitBox=new THREE.BoxGeometry(1,1,1).toNonIndexed();
@@ -317,6 +317,7 @@ export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly
  for(const z of [43,20,-24,-45]){
   const banner=new THREE.Mesh(bannerG,bannerMat);banner.position.set(7.39,3.65,z);banner.rotation.y=PI/2;scene.add(banner);rod(dark,V(6.85,4.48,z),V(7.85,4.48,z),.030);rod(dark,V(6.85,2.82,z),V(7.85,2.82,z),.030);
  }
+ if(includeBackdrop){
  // Recognizable skyline landmark beyond the walkable block: curved curtain-wall tower and raised podium.
  const towerX=-3,towerZ=-99,towerH=49,towerR=8.2,sections=24;
  const towerBase=new THREE.Matrix4().makeTranslation(towerX,0,towerZ);
@@ -339,6 +340,7 @@ export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly
  for(const s of [-1,1])for(const z of [-89,-60,-32,0,32,64,92]){
   const h=17+rand()*30,x=s*(45+rand()*9),w=13+rand()*9;box(charcoal,x,h/2,z,w,h,18);box(roof,x,h+.2,z,w*.92,.4,16);
   for(let f=3;f<h-2;f+=3.5)box(glass,x-s*(w/2+.025),f,z,.05,1.8,16,0,undefined,'#9fafd0');
+ }
  }
  // One batch per material, with actual UVs and normals. No per-leaf or per-window draw calls.
  for(const [m,b] of batches){

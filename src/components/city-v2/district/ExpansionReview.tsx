@@ -7,7 +7,7 @@ import type {PreviewSession} from './expansion-scene';
 const colors={shared:'#729e96',member:'#bfa474',landmark:'#8199b0'};
 const X=(x:number)=>425+x*1.8,Z=(z:number)=>420+z*1.8;
 export default function ExpansionReview({names}:{names:BuildingNames}){
- const [id,setId]=useState('center'),[running,setRunning]=useState(false),[status,setStatus]=useState(''),[busy,setBusy]=useState(false);
+ const [id,setId]=useState('airport'),[running,setRunning]=useState(false),[status,setStatus]=useState(''),[busy,setBusy]=useState(false);
  const host=useRef<HTMLDivElement>(null),session=useRef<PreviewSession|null>(null);
  const parcel=PARCELS.find(p=>p.id===id)!;
  useEffect(()=>{
@@ -20,6 +20,7 @@ export default function ExpansionReview({names}:{names:BuildingNames}){
  function select(next:string){setRunning(false);setStatus('');setId(next);}
  return <section className="space-y-4 rounded-2xl border border-cyan-800/40 bg-[#101d29] p-4">
   <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-semibold">TROO-VERSE · Expansion plan</h2><p className="text-sm text-slate-300">Original Meridian Boulevard surrounded by the saved TROO Town asset inventory (revision {SOURCE_TOWN_REVISION}).</p></div><span className="rounded-lg border border-cyan-800 px-3 py-2 text-xs text-cyan-200">410 × 443 m · private review</span></div>
+  <figure className="overflow-hidden rounded-xl border border-slate-700"><img src="/troo-verse/expansion-aerial.jpg" alt="Offline CPU render of Meridian and twelve original TROO Town model placements" className="w-full" width={1200} height={1200}/><figcaption className="bg-slate-950/80 px-3 py-2 text-xs text-slate-300">Offline geometry review · 12 original model placements shown. TROO Center and other reserved lots are empty; this is not a gameplay screenshot.</figcaption></figure>
   <div className="grid gap-5 lg:grid-cols-[minmax(0,1.7fr)_minmax(250px,1fr)]">
    <svg viewBox="0 0 850 855" className="w-full rounded-xl bg-[#101923]" role="group" aria-label="North-up expansion site plan">
     <rect x={X(EXPANSION_BOUNDS.minX)} y={Z(EXPANSION_BOUNDS.minZ)} width={410*1.8} height={443*1.8} rx="4" fill="#303f3d"/>
@@ -41,7 +42,7 @@ export default function ExpansionReview({names}:{names:BuildingNames}){
     <div className="rounded-lg border border-slate-700 p-3"><strong>{parcel.name}</strong><p className="mt-1 text-sm text-slate-300">{parcel.w} × {parcel.d} m review lot</p><p className="mt-2 text-xs text-slate-300">{parcel.kind==='member'?'A published member placement exists in the original town. The lot is reserved; no member model, ownership or identity is copied.':parcel.kind==='landmark'?'Original landmark uses the existing town runtime. Its new parcel is reserved until that renderer is integrated.':'Uses the existing town model reference, not a replacement model. Interior and service wiring remain in TROO Town during this review.'}</p></div>
     <button disabled={!parcel.model||running&&busy} className="rounded-lg bg-cyan-300 px-4 py-2 font-semibold text-slate-950 disabled:opacity-40" onClick={()=>{setRunning(v=>!v);setStatus('');}}>{running?'Close 3D asset review':'Review selected original model in 3D'}</button>
     <a href={LEGACY_TOWN_ROUTE} className="block text-sm text-cyan-300 hover:underline">Visit original TROO Town for existing services →</a>
-    <p className="text-xs text-slate-400">Preview loads only one original GLB at a time alongside Meridian, without starting services, moving the original placements, or loading external member models. Bus routes, airport operations and property signage remain in the original town.</p>
+    <p className="text-xs text-slate-400">Preview loads only one budget-compatible original GLB at a time alongside Meridian, without starting services, moving the original placements, or loading external member models. Bus routes, airport operations and property signage remain in the original town.</p>
    </div>
   </div>
   {running&&<div className="space-y-2"><div ref={host} className="h-[min(65vh,620px)] min-h-[320px] overflow-hidden rounded-xl border border-cyan-900 bg-[#14232e]"/><p className="text-xs text-slate-300">Drag to orbit · scroll to zoom · selected parcel is the only imported model rendered. Other lots are planning surfaces.</p></div>}
