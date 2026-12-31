@@ -51,6 +51,12 @@ export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly
  leaf=material('Individual foliage surfaces','#ffffff',.93),leather=material('Leather','#80745e',.71),teal=material('Exchange upholstery','#47716f',.8),
  red=material('Rear vehicle lens','#9c251f',.36,.08);
  const light=material('Warm luminous glass','#f6e7c8',.53);light.emissive.set('#ffa55c');light.emissiveIntensity=.42;
+ // Physical recessed channels, luminous diffusers and warm internal floor reveals.
+ // These four shared batches keep the effect independent of dynamic lights/bloom.
+ const neonChannel=material('TROO recessed graphite light channels','#182732',.38,.52);
+ const neonCyan=material('TROO cyan edge piping','#65e7ff',.27,.12);neonCyan.emissive.set('#13cbff');neonCyan.emissiveIntensity=2.3;
+ const neonViolet=material('TROO violet floor piping','#c0a0ff',.29,.1);neonViolet.emissive.set('#9353ff');neonViolet.emissiveIntensity=2.1;
+ const floorGlow=material('TROO warm recessed floor lights','#fff1d6',.42);floorGlow.emissive.set('#ffd2a2');floorGlow.emissiveIntensity=1.25;
  const windowGlass=material('Clear shop glazing','#b5cad1',.18,.02);windowGlass.transparent=true;windowGlass.opacity=.10;windowGlass.depthWrite=false;
  const trafficRed=material('Traffic red','#d44d37');trafficRed.emissive.set('#fa5c36');trafficRed.emissiveIntensity=.8;
  const trafficAmber=material('Traffic amber','#c9a74c'),trafficGreen=material('Traffic green','#3c8d71');
@@ -219,6 +225,17 @@ export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly
    const F=(m:Mat,x:number,Y:number,Z:number,sx:number,sy:number,sz:number,tint:THREE.ColorRepresentation='#ffffff')=>box(m,x,Y,Z,sx,sy,sz,0,faceBase,tint);
    const mull=b.style==='glass'?.11:.18,opening=bay-(b.style==='glass'?.19:b.style==='brick'?.50:.55),height=b.style==='glass'?floorH-.50:floorH-.92;
    F(wall,0,y+.23,z,fw,.46,.44);F(trim,0,y+floorH-.125,z-.09,fw,.20,.58);
+   // Follow the existing slab/mullion planes, including the stepped-back top floor.
+   // The narrower luminous face sits inside a larger graphite extrusion.
+   const accent=b.style==='glass'?neonCyan:neonViolet;
+   F(neonChannel,0,y+.23,z-.24,fw-.22,.16,.09);
+   F(accent,0,y+.23,z-.294,fw-.31,.055,.034);
+   // One vertical return per face joins the next facade's horizontal profile.
+   // Keep the profile short of the floor slabs and clear of the window openings.
+   const edge=-fw/2+.16,edgeH=floorH-.62;
+   F(neonChannel,edge,y+floorH/2,z-.27,.15,edgeH,.10);
+   F(b.style==='glass'?neonViolet:neonCyan,edge,y+floorH/2,z-.33,.048,edgeH-.08,.035);
+
    for(let j=0;j<=n;j++){const x=-n*bay/2+j*bay;F(wall,x,y+floorH*.5,z,.36,floorH,.49);if(b.style==='glass')F(bronze,x,y+floorH*.5,z-.28,.10,floorH,.13);}
    for(let j=0;j<n;j++){
     const x=-n*bay/2+(j+.5)*bay,center=y+.43+height/2;
@@ -227,6 +244,10 @@ export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly
     const tint=rand()>.82?'#a6aaa1':'#ffffff';F(m,x,center,z-.15,opening,height,.065,tint);
     for(const s of [-1,1])F(trim,x+s*(opening/2+.025),center,z-.23,mull,height+.17,.16);
     F(trim,x,center-height/2-.03,z-.24,opening+.2,.13,.23);F(trim,x,center+height/2+.03,z-.24,opening+.16,.11,.15);
+    // A warm reveal set behind the outer window frame; varied occupancy gives
+    // the upper floors depth without turning the entire window into a light panel.
+    if((j+f+(b.side===1?1:0))%4===0)F(floorGlow,x,center+height/2-.11,z-.20,opening*.82,.075,.045);
+
     if(b.style==='glass'){F(bronze,x,center,z-.235,.045,height,.09);F(bronze,x,center+.30,z-.24,opening,.052,.075);}
     if(b.style==='brick'&&j%3===1&&f%2===0){F(stone,x,center+height/2+.15,z-.265,opening+.35,.18,.32);}
     if(b.style==='stone'&&f===0){F(stone,x,center-height/2-.12,z-.38,opening+.34,.18,.43);}
@@ -274,6 +295,11 @@ export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly
   if(!b.interior){for(const s of [-1,1]){B(glass2,s*.87,1.48,-.16,1.62,2.88,.11);B(bronze,s*1.28,1.02,-.27,.065,.49,.12);}B(bronze,0,1.5,-.22,.055,3,.09);}
   // Distinct retail awnings, signage and masonry cornices.
   B(trim,0,groundH-.13,-.20,w+.36,.25,.64);
+  // Segmented entry plinths frame the storefront without spanning the doorway.
+  for(const side of [-1,1]){
+   const length=w/2-door-.65,x=side*(door+.32+length/2);
+   B(neonChannel,x,.18,-.30,length,.13,.10);B(neonCyan,x,.18,-.358,length-.09,.045,.035);
+  }
   if(b.style==='brick'){
    B(dark,0,3.74,-.94,w-.8,.18,1.58,0,'#ffffff',-.10);for(let x=-w/2+.6;x<w/2-.4;x+=3.0)rod(black,V(x,3.88,-.22),V(x,3.58,-1.62),.034,base);
    B(bronze,0,3.60,-1.68,w-.8,.088,.13);sign(names[b.id]??b.name,Math.min(8.8,w-3),.68,0,4.05,-.39,base,b.interior==='cafe'?'COFFEE  ·  LOUNGE':undefined);

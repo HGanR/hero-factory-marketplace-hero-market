@@ -7,6 +7,12 @@ const maps=Object.fromEntries(DISTRICT_MATERIALS.map(name=>{const t=new THREE.Te
 const scene=new THREE.Scene();const world=buildDistrict(scene,maps,{"troo-exchange":"SMART TRUST CENTER"});assert.ok(drawn.includes("SMART TRUST CENTER"));assert.ok(!drawn.includes("TROO EXCHANGE"));const meshes=scene.children.filter(o=>o.isMesh);
 assert.ok(meshes.length<85,`mesh draws: ${meshes.length}`);let tri=0;
 for(const mesh of meshes){const g=mesh.geometry;tri+=(g.index?.count??g.attributes.position.count)/3*(mesh.isInstancedMesh?mesh.count:1);assert.ok(Array.from(g.attributes.position.array).every(Number.isFinite));assert.ok(Array.from(g.attributes.normal.array).every(Number.isFinite));if(mesh.material.map){assert.ok(mesh.material.map.image.width<=512);assert.ok(mesh.material.map.image.height<=1024);}}
+for(const name of ['TROO recessed graphite light channels','TROO cyan edge piping','TROO violet floor piping','TROO warm recessed floor lights']){
+ const mesh=meshes.find(o=>o.name===name);assert.ok(mesh,name);
+ assert.ok(mesh.geometry.attributes.position.count>1000,name);
+ if(!name.includes('graphite'))assert.ok(mesh.material.emissiveIntensity>1);
+}
+assert.ok(!scene.children.some(o=>o.isPointLight||o.isSpotLight));
 const leaves=meshes.find(o=>o.name==='Individual foliage surfaces');assert.ok(leaves&&leaves.geometry.attributes.position.count>100000);
 const car=meshes.find(o=>o.name==='Pearl blue automobile');assert.ok(car&&car.geometry.attributes.position.count>600);assert.ok(new Set([...car.geometry.attributes.normal.array].map(n=>n.toFixed(2))).size>20);
 assert.ok(tri<330000,`triangles: ${tri}`);assert.ok(canvases<20);
@@ -29,13 +35,21 @@ test('a saved layout transforms actual rendered core building signs and interior
   const start=placed.defaultVerseLayout(),a=placed.baseAsset('troo-exchange');
   const scene=new THREE.Scene(),before=buildDistrict(scene,makeMaps(),{},false,false,start);
   const sign=o=>o.isMesh&&o.material.map?.name==='Sign: TROO EXCHANGE';
-  const first=scene.children.find(sign);assert.ok(first);const initial=first.position.clone();before.dispose();
+  const first=scene.children.find(sign);assert.ok(first);const initial=first.position.clone();
+  const batch=(name,p)=>{const r=placed.placementRect(p),v=scene.getObjectByName(name).geometry.attributes.position,points=[];
+   for(let i=0;i<v.count;i++){const x=v.getX(i),y=v.getY(i),z=v.getZ(i);if(x>=r.minX-.75&&x<=r.maxX+.75&&z>=r.minZ-.75&&z<=r.maxZ+.75)points.push({x,y,z});}return points;};
+  const name='TROO cyan edge piping',points=batch(name,placed.findPlacement(start,'troo-exchange'));assert.ok(points.length>100);
+  before.dispose();
   let edit=placed.updatePlacement(start,'troo-exchange',{x:-157,z:65,rotation:90});
   edit=placed.updatePlacement(edit,'atelier',{enabled:false});
   const after=buildDistrict(scene,makeMaps(),{},false,false,edit);
   const moved=scene.children.find(sign);assert.ok(moved);const expected=placed.transformPoint({x:initial.x,z:initial.z},placed.findPlacement(edit,'troo-exchange'));
   assert.ok(Math.abs(moved.position.x-expected.x)<.001&&Math.abs(moved.position.z-expected.z)<.001);
   assert.ok(!scene.children.some(o=>o.isMesh&&o.material.map?.name==='Sign: THE ATELIER'));
-  assert.ok(Math.abs(moved.position.x-a.x)>100);after.dispose();
+  assert.ok(Math.abs(moved.position.x-a.x)>100);
+  const p=placed.findPlacement(edit,'troo-exchange'),actual=batch(name,p);
+  assert.equal(actual.length,points.length);
+  for(let i=0;i<points.length;i++){const v=points[i],expected=placed.transformPoint(v,p);assert.ok(Math.hypot(actual[i].x-expected.x,actual[i].y-v.y,actual[i].z-expected.z)<.0001);}
+  after.dispose();
  }finally{global.document=original;}
 });

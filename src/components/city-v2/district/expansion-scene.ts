@@ -21,6 +21,28 @@ function resources(root:THREE.Object3D){
  root.traverse(o=>{if(o instanceof THREE.Mesh){geometries.add(o.geometry);for(const m of (Array.isArray(o.material)?o.material:[o.material])){materials.add(m);for(const v of Object.values(m))if(v instanceof THREE.Texture)textures.add(v);}}});
  return {textures,dispose(){for(const g of geometries)g.dispose();for(const m of materials)m.dispose();for(const t of textures){t.dispose();const image=t.image;if(image&&typeof image.close==='function')image.close();}}};
 }
+/** Strengthen the actual authored luminous strips and ceiling fixtures in imported
+ * buildings. No bounding-box overlays, no material recoloring, no extra draw calls.
+ * Leave glass, signs/displays, foliage, floors and non-light surfaces untouched. */
+export function enhanceBuildingLighting(model:THREE.Object3D){
+ const seen=new Set<THREE.Material>();
+ model.traverse(o=>{
+  const mesh=o as THREE.Mesh;if(!mesh.isMesh)return;
+  for(const candidate of Array.isArray(mesh.material)?mesh.material:[mesh.material]){
+   const m=candidate as THREE.MeshStandardMaterial;if(!m.isMeshStandardMaterial||seen.has(m))continue;
+   seen.add(m);
+   if(m.emissive.getHex()===0)continue;
+   const name=m.name.toLowerCase();
+   if(/sign|letter|display|emblem|glass|glazing|water/.test(name))continue;
+   const recessed=/warm|ceiling luminaires|ivory light|lobby amber|lobby violet/.test(name);
+   const piping=/neon|(^|[ _])led(\.|$)|(^|[ _])cyan(\.|$)|(^|[ _])pink(\.|$)|electric cyan|royal violet|cyan spectrum|champagne spectrum|luminous|violet light|pink light|v4 trace|v4 lavender/.test(name);
+   if(!recessed&&!piping)continue;
+   // Keep each asset's existing gold, cyan, magenta or violet identity.
+   // Already-bright original fixtures are never dimmed.
+   m.emissiveIntensity=Math.max(m.emissiveIntensity,recessed?1.6:2.7);
+  }
+ });
+}
 /** Small baked-style signboards, no realtime lights, shaders or external assets. */
 function airportSign(root:THREE.Object3D,name:string,headline:string,detail:string,x:number,y:number,z:number,w:number,h:number,yaw=0){
  let map:THREE.CanvasTexture|undefined;
@@ -69,6 +91,11 @@ function airportDetail(model:THREE.Object3D,maps:DistrictMaps){
  airportInstances(model,'Terminal glazed passenger facade',new THREE.BoxGeometry(3.80,3,.065),glazing,panes);
  airportInstances(model,'Terminal aluminium mullions',new THREE.BoxGeometry(.12,3.1,.12),new THREE.MeshStandardMaterial({color:'#52626d',metalness:.55,roughness:.32}),mullions);
  airportInstances(model,'Terminal canopy lights',new THREE.BoxGeometry(2.6,.08,.10),glow('#d8efff'),lamps);
+ // Physical fascia channels and narrow diffusers sit below the existing canopy lamps.
+ const fascia=lamps.map(([x])=>[x,5.42,-125.84]);
+ airportInstances(model,'Terminal recessed light channels',new THREE.BoxGeometry(3.82,.16,.14),new THREE.MeshStandardMaterial({color:'#1d3340',metalness:.45,roughness:.38}),fascia);
+ airportInstances(model,'Terminal cyan fascia piping',new THREE.BoxGeometry(3.72,.055,.035),glow('#6bdeff'),fascia.map(([x,y,z])=>[x,y,z+.081]));
+
  const blue:number[][]=[],white:number[][]=[];
  for(let x=-143;x<=143;x+=5){for(const edge of [-1,1]){blue.push([x,.14,-190.155+edge*5.75]);}if(Math.abs(x)<138)white.push([x,.145,-190.155]);}
  airportInstances(model,'Runway blue edge lights',new THREE.SphereGeometry(.105,8,6),glow('#369aff'),blue);
@@ -98,6 +125,12 @@ function helipadSupport(group:THREE.Group,maps:DistrictMaps){
  box('Operations pavilion roof',12.4,.22,8.4,3.9,x,z,new THREE.MeshStandardMaterial({color:'#26343e',roughness:.55}));
  box('Operations pavilion glazed front',10,2.5,.12,1.66,x,b.minZ-.07,new THREE.MeshStandardMaterial({color:'#305577',map:maps['glass-blue'],emissive:'#183a58',emissiveIntensity:.4,roughness:.22}));
  box('Operations pavilion illuminated fascia',11,.08,.12,3.5,x,b.minZ-.12,glow('#75e6ff'));
+ const channel=new THREE.MeshStandardMaterial({color:'#253440',metalness:.4,roughness:.36}),violet=glow('#a886ff');
+ for(const side of [-1,1]){
+  box('Operations pavilion roof-edge channel',.15,.15,8.0,3.79,x+side*6.04,z,channel);
+  box('Operations pavilion violet roof-edge piping',.04,.052,7.9,3.79,x+side*6.13,z,violet);
+ }
+
  airportSign(group,'Helipad operations sign','TROO FLIGHT OPERATIONS','MEMBER HELICOPTER ACCESS',x,3.12,b.minZ-.16,8,.85,Math.PI);
  const markers:number[][]=[];for(let i=0;i<8;i++){const a=i*Math.PI/4;markers.push([AIRPORT_HELIPAD.x+9.25*Math.cos(a),.13,AIRPORT_HELIPAD.z+9.25*Math.sin(a)]);}
  airportInstances(group,'Helipad perimeter lamps',new THREE.SphereGeometry(.12,8,6),glow('#7affbf'),markers);
@@ -196,6 +229,7 @@ export async function attachPopulatedExpansion(scene:THREE.Scene,signal:AbortSig
     airportSign(model,'Control tower direction sign','CONTROL TOWER →','AIRPORT OPERATIONS',32,4.55,-127.31,10,2.5);
     airportSign(model,'Airport control tower identification','CONTROL TOWER','TROO AIRPORT',68.7,15.85,-131.25,7.5,1.8);
    }
+   if(asset.id!=='airport'&&asset.id!=='forest')enhanceBuildingLighting(model);
    const placement=findPlacement(layout,asset.id);model.applyMatrix4(placementMatrix(placement));models.push({model,bounds:placementRect(placement)});
   }
   check(signal);addExpansionTerrain(group,maps,layout);helipadSupport(group,maps);scene.add(group);

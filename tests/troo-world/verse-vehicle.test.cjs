@@ -117,7 +117,7 @@ test('prepared Smart Trust GLB geometry stays intact when a saved transform move
 test('actual expansion renderer uses saved placements and the same asphalt and paving textures as Meridian',async()=>{
  const THREE=require('three'),sceneDep=load('src/components/city-v2/district/district-scene.ts',{'../../../lib/troo-world/district-layout':layout,'../../../lib/troo-world/verse-layout':placed});
  const {GLTFLoader}=await import('three/examples/jsm/loaders/GLTFLoader.js');
- const {attachPopulatedExpansion}=load('src/components/city-v2/district/expansion-scene.ts',{'../../../lib/troo-world/verse-expansion':expansion,'../../../lib/troo-world/verse-layout':placed,'./district-scene':sceneDep,'../../../lib/troo-world/verse-navigation':nav,'three/examples/jsm/loaders/GLTFLoader.js':{GLTFLoader}});
+ const {attachPopulatedExpansion,enhanceBuildingLighting}=load('src/components/city-v2/district/expansion-scene.ts',{'../../../lib/troo-world/verse-expansion':expansion,'../../../lib/troo-world/verse-layout':placed,'./district-scene':sceneDep,'../../../lib/troo-world/verse-navigation':nav,'three/examples/jsm/loaders/GLTFLoader.js':{GLTFLoader}});
  const city=placed.updatePlacement(placed.defaultVerseLayout(),'smart-trust',{x:157,z:65,rotation:90});
  const draft=placed.validateVerseLayout({...city,placements:city.placements.map(p=>placed.baseAsset(p.id).kind==='model'&&!['smart-trust','airport'].includes(p.id)?{...p,enabled:false}:p)});
  const originalFetch=global.fetch,originalDocument=global.document,requested=[],drawn=[];
@@ -139,8 +139,21 @@ test('actual expansion renderer uses saved placements and the same asphalt and p
   const windows=scene.getObjectByName('Airliner individual cabin windows');assert.equal(windows.count,72);
   assert.equal(scene.getObjectByName('Terminal canopy lights').material.toneMapped,false);
 
+  for(const name of ['Terminal recessed light channels','Terminal cyan fascia piping','Operations pavilion violet roof-edge piping'])assert.ok(scene.getObjectByName(name),name);
   const smart=root.children.find(o=>o.isGroup&&new THREE.Box3().setFromObject(o).min.x>100);
-  assert.ok(smart);const b=new THREE.Box3().setFromObject(smart),r=placed.placementRect(placed.findPlacement(draft,'smart-trust'));
+  assert.ok(smart);
+  const mats=[];smart.traverse(o=>{if(o.isMesh)mats.push(...(Array.isArray(o.material)?o.material:[o.material]));});
+  assert.ok(mats.some(m=>m.name==='neon'&&m.emissiveIntensity>=2.7));
+  assert.ok(mats.some(m=>m.name==='warm'&&m.emissiveIntensity>=1.6));
+  // Across all actual source GLBs, validate the name policy against authored material metadata.
+  for(const asset of expansion.POPULATED_ASSETS.filter(a=>!['airport','forest'].includes(a.id))){
+   const file=fs.readFileSync('public'+asset.url),g=JSON.parse(file.subarray(20,20+file.readUInt32LE(12)));
+   const group=new THREE.Group(),records=g.materials.map(m=>{const mat=new THREE.MeshStandardMaterial({name:m.name,emissive:new THREE.Color(...(m.emissiveFactor??[0,0,0])),emissiveIntensity:m.extensions?.KHR_materials_emissive_strength?.emissiveStrength??1});const mesh=new THREE.Mesh(new THREE.BoxGeometry(),mat);group.add(mesh);return {mat,mesh,old:mat.emissiveIntensity,color:mat.emissive.clone(),geometry:mesh.geometry};});
+   enhanceBuildingLighting(group);
+   assert.ok(records.some(r=>r.mat.emissiveIntensity>=1.6&&r.color.getHex()!==0),asset.id);
+   for(const r of records){assert.ok(r.mat.emissive.equals(r.color));assert.equal(r.mesh.geometry,r.geometry);assert.ok(r.mat.emissiveIntensity>=r.old);if(/sign|letter|display|emblem|glass|glazing|water/i.test(r.mat.name)||r.color.getHex()===0)assert.equal(r.mat.emissiveIntensity,r.old);r.mat.dispose();r.geometry.dispose();}
+  }
+  const b=new THREE.Box3().setFromObject(smart),r=placed.placementRect(placed.findPlacement(draft,'smart-trust'));
   assert.ok(Math.abs(b.min.x-r.minX)<.03&&Math.abs(b.max.z-r.maxZ)<.03);
   session.dispose();assert.equal(scene.children.length,0);
  }finally{global.fetch=originalFetch;global.document=originalDocument;}

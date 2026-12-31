@@ -29,3 +29,5 @@ test('backup import restores a new browser and cannot replace drafts',()=>{const
 test('malformed backup import does not write',()=>{const s=db();assert.throws(()=>importLocalCatalog(s,keys,'{}'));assert.equal(s.getItem(CITY_LOCAL_KEY),null)});
 
 test('airport review is allowlisted only for the exact isolated preview branch',()=>{const ref='fix/troo-verse-airport-interaction-20261230';assert.ok(cityBrowserDraftMode({VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:ref}));assert.ok(!cityBrowserDraftMode({VERCEL_ENV:'production',VERCEL_GIT_COMMIT_REF:ref}));assert.ok(!cityBrowserDraftMode({VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:ref+'-other'}));});
+
+test('architectural lighting review is exact-preview only',()=>{const ref='fix/troo-verse-architectural-lighting-20261230';assert.ok(cityBrowserDraftMode({VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:ref}));assert.ok(!cityBrowserDraftMode({VERCEL_ENV:'production',VERCEL_GIT_COMMIT_REF:ref}));assert.ok(!cityBrowserDraftMode({VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:ref+'-other'}));});
