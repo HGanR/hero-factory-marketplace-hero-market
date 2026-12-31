@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { cityBrowserDraftMode } from "@/lib/troo-world/city-preview-mode";
+import { cityBrowserDraftMode, verseWorldAvailable } from "@/lib/troo-world/city-preview-mode";
 import LandingGatewayClient from "./LandingGatewayClient";
 
 const description = "Explore digital trust management, AI agents, business automation, blockchain identity, financial readiness and digital asset creation.";
@@ -35,6 +35,6 @@ const structuredData = {
 export default function Page() {
   return <>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} />
-    <LandingGatewayClient verseAvailable={cityBrowserDraftMode()} />
+    <LandingGatewayClient verseAvailable={verseWorldAvailable()} versePreviewLogin={cityBrowserDraftMode()} />
   </>;
 }
