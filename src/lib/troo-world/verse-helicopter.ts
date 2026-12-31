@@ -18,11 +18,11 @@ export function flightTerrain(layout:VerseLayout,solids:readonly Rect[]=verseSol
  const roofs:RoofSurface[]=[];
  for(const p of layout.placements){if(!p.enabled)continue;
   if(p.id==='airport'){for(const r of AIRPORT_PEDESTRIAN_SOLIDS)obstacles.push({...transformRect(r,p),height:23,id:p.id});continue;}
-  const block=BLOCKS.find(b=>b.id===p.id),height=heights[p.id]??(block?4.5+block.floors*3.45+6:({veritas:12.3,troothhurtz:17,stadium:12} as Record<string,number>)[p.id]??55);
+  const block=BLOCKS.find(b=>b.id===p.id),height=heights[p.id]??((block?4.5+block.floors*3.45+6:({veritas:12.3,troothhurtz:17,stadium:12} as Record<string,number>)[p.id]??65)*(p.scale??1));
   obstacles.push({...placementRect(p),height,id:p.id});
   // Roof rectangles deliberately exclude parapets, entrance canopies and the edge.
-  if(p.id==='veritas')roofs.push({...transformRect({minX:78-18.4,maxX:78+18.4,minZ:192-12,maxZ:192+5.8},p),height:15.5*.74,id:p.id});
-  if(p.id==='troothhurtz')roofs.push({...transformRect({minX:-78-14,maxX:-78+14,minZ:192-11,maxZ:192+11},p),height:8.7*1.95,id:p.id});
+  if(p.id==='veritas')roofs.push({...transformRect({minX:78-18.4,maxX:78+18.4,minZ:192-12,maxZ:192+5.8},p),height:15.5*.74*(p.scale??1),id:p.id});
+  if(p.id==='troothhurtz')roofs.push({...transformRect({minX:-78-14,maxX:-78+14,minZ:192-11,maxZ:192+11},p),height:8.7*1.95*(p.scale??1),id:p.id});
  }
  return {obstacles,roofs,solids};
 }

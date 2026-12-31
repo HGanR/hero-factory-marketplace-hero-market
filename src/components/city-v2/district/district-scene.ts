@@ -4,7 +4,7 @@ import { BLOCKS, BENCH_POINTS, DOOR_HEIGHT, furnishings, LOBBY, PARKED_CARS, SHE
 import {baseAsset,findPlacement,VERSE_SHELTER,type Placement,type VerseLayout} from '../../../lib/troo-world/verse-layout';
 export function placementMatrix(p:Placement){
  const a=baseAsset(p.id)!;
- return new THREE.Matrix4().makeTranslation(p.x,0,p.z).multiply(new THREE.Matrix4().makeRotationY(p.rotation*Math.PI/180)).multiply(new THREE.Matrix4().makeTranslation(-a.x,0,-a.z));
+ return new THREE.Matrix4().makeTranslation(p.x,0,p.z).multiply(new THREE.Matrix4().makeRotationY(p.rotation*Math.PI/180)).multiply(new THREE.Matrix4().makeScale(p.scale??1,p.scale??1,p.scale??1)).multiply(new THREE.Matrix4().makeTranslation(-a.x,0,-a.z));
 }
 
 export const DISTRICT_MATERIALS=['asphalt','limestone','brick','paving','glass-blue','glass-green','bark','bronze'] as const;

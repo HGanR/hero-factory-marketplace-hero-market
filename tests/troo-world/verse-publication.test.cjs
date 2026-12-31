@@ -29,3 +29,31 @@ test('admin-only same-origin publication, public server snapshot replaces local 
  assert.match(api,/if\(!actor.admin\)/);assert.match(api,/requireSameOrigin\(request\)/);assert.match(api,/no-store/);assert.match(page,/publishedLayout=\{publication.layout\}/);assert.match(editor,/method:'PUT'/);assert.doesNotMatch(editor,/saveVerseLayout\(localStorage/);
  const interactions=cached(base+'verse-interactions.ts');assert.ok(town.includes(interactions.SERVICE_ENTRANCES.veritas.href));assert.equal(interactions.SERVICE_ENTRANCES.veritas.href,'/veritas-3d/veritas-3d.html');
 });
+
+test('member lots refer only to existing same-site property IDs and remain disabled until assigned',()=>{
+ const d=layouts.defaultVerseLayout(),url='/api/world-assets/town-property/11111111-1111-4111-8111-111111111111';
+ const members=layouts.memberCatalog({imports:[{glbUrl:url,elementKey:'member-'+url.split('/').at(-1),businessSign:'Existing Building',position:[0,0,0]},{glbUrl:'https://example.com/model.glb',position:[0,0,0]}]});
+ assert.equal(members.length,1);assert.equal(layouts.findPlacement(d,'member-a').enabled,false);assert.throws(()=>layouts.updatePlacement(d,'member-a',{enabled:true}));
+ const next=layouts.updatePlacement(layouts.assignMemberAsset(d,'member-a',members[0]),'member-a',{enabled:true});assert.equal(next.memberAssets['member-a'].url,url);assert.equal(layouts.assetDisplayName(next,'member-a'),'Existing Building');
+ assert.throws(()=>layouts.assignMemberAsset(next,'member-b',members[0]),/only be placed once/);
+ assert.deepEqual(publication.validateVersePublication({...publication.defaultVersePublication(),layout:next}).layout,next);
+ const previous={...d,placements:d.placements.filter(p=>!layouts.MEMBER_SLOTS.includes(p.id))};assert.equal(layouts.findPlacement(layouts.validateVerseLayout(previous),'member-b').enabled,false);
+});
+test('actual landmark entry is delegated to original public renderer without replacing its admission or elevator mechanisms',()=>{
+ const interactions=cached(base+'verse-interactions.ts'),landing=cached(base+'landing-destination.ts');
+ assert.equal(interactions.SERVICE_ENTRANCES.stadium.href,'/troo-verse?destination=stadium');
+ assert.equal(interactions.SERVICE_ENTRANCES.troothhurtz.href,'/troo-verse?destination=executive-office');
+ assert.equal(landing.parseLandingDestination('executive-office'),'executive-office');
+ const page=fs.readFileSync('src/app/troo-verse/page.tsx','utf8'),town=fs.readFileSync('src/components/green-terrain/GreenTerrainExperience.tsx','utf8');
+ assert.match(page,/<LegacyTownEntry\/>/);assert.match(town,/void handleEnterStadium\(\)/);assert.match(town,/handleEnterTroothhertz\(\);return/);
+});
+
+test('selected world scale is persisted and changes the actual collision envelope without mutating the source layout',()=>{
+ const old=layouts.defaultVerseLayout(),p=layouts.findPlacement(old,'center'),before=layouts.placementRect(p);
+ const scaled=layouts.updatePlacement(old,'center',{scale:.8}),after=layouts.placementRect(layouts.findPlacement(scaled,'center'));
+ assert.ok(Math.abs((after.maxX-after.minX)/(before.maxX-before.minX)-.8)<1e-8);
+ assert.equal(layouts.findPlacement(old,'center').scale,undefined);
+ assert.equal(publication.nextVersePublication({...publication.defaultVersePublication(),layout:scaled},0,0).layout.placements.find(p=>p.id==='center').scale,.8);
+ assert.throws(()=>layouts.updatePlacement(old,'airport',{scale:2}));
+ assert.throws(()=>layouts.updatePlacement(old,'center',{scale:3}),/street|overlap/);
+});

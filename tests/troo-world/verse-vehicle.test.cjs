@@ -68,7 +68,7 @@ test('continuous walking from the original spawn to airport terminal, not a tele
 
 test('all placed buildings have walkable arrival points in saved layout',()=>{
  const city=placed.defaultVerseLayout(),solids=v.walkingSolidsWithVehicle(v.DRIVE_START,city);
- for(const a of placed.VERSE_ASSETS)assert.ok(nav.assetArrival(a.id,city,solids),a.id);
+ for(const a of placed.VERSE_ASSETS.filter(a=>placed.findPlacement(city,a.id).enabled))assert.ok(nav.assetArrival(a.id,city,solids),a.id);
 });
 
 test('moving and rotating a building updates the actual scene transform, collision bounds and destination',()=>{
@@ -84,7 +84,7 @@ test('moving and rotating a building updates the actual scene transform, collisi
  assert.throws(()=>placed.updatePlacement(city,'smart-trust',{x:-78,z:-63}),/overlaps/);
  assert.throws(()=>placed.updatePlacement(city,'smart-trust',{x:10000}),/outside/);
  city=placed.updatePlacement(city,'smart-trust',{enabled:false});assert.ok(nav.canWalkVerse({x:78,z:-63},v.walkingSolidsWithVehicle(v.DRIVE_START,city)));assert.equal(nav.assetArrival('smart-trust',city,nav.verseSolids(city)),null);
- assert.equal(placed.updatePlacement(city,'smart-trust',{enabled:true}).placements.length,24);
+ assert.equal(placed.updatePlacement(city,'smart-trust',{enabled:true}).placements.length,26);
 });
 
 test('layout saves and reloads in the isolated account key, rejects revision conflicts and tampered data',()=>{
@@ -174,7 +174,7 @@ test('actual expansion renderer uses saved placements and the same asphalt and p
 });
 
 test('legacy saved layouts retain existing placements and gain the three landmarks',()=>{
- const full=placed.defaultVerseLayout(),legacy={...full,revision:7,placements:full.placements.filter(p=>!placed.LANDMARK_IDS.includes(p.id)),streetNames:{'z:0':'Saved boulevard'}};
+ const full=placed.defaultVerseLayout(),legacy={...full,revision:7,placements:full.placements.filter(p=>!placed.LANDMARK_IDS.includes(p.id)&&!placed.MEMBER_SLOTS.includes(p.id)),streetNames:{'z:0':'Saved boulevard'}};
  const upgraded=placed.validateVerseLayout(legacy);assert.equal(upgraded.revision,7);assert.equal(upgraded.streetNames['z:0'],'Saved boulevard');
  for(const p of legacy.placements)assert.deepEqual(placed.findPlacement(upgraded,p.id),p);
  for(const id of placed.LANDMARK_IDS){assert.ok(placed.findPlacement(upgraded,id).enabled);assert.ok(nav.assetArrival(id,upgraded,nav.verseSolids(upgraded)));}

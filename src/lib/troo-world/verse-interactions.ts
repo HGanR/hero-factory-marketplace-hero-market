@@ -2,6 +2,8 @@ import type {Point,Rect} from './district-layout';
 import {baseAsset,findPlacement,placementRect,type VerseLayout} from './verse-layout';
 /** Explicit service destinations: no fabricated route, no access override. */
 export const SERVICE_ENTRANCES:Readonly<Record<string,{href:string;action:string}>>={
+ 'stadium':{href:'/troo-verse?destination=stadium',action:'Enter original stadium'},
+ 'troothhurtz':{href:'/troo-verse?destination=executive-office',action:'Enter executive office'},
  'veritas':{href:'/veritas-3d/veritas-3d.html',action:'Enter School of Veritas'},
  'nft':{href:'/dashboard/nft-studio',action:'Open NFT Studio'},
  'smart-trust':{href:'/smart-trust',action:'Open Smart Trust'},

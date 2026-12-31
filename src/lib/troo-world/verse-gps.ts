@@ -1,11 +1,11 @@
 import type {Point} from './district-layout';
-import {ROAD_SPECS,VERSE_ASSETS,baseAsset,findPlacement,streetDefinitions,streetName,type VerseLayout} from './verse-layout';
+import {assetDisplayName,ROAD_SPECS,VERSE_ASSETS,baseAsset,findPlacement,streetDefinitions,streetName,type VerseLayout} from './verse-layout';
 import {assetArrival,canWalkVerse,verseSolids} from './verse-navigation';
 import {canDriveAt,vehicleExit,type VehicleState} from './verse-vehicle';
 import {AIRPORT_DROPOFFS,AIRPORT_HELIPAD} from './verse-expansion';
 export const HELIPAD_DESTINATION='airport-helipad';
 export function gpsDestinations(layout:VerseLayout,names:Readonly<Record<string,string>>={}){
- const buildings=VERSE_ASSETS.filter(a=>findPlacement(layout,a.id).enabled).map(a=>({id:a.id,name:names[a.id]??a.name}));
+ const buildings=VERSE_ASSETS.filter(a=>findPlacement(layout,a.id).enabled).map(a=>({id:a.id,name:names[a.id]??assetDisplayName(layout,a.id)}));
  const airport=buildings.find(a=>a.id==='airport');
  return [...(airport?[{...airport,name:airport.name+' · Terminal'}]:[]),{id:HELIPAD_DESTINATION,name:'Airport · Helicopter helipad'},...buildings.filter(a=>a.id!=='airport')];
 }

@@ -12,7 +12,7 @@ test('all fifteen merged streets are continuously drivable from end to end with 
 });
 test('all intersections accept full footprint in both directions, and all default placed building arrivals are connected to roads',()=>{
  const axes=gps.streetAxes();for(const x of axes.filter(s=>s.axis==='x'))for(const z of axes.filter(s=>s.axis==='z'))if(z.fixed>=x.min&&z.fixed<=x.max&&x.fixed>=z.min&&x.fixed<=z.max){for(const yaw of [0,Math.PI/2,Math.PI,3*Math.PI/2])assert.ok(vehicle.canDriveAt({x:z.fixed,z:x.fixed,yaw,speed:0,steer:0}),JSON.stringify({x,z,yaw}));}
- const solids=nav.verseSolids(city);for(const a of layout.VERSE_ASSETS){const route=gps.routeToBuilding(vehicle.DRIVE_START,a.id,city);assert.ok(route,a.id);assert.ok(nav.canWalkVerse(route.arrival,solids),a.id);assert.ok(vehicle.vehicleExit({...route.stop,yaw:0,speed:0,steer:0},city),a.id);assert.ok(nav.buildingWalkway(a.id,city),a.id);}
+ const solids=nav.verseSolids(city);for(const a of layout.VERSE_ASSETS.filter(a=>layout.findPlacement(city,a.id).enabled)){const route=gps.routeToBuilding(vehicle.DRIVE_START,a.id,city);assert.ok(route,a.id);assert.ok(nav.canWalkVerse(route.arrival,solids),a.id);assert.ok(vehicle.vehicleExit({...route.stop,yaw:0,speed:0,steer:0},city),a.id);assert.ok(nav.buildingWalkway(a.id,city),a.id);}
 });
 test('GPS returns left and right instructions, reroutes after a changed position, uses edited name and moved building, rejects disabled destinations',()=>{
  const a=gps.routeToBuilding(vehicle.DRIVE_START,'center',city),b=gps.routeToBuilding(vehicle.DRIVE_START,'smart-trust',city);

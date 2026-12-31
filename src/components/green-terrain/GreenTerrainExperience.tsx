@@ -1579,6 +1579,10 @@ export default function GreenTerrainExperience({readOnly=false,initialLayoutRequ
       setModelError("This showroom destination is unavailable. You can still explore Troo Town.");
       return;
     }
+    if (destination === "executive-office") {
+      if (!presentation["troothhertz-tower"].visible) {setPortalArrival("resolved");setModelError("The executive office is not available in the published town yet.");return;}
+      setPortalArrival("arriving");handleEnterTroothhertz();return;
+    }
     if (destination === "stadium") {
       if (!presentation["stadium-elyseum"].visible) {
         setPortalArrival("resolved");
@@ -1599,7 +1603,7 @@ export default function GreenTerrainExperience({readOnly=false,initialLayoutRequ
     }
     setPortalArrival("arriving");
     handleEnterOffice(placement);
-  }, [readOnly, layoutReady, layoutError, cameraState, imports, oasisPreview, presentation, handleEnterOffice, handleEnterStadium]);
+  }, [readOnly, layoutReady, layoutError, cameraState, imports, oasisPreview, presentation, handleEnterOffice, handleEnterStadium, handleEnterTroothhertz]);
 
   const handleEnterPlain = useCallback((_name: string, position: [number, number, number]) => {
     if (cameraState === "inside" || cameraState === "flying-in" || cameraState === "flying-out") return;

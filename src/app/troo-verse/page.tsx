@@ -5,13 +5,16 @@ import {verseWorldAvailable} from '@/lib/troo-world/city-preview-mode';
 import {layoutKey} from '@/lib/troo-world/verse-layout';
 import {loadVersePublication} from '@/lib/troo-world/verse-publication-store';
 import {defaultVersePublication} from '@/lib/troo-world/verse-publication';
+import LegacyTownEntry from '@/components/city-v2/LegacyTownEntry';
 import DistrictWalkthrough from '@/components/city-v2/district/DistrictWalkthrough';
 export const dynamic='force-dynamic';
 // Prepared social artwork for the future public route; access remains gated.
 export const metadata={title:'TROO-VERSE | Your World. Your Possibilities.',description:'Explore a new virtual city by TroothHurtz.',openGraph:{title:'TROO-VERSE',description:'Your world. Your possibilities.',url:'https://troothhurtz.app/troo-verse',images:[{url:'https://troothhurtz.app/troo-verse/social.jpg',width:1200,height:630,alt:'TROO-VERSE promotional city concept'}]},twitter:{card:'summary_large_image',title:'TROO-VERSE',description:'Your world. Your possibilities.',images:['https://troothhurtz.app/troo-verse/social.jpg']}};
 /** Standalone published world, isolated from the original TROO Town route. */
-export default async function TrooVersePage(){
+export default async function TrooVersePage({searchParams}:{searchParams:Promise<{destination?:string}>}){
  if(!verseWorldAvailable())redirect('/troo-town');
+ const {destination}=await searchParams;
+ if(destination==='stadium'||destination==='executive-office')return <><div className="bg-[#081725] p-3 text-slate-100"><a className="inline-block rounded-lg border border-cyan-400 px-4 py-2" href="/troo-verse">← Return to TROO-VERSE streets</a></div><LegacyTownEntry/></>;
  const {actor,canOperate}=await verseMemberAccess({cookies:await cookies()});
  const canEdit=actor?.admin===true;
  const userId=canEdit?actor!.userId:undefined;

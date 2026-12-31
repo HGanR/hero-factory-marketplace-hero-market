@@ -1,6 +1,6 @@
 'use client';
 import {AIRPORT_VIEWING_APRON,AIRPORT_DROPOFFS,AIRPORT_HELIPAD,EXPANSION_BOUNDS,PARCELS} from '../../../lib/troo-world/verse-expansion';
-import {ROAD_RECTS,placementRect,baseAsset,intersects,findPlacement,transformPoint,streetDefinitions,streetName,type VerseLayout} from '../../../lib/troo-world/verse-layout';
+import {assetDisplayName,ROAD_RECTS,placementRect,baseAsset,intersects,findPlacement,transformPoint,streetDefinitions,streetName,type VerseLayout} from '../../../lib/troo-world/verse-layout';
 import type {Point} from '../../../lib/troo-world/district-layout';
 import type {BuildingNames} from '../../../lib/troo-world/district-plan';
 const B=EXPANSION_BOUNDS, W=B.maxX-B.minX,H=B.maxZ-B.minZ;
@@ -14,7 +14,7 @@ export default function VerseLayoutMap({layout,selected,names,position,heading=0
   {PARCELS.map(p=><rect key={p.id} x={p.x-p.w/2} y={p.z-p.d/2} width={p.w} height={p.d} rx="1" fill={p.model?'#566960':p.kind==='member'?'#806f4a':'#526572'} stroke="#8aaca1" strokeWidth=".4" strokeDasharray={p.model?undefined:'2 2'}/>)}
   {ROAD_RECTS.map((r,i)=><g key={i}><rect x={r.minX} y={r.minZ} width={r.maxX-r.minX} height={r.maxZ-r.minZ} fill="#26333e" stroke="#a6a594" strokeWidth=".7"/><path d={(r.maxX-r.minX)>(r.maxZ-r.minZ)?`M${r.minX} ${(r.minZ+r.maxZ)/2}H${r.maxX}`:`M${(r.minX+r.maxX)/2} ${r.minZ}V${r.maxZ}`} stroke="#d7bb72" strokeWidth=".5" strokeDasharray="3 3"/></g>)}
   {streetDefinitions().map(s=><text key={s.id} x={s.axis==='x'?(s.min+s.max)/2:s.fixed} y={s.axis==='x'?s.fixed-1:(s.min+s.max)/2} transform={s.axis==='z'?`rotate(-90 ${s.fixed} ${(s.min+s.max)/2})`:undefined} fill="#b7f3ff" stroke="#182a37" strokeWidth=".5" paintOrder="stroke" textAnchor="middle" fontSize="3.4" pointerEvents="none">{streetName(layout,s)}</text>)}
-  {layout.placements.filter(p=>p.enabled).map(p=>{const a=baseAsset(p.id)!,r=placementRect(p),active=p.id===selected,name=names?.[p.id]??a.name;return <g key={p.id} role="button" tabIndex={0} aria-label={name} aria-pressed={active} className="cursor-pointer outline-none" onClick={e=>{if(onPlace)return;e.stopPropagation();onSelect(p.id);}} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onSelect(p.id);}}}>
+  {layout.placements.filter(p=>p.enabled).map(p=>{const a=baseAsset(p.id)!,r=placementRect(p),active=p.id===selected,name=names?.[p.id]??assetDisplayName(layout,p.id);return <g key={p.id} role="button" tabIndex={0} aria-label={name} aria-pressed={active} className="cursor-pointer outline-none" onClick={e=>{if(onPlace)return;e.stopPropagation();onSelect(p.id);}} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onSelect(p.id);}}}>
    <title>{name} · {p.x}, {p.z} m</title>
    <rect x={r.minX} y={r.minZ} width={r.maxX-r.minX} height={r.maxZ-r.minZ} rx="1" fill={active?'#438e8a':a.kind==='core'?'#7c8588':'#536f8b'} stroke={active?'#9affef':'#d3e4e4'} strokeWidth={active?1.8:.6}/>
    <text x={(r.minX+r.maxX)/2} y={(r.minZ+r.maxZ)/2} textAnchor="middle" dominantBaseline="middle" fill="#fff" fontSize={a.id==='airport'?8:Math.min(5.5,(r.maxX-r.minX)*1.5/Math.max(name.length,1))} fontWeight="600" pointerEvents="none">{name}</text>

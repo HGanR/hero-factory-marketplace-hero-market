@@ -9,10 +9,10 @@ const STUDIO_MODELS = {
 } as const;
 
 export type StudioDestination = keyof typeof STUDIO_MODELS;
-export type LandingDestination = StudioDestination | "stadium";
+export type LandingDestination = StudioDestination | "stadium" | "executive-office";
 
 export function parseLandingDestination(value: string | null): LandingDestination | null {
-  return value === "sovereign-id" || value === "recording-studio" || value === "ai-agent-studio" || value === "stadium"
+  return value === "sovereign-id" || value === "recording-studio" || value === "ai-agent-studio" || value === "stadium" || value === "executive-office"
     ? value
     : null;
 }
@@ -48,3 +48,4 @@ export function findLandingStudioPlacement<T extends { glbUrl: string }>(
   // An ambiguous or absent placement must not send a visitor into the wrong building.
   return candidates.length === 1 ? candidates[0] : null;
 }
+

@@ -4,7 +4,7 @@ import {cloneStadiumExterior,stadiumSignagePlacement,STADIUM_TICKER_TEXT} from '
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {AIRPORT_VIEWING_APRON,AIRPORT_DROPOFFS,AIRPORT_HELIPAD,HELIPAD_SUPPORT_BOUNDS,EXPANSION_ROADS,PARCELS,POPULATED_ASSETS,POPULATED_BUDGET,inspectExpansionGlb} from '../../../lib/troo-world/verse-expansion';
 import {placementMatrix,type DistrictMaps} from './district-scene';
-import {findPlacement,placementRect,LANDMARK_IDS,ROAD_RECTS,ROAD_SPECS,streetDefinitions,streetName,STREET_SOLIDS,inside,type VerseLayout} from '../../../lib/troo-world/verse-layout';
+import {MEMBER_SLOTS,type MemberAsset,findPlacement,placementRect,LANDMARK_IDS,ROAD_RECTS,ROAD_SPECS,streetDefinitions,streetName,STREET_SOLIDS,inside,type VerseLayout} from '../../../lib/troo-world/verse-layout';
 import {buildingWalkway} from '../../../lib/troo-world/verse-navigation';
 export type PreviewSession={dispose:()=>void;updateView:(x:number,z:number,overview:boolean)=>boolean;updateCoast:(day:number,sky:THREE.Color,time:number)=>void};
 const check=(signal:AbortSignal)=>{if(signal.aborted)throw Error('Review cancelled.');};
@@ -438,6 +438,18 @@ export async function landmarkExterior(id:string,signal:AbortSignal,loader=new G
   const source=gltf.scene,venue=cloneStadiumExterior(source);
   const renovation=renovateStadium(venue);
   const signage=stadiumSignagePlacement(venue);
+  // The parcel is smaller than the original stadium. Preserve the source shell,
+  // but keep public entry architecture at human scale and avoid a glowing solid wall.
+  const shell=venue.getObjectByName('Bowl_Wall') as THREE.Mesh|undefined;
+  const wall=shell?.material as THREE.MeshStandardMaterial|undefined;
+  if(wall?.isMeshStandardMaterial){wall.emissiveIntensity=.04;wall.roughness=.65;wall.metalness=.15;}
+  for(let q=0;q<4;q++){const door=venue.getObjectByName('Venue_Exterior_Doors_'+q);if(door)door.scale.y=1.85;}
+  venue.traverse(o=>{if(/^Venue_Exterior_Hall_(Wall|Roof)$/.test(o.name)){o.position.y*=1.85;o.scale.y*=1.85;}});
+  for(const name of ['Venue_Exterior_Facade_Lights','Venue_Exterior_Violet_Fins']){
+   const fins=venue.getObjectByName(name) as THREE.InstancedMesh|undefined;if(!fins?.isInstancedMesh)continue;
+   const matrix=new THREE.Matrix4(),pos=new THREE.Vector3(),rot=new THREE.Quaternion(),scale=new THREE.Vector3();
+   for(let i=0;i<fins.count;i++){fins.getMatrixAt(i,matrix);matrix.decompose(pos,rot,scale);const r=Math.hypot(pos.x,pos.z);if(r>0){pos.x*=((signage.radius-1.1)/r);pos.z*=((signage.radius-1.1)/r);}matrix.compose(pos,rot,scale);fins.setMatrixAt(i,matrix);}fins.instanceMatrix.needsUpdate=true;fins.computeBoundingSphere();
+  }
   // Stadium event lighting must not change the entire city light count; event
   // media and stage admission stay in the existing True Town venue.
   const remove:THREE.Object3D[]=[];
@@ -455,9 +467,11 @@ export async function landmarkExterior(id:string,signal:AbortSignal,loader=new G
   renovation.dispose();resources(venue).dispose();resources(source).dispose();
   const ticker=new THREE.Mesh(new THREE.CylinderGeometry(signage.radius,signage.radius,signage.height,128,1,true),new THREE.MeshBasicMaterial({color:'#10384f',toneMapped:false,side:THREE.FrontSide,depthWrite:true}));ticker.name='Stadium exterior ticker';
   if(typeof document!=='undefined'){
+   let tickerText=STADIUM_TICKER_TEXT,letterScale=1;
+   try{const response=await fetch('/api/troo-world/green-terrain-layout',{cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(3000)])});if(response.ok){const data=await response.json(),settings=data.layout?.stadium;if(data.ok&&typeof settings?.tickerText==='string'&&settings.tickerText.trim().length>0&&settings.tickerText.length<=160)tickerText=settings.tickerText;if(typeof settings?.tickerLetterScale==='number'&&Number.isFinite(settings.tickerLetterScale))letterScale=Math.max(.5,Math.min(1.5,settings.tickerLetterScale));}}catch{/* Original authored default if shared display settings are unavailable. */}check(signal);
    const c=document.createElement('canvas');c.width=4096;c.height=64;const ctx=c.getContext('2d');
-   if(ctx){ctx.fillStyle='#0a1628';ctx.fillRect(0,0,c.width,c.height);ctx.font='900 44px Arial Black, Arial, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
-    for(let i=0;i<4;i++){const x=512+i*1024;ctx.shadowColor='#a0d8ff';ctx.shadowBlur=8;ctx.fillStyle='rgba(255,255,255,.98)';ctx.fillText(STADIUM_TICKER_TEXT,x,32,924);ctx.shadowBlur=0;ctx.fillStyle='#fff';ctx.fillText(STADIUM_TICKER_TEXT,x,32,924);}
+   if(ctx){ctx.fillStyle='#0a1628';ctx.fillRect(0,0,c.width,c.height);ctx.font='900 '+Math.min(57,44*letterScale)+'px Arial Black, Arial, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    for(let i=0;i<4;i++){const x=512+i*1024;ctx.shadowColor='#a0d8ff';ctx.shadowBlur=8;ctx.fillStyle='rgba(255,255,255,.98)';ctx.fillText(tickerText,x,32,924);ctx.shadowBlur=0;ctx.fillStyle='#fff';ctx.fillText(tickerText,x,32,924);}
     const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;tex.wrapS=THREE.RepeatWrapping;tex.repeat.set(2,1);tex.anisotropy=8;ticker.material.map=tex;ticker.material.color.set('#ffffff');
    }
   }
@@ -581,6 +595,21 @@ export function addCoastalFrontage(group:THREE.Group,maps:DistrictMaps){
  add('Future district waterfront land',180,1.4,315,418,-.65,98,concrete);
  return (day:number,sky:THREE.Color,time:number)=>{material.uniforms.waveTime.value=time;material.uniforms.day.value=day;material.uniforms.skyColor.value.copy(sky);};
 }
+export async function loadMemberModel(asset:MemberAsset,signal:AbortSignal,loader=new GLTFLoader()){
+ const data=await readAsset(asset.url,signal,16*1024*1024);check(signal);inspectExpansionGlb(data);
+ const gltf=await loader.parseAsync(data,'');const model=gltf.scene;
+ try{
+  check(signal);if(gltf.animations.length)throw Error('Member model needs a static world export.');
+  model.traverse(o=>{if(o instanceof THREE.Light||o instanceof THREE.Camera)throw Error('Unexpected member scene object.');});
+  let pixels=0;for(const t of resources(model).textures){const w=t.image?.width,h=t.image?.height;if(!Number.isFinite(w)||!Number.isFinite(h)||w<1||h<1||w>2048||h>2048)throw Error('Member model texture exceeds budget.');pixels+=w*h;}
+  if(pixels>8*1024*1024)throw Error('Member model exceeds texture budget.');
+  const b=new THREE.Box3().setFromObject(model),size=b.getSize(new THREE.Vector3()),center=b.getCenter(new THREE.Vector3());
+  if(b.isEmpty()||![size.x,size.y,size.z,center.x,center.y,center.z].every(Number.isFinite)||Math.min(size.x,size.y,size.z)<=.001)throw Error('Invalid member model bounds.');
+  const pivot=new THREE.Group();pivot.add(model);model.position.sub(new THREE.Vector3(center.x,b.min.y,center.z));pivot.scale.setScalar(Math.min(asset.scale,43/size.x,39/size.z,65/size.y));
+  return pivot;
+ }catch(e){resources(model).dispose();throw e;}
+}
+export async function checkMemberModel(asset:MemberAsset,signal:AbortSignal){const model=await loadMemberModel(asset,signal);resources(model).dispose();}
 /** Load the complete prepared expansion into the same scene BEFORE rendering.
  * Never start a second renderer or silently fall back to an empty district. */
 export async function attachPopulatedExpansion(scene:THREE.Scene,signal:AbortSignal,report:(message:string)=>void,maps:DistrictMaps,layout:VerseLayout):Promise<PreviewSession>{
@@ -619,6 +648,11 @@ export async function attachPopulatedExpansion(scene:THREE.Scene,signal:AbortSig
    const placement=findPlacement(layout,asset.id);model.applyMatrix4(placementMatrix(placement));models.push({model,bounds:placementRect(placement)});
   }
   for(const id of LANDMARK_IDS){const placement=findPlacement(layout,id);if(!placement.enabled)continue;report('Loading landmark · '+id);const model=await landmarkExterior(id,signal,loader);group.add(model);model.applyMatrix4(placementMatrix(placement));models.push({model,bounds:placementRect(placement)});}
+  for(const id of MEMBER_SLOTS){const p=findPlacement(layout,id),asset=layout.memberAssets?.[id];if(!p.enabled||!asset)continue;
+   const parcel=PARCELS.find(p=>p.id===id)!;report('Loading original member model · '+asset.name);
+   try{const model=await loadMemberModel(asset,signal,loader);const root=new THREE.Group();root.name=asset.name;root.userData.verseAssetId=id;root.position.set(parcel.x,0,parcel.z);root.add(model);group.add(root);root.applyMatrix4(placementMatrix(p));models.push({model:root,bounds:placementRect(p)});}
+   catch(e){check(signal);const notice=new THREE.Group();notice.position.set(parcel.x,0,parcel.z);airportSign(notice,'Unavailable member model',asset.name,'MODEL TEMPORARILY UNAVAILABLE',0,2,0,8,2);group.add(notice);notice.applyMatrix4(placementMatrix(p));}
+  }
   check(signal);addExpansionTerrain(group,maps,layout);const updateCoast=addCoastalFrontage(group,maps);const updateStreetLightView=addStreetFurniture(group,layout);helipadSupport(group,maps);scene.add(group);
   const sky=scene.getObjectByName('Atmospheric sky');if(sky)sky.scale.setScalar(4);
   const overviewFog=new THREE.Fog('#dfcbb0',260,700),streetFog=new THREE.Fog('#dfcbb0',118,180);scene.fog=overviewFog;
