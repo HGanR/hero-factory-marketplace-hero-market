@@ -54,6 +54,35 @@ test('actual SUV cockpit canvas lists saved buildings, supports paging and selec
  try{
   const code=ts.transpileModule(fs.readFileSync('src/components/city-v2/district/vehicle-fleet.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,m={exports:{}};new Function('module','exports','require',code)(m,m.exports,k=>k.includes('GLTFLoader')?{GLTFLoader}:k.includes('verse-expansion')?exp:k.includes('verse-vehicle')?vehicle:k.includes('district-layout')?district:require(k));
   const scene=new THREE.Scene(),fleet=await m.exports.attachVehicleFleet(scene,new AbortController().signal);await fleet.enter();assert.ok(scene.getObjectByName('TROO GPS display'));
+  // Real GLB and actual driver camera: both screens fit the view and their
+  // visible surface can be reached by pointer ray, not through wheel/bodywork.
+  const rig=scene.getObjectByName('SUV cockpit steering pivot').parent,car=vehicle.DRIVE_START;
+  const p=vehicle.driverCameraPose(car),camera=new THREE.PerspectiveCamera(64,16/9,.12,1000);
+  camera.position.set(p.x,p.y,p.z);camera.lookAt(p.targetX,p.targetY,p.targetZ);camera.updateMatrixWorld(true);scene.updateMatrixWorld(true);
+  const ray=new THREE.Raycaster();
+  for(const name of ['SUV speedometer display','TROO GPS display']){
+   const screen=scene.getObjectByName(name);
+   const pos=screen.geometry.attributes.position;
+   for(let i=0;i<pos.count;i++){
+    const corner=screen.localToWorld(new THREE.Vector3().fromBufferAttribute(pos,i)).project(camera);
+    assert.ok(Math.abs(corner.x)<1&&Math.abs(corner.y)<1,name+' clipped '+corner.toArray());
+   }
+   for(const u of [.15,.5,.85])for(const v of [.15,.5,.85]){
+    const params=screen.geometry.parameters,point=screen.localToWorld(new THREE.Vector3((u-.5)*params.width,(v-.5)*params.height,0));
+    const direction=point.clone().sub(camera.position);ray.set(camera.position,direction.clone().normalize());
+    const hit=ray.intersectObject(rig,true).find(h=>h.object.material?.name!=='Glass');
+    assert.equal(hit?.object.name,name,name+' blocked at '+u+','+v+' by '+hit?.object.name);
+   }
+  }
+  // Screenshot's grille and headlights must not be the first opaque surface
+  // anywhere in this forward windshield sample; the cowl fills the open seam.
+  for(const x of [-.3,-.15,0,.15,.3,.45])for(const y of [-.4,-.3,-.2,-.1,0,.1,.2]){
+   ray.setFromCamera(new THREE.Vector2(x,y),camera);
+   const hits=ray.intersectObject(rig,true).filter(h=>h.object.material?.name!=='Glass');
+   assert.ok(!/^(Grille|LampHousing|Headlight|Tire|Disc)/.test(hits[0]?.object.name??''),JSON.stringify({x,y,hit:hits[0]?.object.name}));
+  }
+  assert.ok(scene.getObjectByName('SUV cabin firewall'));
+  assert.ok(scene.getObjectByName('SUV cockpit steering pivot').children.length>=7);
   const choices=gps.gpsDestinations(city);fleet.destinations(choices);
   assert.ok(drawn.includes(choices[0].name));assert.ok(drawn.includes(choices[1].name));
   assert.equal(fleet.gpsHit(100/512,1-90/192),gps.HELIPAD_DESTINATION);

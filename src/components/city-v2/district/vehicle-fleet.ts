@@ -25,11 +25,39 @@ function recolor(root:THREE.Object3D,color:string){
  let next=replacements.get(m);if(!next){next=m.clone();if(next instanceof THREE.MeshStandardMaterial){next.color.set(m.name==='Paint'?color:'#202a30');next.roughness=.32;next.metalness=.34;}replacements.set(m,next);}return next;
  };o.material=Array.isArray(o.material)?o.material.map(replace):replace(o.material);}});
 }
+/** Repair the open cabin-to-engine boundary without modifying either source GLB.
+ * The exterior hood is already present; its single-sided shell is not a firewall. */
+export function prepareCockpit(model:THREE.Object3D){
+ const trim=new THREE.MeshStandardMaterial({color:'#343b40',roughness:.86,metalness:.03,emissive:'#30363a',emissiveIntensity:.20,side:THREE.DoubleSide});
+ const cowlGeometry=new THREE.BufferGeometry(),vertices:number[]=[],indices:number[]=[];
+ for(let i=0;i<=16;i++){
+  const t=i/8-1,x=t*.96,top=1.325+.042*(1-Math.abs(t)**4);
+  vertices.push(x,.55,.98,x,top,.98);
+  if(i<16){const j=i*2;indices.push(j,j+1,j+2,j+1,j+3,j+2);}
+ }
+ cowlGeometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));cowlGeometry.setIndex(indices);cowlGeometry.computeVertexNormals();
+ const cowl=new THREE.Mesh(cowlGeometry,trim);cowl.name='SUV cabin firewall';model.add(cowl);
+ // A real wheel pivot preserves the existing rim, spokes, hub and badge.
+ const wheel=new THREE.Group();wheel.name='SUV cockpit steering pivot';wheel.position.set(.4,1.12,.66);model.add(wheel);
+ model.updateMatrixWorld(true);
+ const parts:THREE.Object3D[]=[];
+ model.traverse(o=>{
+  if(/^(SteeringWheel|WheelSpoke|WheelHub|WheelT)(?:_\d+)?$/.test(o.name))parts.push(o);
+  if(o instanceof THREE.Mesh&&/^(Dash|Console|Column|SteeringWheel|WheelHub)$/.test(o.name))o.material=trim;
+ });
+ for(const part of parts)wheel.attach(part);
+ wheel.position.y-=.13;wheel.scale.setScalar(.90);
+ const column=model.getObjectByName('Column');if(column)column.position.y-=.08;
+ // Raise both physical bezels along with their live screens.
+ const cluster=model.getObjectByName('ClusterScreen');if(cluster){cluster.position.y+=.025;cluster.scale.y*=1.10;}
+ const center=model.getObjectByName('CenterScreen');if(center){center.position.y+=.025;center.scale.x*=1.08;center.scale.y*=1.18;}
+ return wheel;
+}
 type GPSDestination={id:string;name:string};
 export type Fleet={enter:()=>Promise<void>;pose:(state:VehicleState,delta:number)=>void;exit:()=>void;door:(open:boolean)=>void;navigation:(route:GPSRoute|null)=>void;destinations:(items:GPSDestination[])=>void;gpsHit:(u:number,v:number)=>string|null;dispose:()=>void};
 export async function attachVehicleFleet(scene:THREE.Scene,signal:AbortSignal):Promise<Fleet>{
  const root=new THREE.Group();root.name='Original luxury SUV fleet';let disposed=false,rig:THREE.Object3D|undefined,detailLoading=false,screenUpdate:(speed:number)=>void=()=>{},navUpdate:(route:GPSRoute|null)=>void=()=>{},painted:THREE.Object3D[]=[];
- let wheelAngle=0,doorOpen=false,lastSpeed=0,navItems:GPSDestination[]=[],navPage=0,menuOpen=true,lastRoute:GPSRoute|null=null,redrawNav=()=>{};const brakes=new Set<THREE.MeshStandardMaterial>();
+ let cockpitWheel:THREE.Group|undefined;let wheelAngle=0,doorOpen=false,lastSpeed=0,navItems:GPSDestination[]=[],navPage=0,menuOpen=true,lastRoute:GPSRoute|null=null,redrawNav=()=>{};const brakes=new Set<THREE.MeshStandardMaterial>();
  const parked=await readModel(SUV_PARKED_ROUTE,signal,900000);
  root.add(parked);
  for(const [i,p] of VERSE_PARKED_CARS.entries()){
@@ -38,21 +66,21 @@ export async function attachVehicleFleet(scene:THREE.Scene,signal:AbortSignal):P
  parked.visible=false;scene.add(root);
  function dispose(){if(disposed)return;disposed=true;root.removeFromParent();disposeGroup(root);root.clear();}
  function dashboard(model:THREE.Object3D){
-  const canvas=document.createElement('canvas');canvas.width=512;canvas.height=192;const ctx=canvas.getContext('2d');if(!ctx)throw Error('Dashboard unavailable.');
-  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
-  const display=new THREE.Mesh(new THREE.PlaneGeometry(.326,.111),new THREE.MeshBasicMaterial({map:texture,toneMapped:false,side:THREE.FrontSide}));display.position.set(.4,1.18,.738);display.rotation.y=Math.PI;model.add(display);
-  const mapCanvas=document.createElement('canvas');mapCanvas.width=512;mapCanvas.height=192;const mapContext=mapCanvas.getContext('2d');if(!mapContext)throw Error('Infotainment unavailable.');const map:CanvasRenderingContext2D=mapContext;
-  const navTexture=new THREE.CanvasTexture(mapCanvas);navTexture.colorSpace=THREE.SRGBColorSpace;
-  const nav=new THREE.Mesh(new THREE.PlaneGeometry(.405,.131),new THREE.MeshBasicMaterial({map:navTexture,toneMapped:false}));nav.name='TROO GPS display';nav.position.set(-.02,1.17,.738);nav.rotation.y=Math.PI;model.add(nav);
+  const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=384;const ctx=canvas.getContext('2d');if(!ctx)throw Error('Dashboard unavailable.');ctx.scale(2,2);
+  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=4;
+  const display=new THREE.Mesh(new THREE.PlaneGeometry(.326,.122),new THREE.MeshBasicMaterial({map:texture,toneMapped:false,side:THREE.FrontSide}));display.name='SUV speedometer display';display.position.set(.4,1.205,.738);display.rotation.y=Math.PI;model.add(display);
+  const mapCanvas=document.createElement('canvas');mapCanvas.width=1024;mapCanvas.height=384;const mapContext=mapCanvas.getContext('2d');if(!mapContext)throw Error('Infotainment unavailable.');const map:CanvasRenderingContext2D=mapContext;map.scale(2,2);
+  const navTexture=new THREE.CanvasTexture(mapCanvas);navTexture.colorSpace=THREE.SRGBColorSpace;navTexture.anisotropy=4;
+  const nav=new THREE.Mesh(new THREE.PlaneGeometry(.437,.155),new THREE.MeshBasicMaterial({map:navTexture,toneMapped:false}));nav.name='TROO GPS display';nav.position.set(-.02,1.195,.738);nav.rotation.y=Math.PI;model.add(nav);
   let lastNav='';
   function drawNav(){const route=lastRoute,showMenu=menuOpen||!route;const signature=showMenu?'menu:'+navPage+':'+navItems.map(d=>d.name).join('|'):route.id+route.instruction+Math.round(route.distance);if(signature===lastNav)return;lastNav=signature;
    map.fillStyle='#06141e';map.fillRect(0,0,512,192);map.strokeStyle='#247d90';map.lineWidth=3;map.strokeRect(4,4,504,184);
    map.fillStyle='#a8f7ff';map.font='bold 23px sans-serif';map.fillText('TROO GPS',18,29);
    if(showMenu){map.fillStyle='#7df5c6';map.font='bold 23px sans-serif';map.fillText('‹',378,28);map.fillText('›',478,28);map.font='18px sans-serif';map.fillText(String(navPage+1)+'/'+Math.max(1,Math.ceil(navItems.length/4)),410,27);
-    navItems.slice(navPage*4,navPage*4+4).forEach((item,i)=>{const y=39+i*36;map.fillStyle=i%2?'#102b34':'#153943';map.fillRect(12,y,488,32);map.fillStyle='#d7f7f8';map.font='bold 22px sans-serif';map.fillText(item.name,24,y+24,460);});
+    navItems.slice(navPage*4,navPage*4+4).forEach((item,i)=>{const y=39+i*36;map.fillStyle=i%2?'#102b34':'#153943';map.fillRect(12,y,488,32);map.fillStyle='#d7f7f8';map.font='bold 24px sans-serif';map.fillText(item.name,24,y+24,460);});
     if(!navItems.length){map.fillStyle='#c1dce4';map.font='bold 23px sans-serif';map.fillText('No destinations available',18,90);}
    }
-   else{map.fillStyle='#e7faff';map.font='bold 25px sans-serif';map.fillText(route.name,18,65,300);map.fillStyle='#7df5c6';map.font='bold 24px sans-serif';map.fillText(Math.round(route.distance)+' m',18,99);map.font='18px sans-serif';map.fillText(route.instruction,18,140,300);
+   else{map.fillStyle='#e7faff';map.font='bold 25px sans-serif';map.fillText(route.name,18,65,300);map.fillStyle='#7df5c6';map.font='bold 24px sans-serif';map.fillText(Math.round(route.distance)+' m',18,99);map.font='bold 22px sans-serif';map.fillText(route.instruction,18,140,300);
     const ps=route.points,minX=Math.min(...ps.map(p=>p.x)),maxX=Math.max(...ps.map(p=>p.x)),minZ=Math.min(...ps.map(p=>p.z)),maxZ=Math.max(...ps.map(p=>p.z)),scale=140/Math.max(20,maxX-minX,maxZ-minZ),x=(v:number)=>340+(v-minX)*scale,z=(v:number)=>30+(v-minZ)*scale;
     map.lineWidth=6;map.lineJoin='round';map.strokeStyle='#50e6cd';map.beginPath();ps.forEach((p,i)=>i?map.lineTo(x(p.x),z(p.z)):map.moveTo(x(p.x),z(p.z)));map.stroke();const dest=ps.at(-1);if(dest){map.fillStyle='#ffcf7a';map.beginPath();map.arc(x(dest.x),z(dest.z),7,0,Math.PI*2);map.fill();}
    }navTexture.needsUpdate=true;
@@ -63,14 +91,14 @@ export async function attachVehicleFleet(scene:THREE.Scene,signal:AbortSignal):P
  return {async enter(){
   if(disposed||detailLoading)return;detailLoading=true;
   try{if(!rig){const model=await readModel(SUV_ROUTE,signal,1500000);if(disposed){disposeGroup(model);throw Error('SUV review closed.');}
-   try{model.position.set(DRIVE_START.x,.02,DRIVE_START.z);model.rotation.y=DRIVE_START.yaw;recolor(model,SUV_PALETTES[0]);screenUpdate=dashboard(model);screenUpdate(0);
+   try{model.position.set(DRIVE_START.x,.02,DRIVE_START.z);model.rotation.y=DRIVE_START.yaw;recolor(model,SUV_PALETTES[0]);cockpitWheel=prepareCockpit(model);screenUpdate=dashboard(model);screenUpdate(0);
     model.traverse(o=>{if(o instanceof THREE.Mesh)for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m instanceof THREE.MeshStandardMaterial){if(m.name==='BrakeLight')brakes.add(m);if(m.name==='Headlight')m.emissiveIntensity=1.5;}});
     root.add(model);rig=model;
    }catch(e){disposeGroup(model);brakes.clear();throw e;}
   }painted[0].visible=false;rig.visible=true;
   }finally{detailLoading=false;}
  },pose(state,delta){
-  if(!rig)return;rig.position.set(state.x,.02,state.z);rig.rotation.y=state.yaw;wheelAngle+=state.speed*delta/.48;
+  if(!rig)return;rig.position.set(state.x,.02,state.z);rig.rotation.y=state.yaw;wheelAngle+=state.speed*delta/.48;if(cockpitWheel)cockpitWheel.rotation.z=state.steer*1.6;
   for(const name of ['Wheel_FL','Wheel_FR','Wheel_RL','Wheel_RR']){const o=rig.getObjectByName(name);if(o)o.rotation.x=wheelAngle;}
   for(const name of ['Steer_FL','Steer_FR']){const o=rig.getObjectByName(name);if(o)o.rotation.y=state.steer;}
   const door=rig.getObjectByName('DoorPivot');if(door)door.rotation.y=doorOpen?-.95:0;

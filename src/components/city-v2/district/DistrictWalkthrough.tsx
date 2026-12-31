@@ -11,7 +11,7 @@ import {followPose,type CameraMode} from '../../../lib/troo-world/district-camer
 
 import {attachPopulatedExpansion,type PreviewSession} from './expansion-scene';
 import {attachVehicleFleet,type Fleet} from './vehicle-fleet';
-import {DRIVE_START,canEnterVehicle,stepVehicle,vehicleBoardingPoint,vehicleExit,walkingSolidsWithVehicle,type VehicleState} from '../../../lib/troo-world/verse-vehicle';
+import {DRIVE_START,driverCameraPose,canEnterVehicle,stepVehicle,vehicleBoardingPoint,vehicleExit,walkingSolidsWithVehicle,type VehicleState} from '../../../lib/troo-world/verse-vehicle';
 import {attachHelicopter,type HelicopterRig} from './helicopter-scene';
 import {HELICOPTER_START,CRUISE_CLEARANCE,canEnterHelicopter,flightMessage,helicopterExit,helicopterGroundSolid,stepHelicopter,type HelicopterState} from '../../../lib/troo-world/verse-helicopter';
 import {gpsDestinations,routeToBuilding,type GPSRoute} from '../../../lib/troo-world/verse-gps';
@@ -72,7 +72,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,canDriv
     const dx=Math.sin(helicopter.yaw),dz=Math.cos(helicopter.yaw);camera.position.set(helicopter.x-dx*18,helicopter.altitude+10,helicopter.z-dz*18);camera.lookAt(helicopter.x+dx*6,helicopter.altitude-2,helicopter.z+dz*6);
    }else if(inVehicle){
     const direction=new THREE.Vector3(Math.sin(vehicle.yaw),0,Math.cos(vehicle.yaw));
-    if(cockpitRef.current){const right=new THREE.Vector3(Math.cos(vehicle.yaw),0,-Math.sin(vehicle.yaw));camera.position.set(vehicle.x,1.52,vehicle.z);camera.position.addScaledVector(right,.4).addScaledVector(direction,.1);camera.lookAt(camera.position.clone().addScaledVector(direction,8).add(new THREE.Vector3(0,-1.35,0)));}
+    if(cockpitRef.current){const p=driverCameraPose(vehicle);camera.position.set(p.x,p.y,p.z);camera.lookAt(p.targetX,p.targetY,p.targetZ);}
     else{camera.position.set(vehicle.x-direction.x*7,3.65,vehicle.z-direction.z*7);camera.lookAt(vehicle.x+direction.x*2,1.3,vehicle.z+direction.z*2);}
    }else if(modeRef.current==='orbit'){const horiz=orbit.radius*Math.cos(orbit.elevation);camera.position.set(orbit.x+Math.sin(orbit.yaw)*horiz,orbit.radius*Math.sin(orbit.elevation),orbit.z+Math.cos(orbit.yaw)*horiz);camera.lookAt(orbit.x,4,orbit.z);}
    else if(modeRef.current==='third'){const p=followPose(position,yaw,pitch,p=>canWalkVerse(p,walkSolids()),p=>verseWalkingHeight(p,layout));camera.position.set(p.x,p.y,p.z);camera.lookAt(p.targetX,p.targetY,p.targetZ);}

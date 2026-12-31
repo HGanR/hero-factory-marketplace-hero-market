@@ -6,9 +6,17 @@ export const SUV_PARKED_ROUTE='/troo-verse/vehicles/luxury-suv-parked-v2.glb';
 export const SUV_PALETTES=['#162d39','#e9e2d3','#713b3c','#667b79','#1f232d'] as const;
 export const VEHICLE_START_INDEX=0;
 export type VehicleState=Point&{yaw:number;speed:number;steer:number};
-// The active SUV starts in the usable lane; the four parked cars stay against the curbs.
-export const VERSE_PARKED_CARS=PARKED_CARS.map((p,i)=>({x:i===VEHICLE_START_INDEX?2.4:Math.sign(p.x)*5.05,z:p.z}));
+// Northbound lane: double-yellow outer edge .15 m to
+// the parked vehicle envelope at 5.05 - 1.27 = 3.78 m. Offset slightly toward the curb for boarding. No steering snap.
+export const VERSE_PARKED_CARS=PARKED_CARS.map((p,i)=>({x:i===VEHICLE_START_INDEX?2.2:Math.sign(p.x)*5.05,z:p.z}));
 export const DRIVE_START:VehicleState={...VERSE_PARKED_CARS[VEHICLE_START_INDEX],yaw:Math.PI,speed:0,steer:0};
+// The supplied DriverSeat marker is (.4,.76,.1), with +Z forward.
+export const SUV_DRIVER_EYE={x:.4,y:1.64,z:-.10,pitch:-.20} as const;
+export function driverCameraPose(p:VehicleState){
+ const c=Math.cos(p.yaw),s=Math.sin(p.yaw),eye=SUV_DRIVER_EYE;
+ const x=p.x+eye.x*c+eye.z*s,z=p.z-eye.x*s+eye.z*c,y=eye.y+.02;
+ return {x,y,z,targetX:x+8*s,targetY:y+8*eye.pitch,targetZ:z+8*c};
+}
 export const MAX_DRIVE_SPEED=10,MAX_TURN_SPEED=2.5;
 const body=(p:VehicleState)=>({...p,halfWidth:1.27,halfLength:3.02});
 export function vehicleFootprint(p:VehicleState){return bodyBounds(body(p));}
