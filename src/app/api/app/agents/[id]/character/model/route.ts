@@ -24,11 +24,35 @@ export async function GET(_req: NextRequest, ctx: {params: Promise<{id:string}>}
     const scope = createHash("sha256").update(JSON.stringify([userId,id])).digest("hex");
     if (!row || typeof row.blobPath !== "string" || !new RegExp("^agent-characters/"+scope+"/[a-f0-9-]{36}(?:-[a-zA-Z0-9]+)?\\.glb$").test(row.blobPath)) return NextResponse.json({error:"Not found"},{status:404,headers});
     const blob = await get(row.blobPath,{access:"private",token});
-    if (!blob || blob.statusCode !== 200 || !blob.stream || blob.blob.size !== Number(row.byteLength) || blob.blob.size > MAX_CHARACTER_BYTES) return NextResponse.json({error:"Model unavailable"},{status:409,headers});
+    if (!blob || blob.statusCode !== 200 || !blob.stream || blob.blob.size !== Number(row.byteLength) || blob.blob.size > MAX_CHARACTER_BYTES) {
+      console.warn("[agent-character-model] Private blob unavailable or size mismatch");
+      return NextResponse.json({error:"Model unavailable"},{status:409,headers});
+    }
     const reader=blob.stream.getReader();
     const bytes=new Uint8Array(Number(row.byteLength)); let offset=0;
     try { for (;;) {const {done,value}=await reader.read(); if(done) break; if(offset+value.byteLength>bytes.length) throw new Error("Size mismatch"); bytes.set(value,offset); offset+=value.byteLength;} } finally {await reader.cancel(); reader.releaseLock();}
-    if(offset!==bytes.length || createHash("sha256").update(bytes).digest("hex")!==row.sha256) return NextResponse.json({error:"Model integrity check failed"},{status:409,headers});
-    return new Response(bytes,{headers:{...headers,"Content-Type":"model/gltf-binary","X-Content-Type-Options":"nosniff"}});
-  } catch { return NextResponse.json({error:"Model unavailable"},{status:503,headers}); }
+    if(offset!==bytes.length || createHash("sha256").update(bytes).digest("hex")!==row.sha256) {
+      console.warn("[agent-character-model] Model integrity check failed");
+      return NextResponse.json({error:"Model integrity check failed"},{status:409,headers});
+    }
+    // Vercel caps buffered function responses at 4.5 MB. The model is
+    // already verified in full, so stream those exact bytes in bounded chunks
+    // without exposing the private Blob URL or relaxing integrity checks.
+    const chunkSize = 256 * 1024;
+    let sent = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const end = Math.min(sent + chunkSize, bytes.byteLength);
+        controller.enqueue(bytes.subarray(sent, end));
+        sent = end;
+        if (sent === bytes.byteLength) controller.close();
+      },
+    });
+    return new Response(stream,{headers:{...headers,"Content-Type":"model/gltf-binary","X-Content-Type-Options":"nosniff"}});
+  } catch {
+    // Deliberately avoid logging user identifiers, private blob paths,
+    // tokens, or raw provider errors.
+    console.warn("[agent-character-model] Restore unavailable");
+    return NextResponse.json({error:"Model unavailable"},{status:503,headers});
+  }
 }
