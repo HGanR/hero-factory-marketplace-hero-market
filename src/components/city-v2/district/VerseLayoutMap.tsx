@@ -1,5 +1,5 @@
 'use client';
-import {AIRPORT_HELIPAD,EXPANSION_BOUNDS,PARCELS} from '../../../lib/troo-world/verse-expansion';
+import {AIRPORT_DROPOFFS,AIRPORT_HELIPAD,EXPANSION_BOUNDS,PARCELS} from '../../../lib/troo-world/verse-expansion';
 import {ROAD_RECTS,placementRect,baseAsset,intersects,type VerseLayout} from '../../../lib/troo-world/verse-layout';
 import type {Point} from '../../../lib/troo-world/district-layout';
 import type {BuildingNames} from '../../../lib/troo-world/district-plan';
@@ -19,6 +19,7 @@ export default function VerseLayoutMap({layout,selected,names,position,heading=0
   </g>})}
   {PARCELS.filter(p=>!p.model&&!layout.placements.some(v=>v.enabled&&intersects(placementRect(v),{minX:p.x-p.w/2,maxX:p.x+p.w/2,minZ:p.z-p.d/2,maxZ:p.z+p.d/2}))).map(p=><text key={p.id} x={p.x} y={p.z} textAnchor="middle" fill="#cfdbd8" fontSize="4.8" pointerEvents="none">{p.name}</text>)}
   <g pointerEvents="none"><rect x={AIRPORT_HELIPAD.x-10} y={AIRPORT_HELIPAD.z-10} width="20" height="20" rx="1" fill="#344753" stroke="#dce9db" strokeWidth=".7"/><text x={AIRPORT_HELIPAD.x} y={AIRPORT_HELIPAD.z+2.5} textAnchor="middle" fontSize="8" fontWeight="700" fill="#f0f6ef">H</text><text x={AIRPORT_HELIPAD.x} y={AIRPORT_HELIPAD.z+15} textAnchor="middle" fontSize="4.2" fill="#eff7ff">HELIPAD</text></g>
+  <g pointerEvents="none">{Object.entries(AIRPORT_DROPOFFS).map(([id,b])=><g key={id}><rect x={b.x-b.w/2} y={b.z-b.d/2} width={b.w} height={b.d} rx=".8" fill="#30515b" stroke="#9ce8e1" strokeWidth=".8"/><text x={b.stop.x} y={b.stop.z+1.7} textAnchor="middle" fontSize="4.5" fontWeight="700" fill="#f0ffff">P</text><title>{id==='terminal'?'Airport terminal drop-off':'Helicopter drop-off'}</title></g>)}</g>
   {route&&route.length>0&&<polyline points={route.map(p=>p.x+','+p.z).join(' ')} fill="none" stroke="#40f5cf" strokeWidth="2.1" strokeLinejoin="round" pointerEvents="none"/>}
   <text x="0" y={B.minZ+5} fill="#edf7f8" fontSize="5" textAnchor="middle">NORTH ↑</text>
   {position&&<g pointerEvents="none"><circle cx={position.x} cy={position.z} r="2.7" fill="#ffce7b" stroke="#fff" strokeWidth=".7"/><path d={`M${position.x} ${position.z}l${-Math.sin(heading)*5} ${-Math.cos(heading)*5}`} stroke="#fff" strokeWidth="1"/></g>}

@@ -54,10 +54,161 @@ test('actual SUV cockpit canvas lists saved buildings, supports paging and selec
  try{
   const code=ts.transpileModule(fs.readFileSync('src/components/city-v2/district/vehicle-fleet.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,m={exports:{}};new Function('module','exports','require',code)(m,m.exports,k=>k.includes('GLTFLoader')?{GLTFLoader}:k.includes('verse-expansion')?exp:k.includes('verse-vehicle')?vehicle:k.includes('district-layout')?district:require(k));
   const scene=new THREE.Scene(),fleet=await m.exports.attachVehicleFleet(scene,new AbortController().signal);await fleet.enter();assert.ok(scene.getObjectByName('TROO GPS display'));
-  fleet.destinations(layout.VERSE_ASSETS.map(a=>({id:a.id,name:a.name})));
-  assert.ok(drawn.includes(layout.VERSE_ASSETS[0].name));assert.equal(fleet.gpsHit(480/512,1-20/192),null);assert.ok(drawn.includes(layout.VERSE_ASSETS[4].name));
-  const id=fleet.gpsHit(100/512,1-56/192);assert.equal(id,layout.VERSE_ASSETS[4].id);
+  const choices=gps.gpsDestinations(city);fleet.destinations(choices);
+  assert.ok(drawn.includes(choices[0].name));assert.ok(drawn.includes(choices[1].name));
+  assert.equal(fleet.gpsHit(100/512,1-90/192),gps.HELIPAD_DESTINATION);
+  const helicopterRoute=gps.routeToBuilding(vehicle.DRIVE_START,gps.HELIPAD_DESTINATION,city);fleet.navigation(helicopterRoute);assert.ok(drawn.includes(helicopterRoute.name));
+  assert.equal(fleet.gpsHit(.4,.4),null);
+  assert.equal(fleet.gpsHit(480/512,1-20/192),null);assert.ok(drawn.includes(choices[4].name));
+  const id=fleet.gpsHit(100/512,1-56/192);assert.equal(id,choices[4].id);
   const route=gps.routeToBuilding(vehicle.DRIVE_START,id,city);fleet.navigation(route);assert.ok(drawn.includes(route.instruction));assert.ok(drawn.includes(route.name));
   assert.equal(fleet.gpsHit(.5,.5),null);fleet.dispose();assert.equal(scene.children.length,0);
  }finally{global.fetch=originalFetch;global.document=originalDocument;}
+});
+
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+const angleWrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+const point=(x,z)=>({x,z});
+const pose=(x,z,yaw=0,speed=0)=>({x,z,yaw,speed,steer:0});
+const DT=.033;
+test('actual initial SUV clears parked cars in a straight keyboard drive and has a reachable signed-in entry',()=>{
+ const exit=vehicle.vehicleExit(vehicle.DRIVE_START,city);
+ assert.ok(exit&&vehicle.canEnterVehicle(exit,vehicle.DRIVE_START,true));
+ for(const car of [pose(0,0),pose(197,-160),pose(-42,98,Math.PI/2)]){const p=vehicle.vehicleBoardingPoint(car,city);assert.ok(p&&vehicle.canEnterVehicle(p,car,true));assert.ok(nav.canWalkVerse(p,vehicle.walkingSolidsWithVehicle(car,city)));}
+ let car=vehicle.DRIVE_START;
+ for(let i=0;i<1600&&car.z>-110;i++)car=vehicle.stepVehicle(car,1,0,DT);
+ assert.ok(car.z<=-110,JSON.stringify(car));assert.ok(vehicle.canDriveAt(car));
+ assert.ok(vehicle.VERSE_PARKED_CARS.slice(1).every(p=>Math.abs(p.x)>Math.abs(car.x)+2.54));
+});
+test('true rotated vehicle body admits clear diagonal corners without allowing its body to leave asphalt or hit obstacles',()=>{
+ const body={x:-42,z:33,yaw:Math.PI/4,halfWidth:1.27,halfLength:3.02};
+ assert.ok(nav.roadCoversBody(body));
+ assert.ok(!nav.roadCoversBody({...body,x:48,z:26}),'cannot drive on the lot');
+ // Find an actual concave corner where the enclosing AABB intersects a curb but the body does not.
+ let exactOnly=null;
+ for(let x=36;x<43&&!exactOnly;x+=.2)for(let z=26;z<36;z+=.2){
+  const p={...body,x,z};if(nav.roadCoversBody(p)&&!nav.roadCovers(nav.bodyBounds(p))){exactOnly=p;break;}
+ }
+ assert.ok(exactOnly,'rotated-body detection must actually remove a false rejection');
+ assert.ok(vehicle.canDriveAt(pose(exactOnly.x,exactOnly.z,exactOnly.yaw)));
+ assert.ok(!vehicle.canDriveAt(pose(0,0),[{x:0,z:2}]));
+ assert.ok(!vehicle.canDriveAt(pose(0,0),[{x:0,z:NaN}]));
+ const car=vehicle.stepVehicle(pose(0,0,0,10),1,1,.1);
+ assert.ok(car.speed<9&&car.speed>0);assert.ok(vehicle.canDriveAt(car));
+});
+test('all 15 streets physically traversable both ways, including exact street ends',()=>{
+ let completed=0;
+ for(const s of gps.streetAxes())for(const dir of [-1,1]){
+  const start=dir===1?s.min+3.2:s.max-3.2,end=dir===1?s.max-3.2:s.min+3.2;
+  let car=s.axis==='x'?pose(start,s.fixed,dir*Math.PI/2):pose(s.fixed,start,dir===1?0:Math.PI);
+  for(let i=0;i<3000&&Math.abs(car[s.axis]-end)>.55;i++){
+   if((car[s.axis]-end)*dir>0)break;
+   car=vehicle.stepVehicle(car,1,0,.05);
+   assert.ok(vehicle.canDriveAt(car));
+  }
+  assert.ok(Math.abs(car[s.axis]-end)<.7,JSON.stringify({s,dir,car}));completed++;
+ }
+ assert.equal(completed,30);
+});
+test('all valid left/right turns across 51 intersections work with binary W+A/D from both slow and top-speed approaches',()=>{
+ const axes=gps.streetAxes(),intersections=[];
+ for(const x of axes.filter(s=>s.axis==='x'))for(const z of axes.filter(s=>s.axis==='z'))if(z.fixed>=x.min&&z.fixed<=x.max&&x.fixed>=z.min&&x.fixed<=z.max)intersections.push({x:z.fixed,z:x.fixed});
+ assert.equal(intersections.length,51);
+ let cases=0,attempts=0;const failed=[];
+ for(const I of intersections)for(const yaw of [0,Math.PI/2,Math.PI,-Math.PI/2])for(const turn of [-1,1]){
+  const out=yaw+turn*Math.PI/2,f=point(Math.sin(yaw),Math.cos(yaw)),t=point(Math.sin(out),Math.cos(out));
+  if(!vehicle.canDriveAt(pose(I.x-f.x*9,I.z-f.z*9,yaw))||!vehicle.canDriveAt(pose(I.x+t.x*9,I.z+t.z*9,out)))continue;
+  cases++;
+  for(const speed of [3,10]){
+   let success=false;
+   for(let d=2;d<=12&&!success;d+=.25){
+    let car=pose(I.x-f.x*d,I.z-f.z*d,yaw,speed),steering=true;
+    if(!vehicle.canDriveAt(car))continue;
+    for(let k=0;k<500;k++){
+     if(Math.abs(angleWrap(out-car.yaw))<.04||turn*angleWrap(car.yaw-out)>0&&turn*angleWrap(car.yaw-yaw)>1)steering=false;
+     const next=vehicle.stepVehicle(car,1,steering?turn:0,DT);
+     if(distance(next,car)<1e-8)break;
+     car=next;
+     if(!steering&&((car.x-I.x)*t.x+(car.z-I.z)*t.z)>8){
+      success=Math.abs((car.x-I.x)*f.x+(car.z-I.z)*f.z)<2.5;break;
+     }
+    }
+   }
+   attempts++;
+   if(!success)failed.push({I,yaw,turn,speed});
+  }
+ }
+ console.log('Intersection audit:',cases,'turn directions,',attempts,'speed scenarios,',failed.length,'failures');
+ assert.equal(cases,296);assert.deepEqual(failed,[]);
+});
+// Deterministic human-keyboard-equivalent course follower: no snapping, teleporting,
+// fractional steering or fractional throttle. Targets are rounded road centerlines.
+function roundedCourse(points,r=4){
+ const pts=[{...points[0],slow:true}];
+ function line(a,b,slow){const count=Math.max(1,Math.ceil(distance(a,b)/.35));for(let i=1;i<=count;i++){const t=i/count;pts.push({...point(a.x+(b.x-a.x)*t,a.z+(b.z-a.z)*t),slow});}}
+ for(let i=1;i<points.length-1;i++){
+  const [a,b,c]=points.slice(i-1,i+2),ab=distance(a,b),bc=distance(b,c),u=point((b.x-a.x)/ab,(b.z-a.z)/ab),w=point((c.x-b.x)/bc,(c.z-b.z)/bc);
+  const delta=angleWrap(Math.atan2(w.z,w.x)-Math.atan2(u.z,u.x)),tan=Math.tan(Math.abs(delta)/2);
+  if(Math.abs(delta)<.01){line(pts.at(-1),b,false);continue;}
+  const d=Math.min(r*tan,ab*.4,bc*.4),radius=d/tan,start=point(b.x-u.x*d,b.z-u.z*d),end=point(b.x+w.x*d,b.z+w.z*d),side=Math.sign(delta),center=point(start.x-u.z*side*radius,start.z+u.x*side*radius);
+  line(pts.at(-1),start,false);
+  const aa=Math.atan2(start.z-center.z,start.x-center.x);
+  const count=Math.max(1,Math.ceil(Math.abs(delta)*radius/.25));
+  for(let j=1;j<=count;j++){const ang=aa+delta*j/count;pts.push({...point(center.x+radius*Math.cos(ang),center.z+radius*Math.sin(ang)),slow:true});}
+ }
+ line(pts.at(-1),points.at(-1),false);return pts;
+}
+function keyboardDrive(start,points,label){
+ let car={...start},pts=roundedCourse(points),i=0,blocked=0,progressAt=0,lastIndex=0,travel=0,maxError=0;
+ for(let k=0;k<180000;k++){
+  let nearest=i;
+  for(let j=i;j<Math.min(pts.length,i+32);j++)if(distance(pts[j],car)<distance(pts[nearest],car))nearest=j;
+  i=nearest;
+  if(i>pts.length-14&&distance(car,pts.at(-1))<.85){console.log(label,Math.round(travel)+' m',k+' steps','max path error '+maxError.toFixed(2)+' m');return {car,travel};}
+  let look=i;
+  while(look<pts.length-1&&distance(car,pts[look])<1.2+Math.abs(car.speed)*.35)look++;
+  let slow=false;
+  for(let j=i;j<Math.min(i+Math.ceil((car.speed*car.speed/4+5)/.35),pts.length);j++)if(pts[j].slow){slow=true;break;}
+  const target=pts[look],diff=angleWrap(Math.atan2(target.x-car.x,target.z-car.z)-car.yaw),turn=Math.abs(diff)<.025?0:Math.sign(diff);
+  const maxSpeed=slow||Math.abs(diff)>.12?1.8:7,throttle=car.speed>maxSpeed+.6?-1:car.speed<maxSpeed?1:0;
+  const next=vehicle.stepVehicle(car,throttle,turn,DT);
+  if(distance(next,car)<1e-9)blocked++;else blocked=0;
+  assert.ok(blocked<60,label+' blocked at '+JSON.stringify({car,target,i}));
+  assert.ok(vehicle.canDriveAt(next),label+' invalid body');
+  travel+=distance(car,next);maxError=Math.max(maxError,distance(next,pts[i]));car=next;
+  if(i>lastIndex){lastIndex=i;progressAt=k;}assert.ok(k-progressAt<2000,label+' stalled');
+ }
+ assert.fail(label+' did not finish');
+}
+function stopKeyboard(car){for(let i=0;i<1000&&car.speed>.2;i++)car=vehicle.stepVehicle(car,car.speed>1?-1:0,0,DT);assert.ok(Math.abs(car.speed)<.25);return car;}
+function walkTo(start,dest,solids){let p=start;for(let i=0;i<2000&&distance(p,dest)>.22;i++){const d=distance(p,dest),s=Math.min(.15,d);p=nav.moveVerseWalker(p,(dest.x-p.x)/d*s,(dest.z-p.z)/d*s,solids);}return p;}
+test('single continuous keyboard drive covers all 15 through streets with no reset, teleport or collision',()=>{
+ const s=vehicle.DRIVE_START;
+ const points=[point(s.x,s.z),point(0,-116),point(-197,-116),point(-197,-208),point(197,-208),point(197,-116),point(-197,-116),point(-197,-98),point(197,-98),point(197,-35),point(-197,-35),point(-197,33),point(197,33),point(197,98),point(-197,98),point(-197,162),point(197,162),point(197,220),point(-197,220),point(-197,-116),point(-117,-116),point(-117,220),point(-42,220),point(-42,-116),point(0,-116),point(0,220),point(42,220),point(42,-116),point(117,-116),point(117,220),point(197,220),point(197,-208),point(0,-208)];
+ const result=keyboardDrive(s,points,'Continuous city tour');assert.ok(result.travel>6800&&distance(result.car,points.at(-1))<1);
+});
+test('airport GPS includes both marked drop-offs, and car can drive there, stop, exit and walk to the helicopter',()=>{
+ const list=gps.gpsDestinations(city);assert.equal(list[0].id,'airport');assert.equal(list[1].id,gps.HELIPAD_DESTINATION);
+ const terminal=gps.routeToBuilding(vehicle.DRIVE_START,'airport',city),helipad=gps.routeToBuilding(vehicle.DRIVE_START,gps.HELIPAD_DESTINATION,city);
+ assert.ok(terminal&&helipad);assert.deepEqual(terminal.stop,exp.AIRPORT_DROPOFFS.terminal.stop);assert.deepEqual(helipad.stop,exp.AIRPORT_DROPOFFS.helipad.stop);
+ assert.ok(terminal.points.length>2&&helipad.points.some(p=>p.x===197));assert.ok(helipad.distance>terminal.distance);
+ // No parked-vehicle collision, no teleport. Reach the actual terminal frontage, then
+ // head east to the airport avenue. Enter the marked helicopter side pull-out.
+ const s=vehicle.DRIVE_START;
+ const terminalDrive=keyboardDrive(s,[point(s.x,s.z),point(0,-116),point(6,-116),point(16,-121.5),point(20,-121.5)],'Terminal drop-off');
+ const stoppedTerminal=stopKeyboard(terminalDrive.car);assert.ok(distance(stoppedTerminal,terminal.stop)<6,JSON.stringify(stoppedTerminal));
+ assert.ok(Math.abs(stoppedTerminal.x-exp.AIRPORT_DROPOFFS.terminal.x)<exp.AIRPORT_DROPOFFS.terminal.w/2&&Math.abs(stoppedTerminal.z-exp.AIRPORT_DROPOFFS.terminal.z)<exp.AIRPORT_DROPOFFS.terminal.d/2);
+ const exitTerminal=vehicle.vehicleExit(stoppedTerminal,city);assert.ok(exitTerminal);
+ assert.ok(nav.canWalkVerse(exitTerminal,vehicle.walkingSolidsWithVehicle(stoppedTerminal,city)));
+ const terminalArrival=nav.assetArrival('airport',city,vehicle.walkingSolidsWithVehicle(stoppedTerminal,city));
+ assert.ok(terminalArrival&&distance(walkTo(exitTerminal,terminalArrival,vehicle.walkingSolidsWithVehicle(stoppedTerminal,city)),terminalArrival)<.3);
+ const helicopterDrive=keyboardDrive(s,[point(s.x,s.z),point(0,-116),point(197,-116),point(197,-140),point(188.5,-154),point(188.5,-159)],'Helicopter drop-off');
+ const stopped=stopKeyboard(helicopterDrive.car);assert.ok(distance(stopped,helipad.stop)<6,JSON.stringify(stopped));
+ assert.ok(Math.abs(stopped.x-exp.AIRPORT_DROPOFFS.helipad.x)<exp.AIRPORT_DROPOFFS.helipad.w/2&&Math.abs(stopped.z-exp.AIRPORT_DROPOFFS.helipad.z)<exp.AIRPORT_DROPOFFS.helipad.d/2);
+ const exit=vehicle.vehicleExit(stopped,city);assert.ok(exit);
+ const solids=vehicle.walkingSolidsWithVehicle(stopped,city),dest=flight.helicopterExit(flight.HELICOPTER_START,solids);
+ assert.ok(dest);
+ const visitor=walkTo(exit,dest,[...solids,...flight.helicopterGroundSolid(flight.HELICOPTER_START)]);
+ assert.ok(distance(visitor,dest)<.3,JSON.stringify({visitor,dest}));
+ assert.ok(flight.canEnterHelicopter(visitor,flight.HELICOPTER_START,true));assert.ok(!flight.canEnterHelicopter(visitor,flight.HELICOPTER_START,false));
 });

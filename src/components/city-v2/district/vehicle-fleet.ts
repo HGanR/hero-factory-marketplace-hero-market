@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
-import {PARKED_CARS} from '../../../lib/troo-world/district-layout';
-import {SUV_ROUTE,SUV_PARKED_ROUTE,SUV_PALETTES,DRIVE_START,type VehicleState} from '../../../lib/troo-world/verse-vehicle';
+import {SUV_ROUTE,SUV_PARKED_ROUTE,SUV_PALETTES,VERSE_PARKED_CARS,DRIVE_START,type VehicleState} from '../../../lib/troo-world/verse-vehicle';
 import type {GPSRoute} from '../../../lib/troo-world/verse-gps';
 import {inspectExpansionGlb} from '../../../lib/troo-world/verse-expansion';
 function disposeGroup(root:THREE.Object3D){
@@ -33,7 +32,7 @@ export async function attachVehicleFleet(scene:THREE.Scene,signal:AbortSignal):P
  let wheelAngle=0,doorOpen=false,lastSpeed=0,navItems:GPSDestination[]=[],navPage=0,menuOpen=true,lastRoute:GPSRoute|null=null,redrawNav=()=>{};const brakes=new Set<THREE.MeshStandardMaterial>();
  const parked=await readModel(SUV_PARKED_ROUTE,signal,900000);
  root.add(parked);
- for(const [i,p] of PARKED_CARS.entries()){
+ for(const [i,p] of VERSE_PARKED_CARS.entries()){
   const car=parked.clone(true);recolor(car,SUV_PALETTES[i]);car.position.set(p.x,.02,p.z);car.rotation.y=p.x>0?Math.PI:0;root.add(car);painted.push(car);
  }
  parked.visible=false;scene.add(root);

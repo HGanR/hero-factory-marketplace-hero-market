@@ -1,7 +1,14 @@
 import type {Point} from './district-layout';
-import {ROAD_SPECS,baseAsset,findPlacement,type VerseLayout} from './verse-layout';
+import {ROAD_SPECS,VERSE_ASSETS,baseAsset,findPlacement,type VerseLayout} from './verse-layout';
 import {assetArrival,canWalkVerse,verseSolids} from './verse-navigation';
 import {canDriveAt,vehicleExit,type VehicleState} from './verse-vehicle';
+import {AIRPORT_DROPOFFS,AIRPORT_HELIPAD} from './verse-expansion';
+export const HELIPAD_DESTINATION='airport-helipad';
+export function gpsDestinations(layout:VerseLayout,names:Readonly<Record<string,string>>={}){
+ const buildings=VERSE_ASSETS.filter(a=>findPlacement(layout,a.id).enabled).map(a=>({id:a.id,name:names[a.id]??a.name}));
+ const airport=buildings.find(a=>a.id==='airport');
+ return [...(airport?[{...airport,name:airport.name+' · Terminal'}]:[]),{id:HELIPAD_DESTINATION,name:'Airport · Helicopter helipad'},...buildings.filter(a=>a.id!=='airport')];
+}
 type Street={axis:'x'|'z';fixed:number;min:number;max:number};
 export type GPSRoute={id:string;name:string;points:Point[];distance:number;instruction:string;arrival:Point;stop:Point};
 const dist=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -47,8 +54,47 @@ function path(start:{s:Street;p:Point},end:{s:Street;p:Point}):Point[]|null{
  const out:Point[]=[];let k=target;while(true){const p=nodes.get(k);if(!p)return null;out.unshift(p);if(k===source)break;const from=previous.get(k);if(!from)return null;k=from;}
  return out.filter((p,i)=>i===0||i===out.length-1||Math.abs(wrap(heading(out[i-1],p)-heading(p,out[i+1])))>.01);
 }
+/** Both airport pull-outs are rendered asphalt. The graph keeps 15 through streets;
+ * each final approach is a marked, low-speed pull-out from its connected centerline. */
+function airportBayRoute(car:VehicleState,id:string,layout:VerseLayout,name?:string):GPSRoute|null{
+ const heli=id===HELIPAD_DESTINATION,bay=heli?AIRPORT_DROPOFFS.helipad:AIRPORT_DROPOFFS.terminal;
+ const arrival=heli?{x:AIRPORT_HELIPAD.x+8,z:AIRPORT_HELIPAD.z}:assetArrival('airport',layout,verseSolids(layout));
+ if(!arrival)return null;
+ const stop=bay.stop,label=heli?'Airport · Helicopter helipad':(name??'TROO Airport')+' · Terminal';
+ const stopped={...stop,yaw:bay.yaw,speed:0,steer:0};
+ if(!canDriveAt(stopped)||!vehicleExit(stopped,layout))return null;
+ const remaining=dist(car,stop);
+ if(remaining<3.5)return {id,name:label,points:[{x:car.x,z:car.z},stop],distance:remaining,instruction:'Arrived · stop in the marked drop-off and exit',arrival,stop};
+ if(Math.abs(car.x-bay.x)<bay.w/2&&Math.abs(car.z-bay.z)<bay.d/2)return {
+  id,name:label,points:[{x:car.x,z:car.z},stop],distance:remaining,instruction:'Slow down · park in the marked drop-off',arrival,stop
+ };
+ const startScore=(a:{s:Street;p:Point})=>dist(a.p,car)+Math.abs(Math.sin(car.yaw-(a.s.axis==='x'?Math.PI/2:0)))*8;
+ const starts=axes.map(s=>({s,p:projection(s,car)})).filter(a=>safeOn(a.s,a.p)&&dist(a.p,car)<=12).sort((a,b)=>startScore(a)-startScore(b));
+ const street=axes.find(s=>heli?s.axis==='z'&&s.fixed===197:s.axis==='x'&&s.fixed===-116)!;
+ const approaches=heli?[{x:197,z:-180},{x:197,z:-140}]:[{x:0,z:-116},{x:42,z:-116}];
+ let best:GPSRoute|null=null,bestCost=Infinity;
+ for(const approach of approaches)for(const start of starts.slice(0,3)){
+  const points=path(start,{s:street,p:approach});if(!points)continue;
+  const distance=points.reduce((sum,p,i)=>sum+(i?dist(points[i-1],p):0),dist(car,start.p))+dist(approach,stop);
+  const near=dist(car,approach)<12||remaining<17,first=points.length>1?heading(points[0],points[1]):heading(car,stop),diff=wrap(first-car.yaw);
+  let instruction='Slow down · pull into the marked '+(heli?'helipad':'terminal')+' drop-off';
+  if(!near){
+   if(Math.abs(diff)>2.3)instruction='Turn around when clear';
+   else if(Math.abs(diff)>.9)instruction='Turn '+(diff>0?'left':'right')+' onto the route';
+   else if(points.length>2){const next=heading(points[1],points[2]),turn=wrap(next-first);instruction='In '+Math.max(0,Math.round(dist(car,points[1])))+' m, turn '+(turn>0?'left':'right');}
+   else instruction='Continue '+Math.round(distance)+' m to drop-off';
+  }
+  const cost=distance+startScore(start)*.5;
+  if(cost<bestCost){bestCost=cost;best={id,name:label,points:[...points,stop],distance,instruction,arrival,stop};}
+ }
+ return best;
+}
 export function routeToBuilding(car:VehicleState,id:string,layout:VerseLayout,name?:string):GPSRoute|null{
- const asset=baseAsset(id);if(!asset||!findPlacement(layout,id)?.enabled||!canDriveAt(car))return null;
+ if(!canDriveAt(car))return null;
+ if(id===HELIPAD_DESTINATION)return airportBayRoute(car,id,layout);
+ const asset=baseAsset(id);if(!asset||!findPlacement(layout,id)?.enabled)return null;
+ const airport=findPlacement(layout,'airport');
+ if(id==='airport'&&airport.x===asset.x&&airport.z===asset.z&&airport.rotation===0)return airportBayRoute(car,id,layout,name);
  const arrival=assetArrival(id,layout,verseSolids(layout));if(!arrival)return null;
  const solids=verseSolids(layout);
  const alignment=(s:Street)=>Math.abs(Math.sin(car.yaw-(s.axis==='x'?Math.PI/2:0)));

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
-import {AIRPORT_HELIPAD,EXPANSION_ROADS,PARCELS,POPULATED_ASSETS,POPULATED_BUDGET,inspectExpansionGlb} from '../../../lib/troo-world/verse-expansion';
+import {AIRPORT_DROPOFFS,AIRPORT_HELIPAD,EXPANSION_ROADS,PARCELS,POPULATED_ASSETS,POPULATED_BUDGET,inspectExpansionGlb} from '../../../lib/troo-world/verse-expansion';
 import {placementMatrix,type DistrictMaps} from './district-scene';
 import {findPlacement,placementRect,ROAD_RECTS,ROAD_SPECS,type VerseLayout} from '../../../lib/troo-world/verse-layout';
 import {buildingWalkway} from '../../../lib/troo-world/verse-navigation';
@@ -20,6 +20,22 @@ function resources(root:THREE.Object3D){
  const geometries=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>(),textures=new Set<THREE.Texture>();
  root.traverse(o=>{if(o instanceof THREE.Mesh){geometries.add(o.geometry);for(const m of (Array.isArray(o.material)?o.material:[o.material])){materials.add(m);for(const v of Object.values(m))if(v instanceof THREE.Texture)textures.add(v);}}});
  return {textures,dispose(){for(const g of geometries)g.dispose();for(const m of materials)m.dispose();for(const t of textures){t.dispose();const image=t.image;if(image&&typeof image.close==='function')image.close();}}};
+}
+/** Small baked-style signboards, no realtime lights, shaders or external assets. */
+function airportSign(root:THREE.Object3D,name:string,headline:string,detail:string,x:number,y:number,z:number,w:number,h:number,yaw=0){
+ let map:THREE.CanvasTexture|undefined;
+ if(typeof document!=='undefined'){
+  const canvas=document.createElement('canvas');canvas.width=512;canvas.height=128;
+  const ctx=canvas.getContext('2d');
+  if(ctx){
+   ctx.fillStyle='#0c2432';ctx.fillRect(0,0,512,128);ctx.strokeStyle='#75d9df';ctx.lineWidth=5;ctx.strokeRect(4,4,504,120);
+   ctx.fillStyle='#f0fcff';ctx.font='bold 38px sans-serif';ctx.textAlign='center';ctx.fillText(headline,256,52,474);
+   ctx.fillStyle='#9ae6e7';ctx.font='bold 25px sans-serif';ctx.fillText(detail,256,97,474);
+   map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;
+  }
+ }
+ const board=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({color:map?'#ffffff':'#0c2432',map:map??null,side:THREE.DoubleSide,toneMapped:false}));
+ board.name=name;board.position.set(x,y,z);board.rotation.y=yaw;root.add(board);
 }
 function addExpansionTerrain(group:THREE.Group,maps:DistrictMaps,layout:VerseLayout){
  type Surface={x:number;z:number;w:number;d:number;y:number};
@@ -45,6 +61,16 @@ function addExpansionTerrain(group:THREE.Group,maps:DistrictMaps,layout:VerseLay
    for(const offset of [-.105,.105])plane(x+(horizontal?0:offset),z+(horizontal?offset:0),horizontal?3.1:.09,horizontal?.09:3.1,.019,'#d9b556');
   }
  }
+ // Airport pull-outs use the same asphalt union as every road. Paint only the outside
+ // curb edge and parking bay end markers; never block the through lane.
+ const t=AIRPORT_DROPOFFS.terminal,b=AIRPORT_DROPOFFS.helipad;
+ plane(t.x,t.z-t.d/2+.22,t.w-.8,.22,.019,'#f0ddae');
+ for(const x of [t.x-t.w/2+.3,t.x+t.w/2-.3])plane(x,t.z-1,.18,t.d-2,.019,'#f0ddae');
+ plane(b.x-b.w/2+.22,b.z,.22,b.d-.8,.019,'#f0ddae');
+ for(const z of [b.z-b.d/2+.3,b.z+b.d/2-.3])plane(b.x-1,z,b.w-3,.18,.019,'#f0ddae');
+ const airport=findPlacement(layout,'airport');
+ if(airport.enabled&&airport.x===0&&airport.z===-161&&airport.rotation===0)airportSign(group,'Terminal drop-off sign','TERMINAL DROP-OFF','STOP HERE · WALK TO TERMINAL',18,2.65,-125.05,9,2);
+ airportSign(group,'Helipad drop-off sign','HELICOPTER HELIPAD','DROP-OFF · WALK TO H',184.8,2.65,-160,9,2,Math.PI/2);
  // Airport apron, physical helipad marking and pedestrian connection to the east avenue.
  const pad=AIRPORT_HELIPAD;
  plane(184.5,pad.z,20,3.6,-.014,'paving');
@@ -92,6 +118,11 @@ export async function attachPopulatedExpansion(scene:THREE.Scene,signal:AbortSig
    model.traverse(o=>{if(o instanceof THREE.Light||o instanceof THREE.Camera)throw Error('Unexpected expansion scene object.');});
    const box=new THREE.Box3().setFromObject(model);
    if(box.isEmpty()||![box.min.x,box.min.y,box.min.z,box.max.x,box.max.y,box.max.z].every(Number.isFinite)||box.min.x<parcel.x-parcel.w/2-1||box.max.x>parcel.x+parcel.w/2+1||box.min.z<parcel.z-parcel.d/2-1||box.max.z>parcel.z+parcel.d/2+1)throw Error('Original model outside its parcel: '+parcel.name);
+   if(asset.id==='airport'){
+    airportSign(model,'Airport terminal facade sign','TROO AIRPORT','PASSENGER TERMINAL',0,4.55,-127.32,15,3);
+    airportSign(model,'Control tower direction sign','CONTROL TOWER →','AIRPORT OPERATIONS',32,4.55,-127.31,10,2.5);
+    airportSign(model,'Airport control tower identification','CONTROL TOWER','TROO AIRPORT',68.7,15.85,-131.25,7.5,1.8);
+   }
    const placement=findPlacement(layout,asset.id);model.applyMatrix4(placementMatrix(placement));models.push({model,bounds:placementRect(placement)});
   }
   check(signal);addExpansionTerrain(group,maps,layout);scene.add(group);

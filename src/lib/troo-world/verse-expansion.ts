@@ -31,6 +31,12 @@ export const PARCELS:readonly Parcel[]=[
 export const LEGACY_TOWN_ROUTE='/troo-town';
 /** Public street network: every axis connects to the next district, including the airport ring. */
 export const AIRPORT_HELIPAD={x:172,z:-160,radius:10} as const;
+// Real paved pull-outs and corner clearances; not additional through-street axes.
+export const AIRPORT_DROPOFFS={
+ terminal:{x:0,z:-121.6,w:48,d:5.2,stop:{x:18,z:-122},yaw:Math.PI/2},
+ helipad:{x:189.75,z:-160,w:8.5,d:30,stop:{x:188.5,z:-160},yaw:Math.PI}
+} as const;
+export const TURN_CLEARANCES=[{x:-40.5,z:33,w:13,d:12},{x:40.5,z:33,w:13,d:12}] as const;
 export const EXPANSION_ROADS:readonly {x:number;z:number;w:number;d:number}[]=[
  ...[-197,197].map(x=>({x,z:8.5,w:10,d:433})),
  ...[-117,-42,42,117].map(x=>({x,z:54.5,w:10,d:341})),

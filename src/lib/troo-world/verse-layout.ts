@@ -1,9 +1,9 @@
 import {BLOCKS,buildingRect,entryWalls,furnishings,localRect,SHELTER,SOLIDS,PARKED_CARS,SPAWN,type Point,type Rect} from './district-layout';
-import {AIRPORT_HELIPAD,EXPANSION_BOUNDS,EXPANSION_ROADS,PARCELS,POPULATED_ASSETS} from './verse-expansion';
+import {AIRPORT_DROPOFFS,TURN_CLEARANCES,AIRPORT_HELIPAD,EXPANSION_BOUNDS,EXPANSION_ROADS,PARCELS,POPULATED_ASSETS} from './verse-expansion';
 
 export const CORE_ROADS=[{x:0,z:0,w:12.8,d:146},{x:0,z:-35,w:72,d:12.4}] as const;
 export const ROAD_SPECS=[...CORE_ROADS,...EXPANSION_ROADS];
-export const ROAD_RECTS=ROAD_SPECS.map(r=>({minX:r.x-r.w/2,maxX:r.x+r.w/2,minZ:r.z-r.d/2,maxZ:r.z+r.d/2}));
+export const ROAD_RECTS=[...ROAD_SPECS,...TURN_CLEARANCES,...Object.values(AIRPORT_DROPOFFS)].map(r=>({minX:r.x-r.w/2,maxX:r.x+r.w/2,minZ:r.z-r.d/2,maxZ:r.z+r.d/2}));
 export const EXPANSION_MODEL_BOUNDS:Readonly<Record<string,Rect>>={
  'forest':{minX:66.0,maxX:90.0,minZ:115.0,maxZ:145.0},
  'nft':{minX:145.76,maxX:168.24,minZ:-75.38,maxZ:-50.62},

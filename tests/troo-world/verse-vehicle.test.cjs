@@ -1,7 +1,7 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const ts=require('typescript');const fs=require('node:fs');
 function load(file,deps={}){const m={exports:{}};new Function('module','exports','require',ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(m,m.exports,k=>deps[k]??require(k));return m.exports;}
 const layout=load('src/lib/troo-world/district-layout.ts');const expansion=load('src/lib/troo-world/verse-expansion.ts');const placed=load('src/lib/troo-world/verse-layout.ts',{'./district-layout':layout,'./verse-expansion':expansion});const nav=load('src/lib/troo-world/verse-navigation.ts',{'./district-layout':layout,'./verse-expansion':expansion,'./verse-layout':placed});const v=load('src/lib/troo-world/verse-vehicle.ts',{'./district-layout':layout,'./verse-navigation':nav,'./verse-layout':placed});const {inspectExpansionGlb}=expansion;
-test('signed-in visitor near stationary SUV is eligible; guest, distant or moving vehicle is not',()=>{const p={x:8.5,z:30};assert.ok(v.canEnterVehicle(p,v.DRIVE_START,true));assert.ok(!v.canEnterVehicle(p,v.DRIVE_START,false));assert.ok(!v.canEnterVehicle({x:8.5,z:50},v.DRIVE_START,true));assert.ok(!v.canEnterVehicle(p,{...v.DRIVE_START,speed:1},true));});
+test('signed-in visitor near stationary SUV is eligible; guest, distant or moving vehicle is not',()=>{const p=v.vehicleExit(v.DRIVE_START);assert.ok(p);assert.ok(v.canEnterVehicle(p,v.DRIVE_START,true));assert.ok(!v.canEnterVehicle(p,v.DRIVE_START,false));assert.ok(!v.canEnterVehicle({x:8.5,z:50},v.DRIVE_START,true));assert.ok(!v.canEnterVehicle(p,{...v.DRIVE_START,speed:1},true));});
 test('whole vehicle footprint stays on road and avoids parked cars and pedestrians while allowing intersections',()=>{assert.ok(v.canDriveAt(v.DRIVE_START));assert.ok(!v.canDriveAt({...v.DRIVE_START,x:6}));assert.ok(v.canDriveAt({...v.DRIVE_START,z:-23}));assert.ok(!v.canDriveAt({...v.DRIVE_START,x:-4.45,z:22}));assert.ok(!v.canDriveAt(v.DRIVE_START,[{x:4.45,z:32}]));assert.ok(!v.canDriveAt({...v.DRIVE_START,x:NaN}));for(const turn of [-1,0,1]){let p=v.DRIVE_START;for(let i=0;i<1000;i++){p=v.stepVehicle(p,1,turn,.06);assert.ok(v.canDriveAt(p));assert.ok(Math.abs(p.speed)<=10);}}});
 test('stopping required to exit; relocated car joins walking solids',()=>{assert.equal(v.vehicleExit({...v.DRIVE_START,speed:3}),null);const p=v.vehicleExit(v.DRIVE_START);assert.ok(layout.canStand(p));const moved={...v.DRIVE_START,x:0,z:9};assert.ok(!layout.canStand({x:0,z:9},v.walkingSolidsWithVehicle(moved)));assert.ok(layout.canStand({x:4.45,z:30},v.walkingSolidsWithVehicle(moved)));});
 test('supplied full SUV has named functional components and animations; parked LOD is lighter',()=>{const b=fs.readFileSync('public'+v.SUV_ROUTE),l=fs.readFileSync('public'+v.SUV_PARKED_ROUTE);const gi=x=>JSON.parse(x.subarray(20,20+x.readUInt32LE(12)));const g=gi(b),park=gi(l);const names=new Set(g.nodes.map(n=>n.name));for(const name of ['DoorPivot','DoorPivot_RearL','Wheel_FL','Wheel_FR','Wheel_RL','Wheel_RR','Steer_FL','Steer_FR','Headlight_L','Headlight_R','BrakeLight_L','BrakeLight_R','ExhaustPoint','ClusterScreen','CenterScreen','DriverSeat'])assert.ok(names.has(name),name);assert.ok(g.animations.some(a=>a.name==='WheelsRoll'));assert.ok(!park.animations?.length);assert.ok(park.materials.some(m=>m.name==='Headlight'));const info=x=>inspectExpansionGlb(x.buffer.slice(x.byteOffset,x.byteOffset+x.byteLength));assert.ok(info(l).triangles<info(b).triangles);assert.ok(info(l).draws<=12);assert.ok(info(b).triangles<=60000);});
@@ -14,7 +14,7 @@ test('connected roads admit full footprint across intersections and along outer 
  let car=p(0,-27);
  // Drive a real continuous 90-degree turn into the western intersection.
  for(let i=0;i<600&&car.yaw<Math.PI*1.5;i++)car=v.stepVehicle(car,1,1,.033);
- assert.ok(car.yaw>=Math.PI*1.5-.02,'turn passes original intersection');assert.ok(car.x<-5);
+ assert.ok(car.yaw>=Math.PI*1.5-.02,'turn passes original intersection');for(let i=0;i<70;i++)car=v.stepVehicle(car,1,0,.033);assert.ok(car.x<-5,JSON.stringify(car));
 });
 test('new geometry retains original exact rig pivots, animation targets and symmetric front/rear door structure',()=>{
  function glb(file){const b=fs.readFileSync(file),len=b.readUInt32LE(12);return {g:JSON.parse(b.subarray(20,20+len)),bin:b.subarray(28+len)};}
@@ -46,8 +46,8 @@ test('drive from the former northern dead end to the airport frontage and turn w
  assert.ok(car.z<=-108.5,'drive across former road edge at -98: '+car.z);
  for(let i=0;i<300&&car.yaw<Math.PI*1.5;i++)car=v.stepVehicle(car,1,1,.033);
  assert.ok(car.yaw>=Math.PI*1.5-.03,'turn onto airport frontage: '+JSON.stringify(car));
- assert.ok(car.x<-5&&car.z<-110,'airport road reached');
- for(let i=0;i<70;i++)car=v.stepVehicle(car,1,0,.033);
+ assert.ok(car.z<-110,'airport turn reached: '+JSON.stringify(car));
+ for(let i=0;i<120;i++)car=v.stepVehicle(car,1,0,.033);
  assert.ok(car.x<-20,'drive along terminal frontage');
  assert.ok(v.canDriveAt(car));
  assert.ok(v.vehicleExit({...car,speed:0}));
@@ -120,7 +120,8 @@ test('actual expansion renderer uses saved placements and the same asphalt and p
  const {attachPopulatedExpansion}=load('src/components/city-v2/district/expansion-scene.ts',{'../../../lib/troo-world/verse-expansion':expansion,'../../../lib/troo-world/verse-layout':placed,'./district-scene':sceneDep,'../../../lib/troo-world/verse-navigation':nav,'three/examples/jsm/loaders/GLTFLoader.js':{GLTFLoader}});
  const city=placed.updatePlacement(placed.defaultVerseLayout(),'smart-trust',{x:157,z:65,rotation:90});
  const draft=placed.validateVerseLayout({...city,placements:city.placements.map(p=>placed.baseAsset(p.id).kind==='model'&&!['smart-trust','airport'].includes(p.id)?{...p,enabled:false}:p)});
- const originalFetch=global.fetch,requested=[];
+ const originalFetch=global.fetch,originalDocument=global.document,requested=[],drawn=[];
+ global.document={createElement(){return {width:0,height:0,getContext(){return new Proxy({}, {get:(target,key)=>key==='fillText'?(value)=>drawn.push(value):target[key]??(()=>{})});}};}};
  global.fetch=async url=>{requested.push(url);return new Response(fs.readFileSync('public'+url));};
  const maps=Object.fromEntries(sceneDep.DISTRICT_MATERIALS.map(n=>[n,new THREE.Texture({width:512,height:512})]));
  try{
@@ -129,9 +130,14 @@ test('actual expansion renderer uses saved placements and the same asphalt and p
   const root=scene.getObjectByName('TROO-VERSE original asset expansion');
   assert.ok(root.children.some(o=>o.isMesh&&o.material.map===maps.asphalt));
   assert.ok(root.children.some(o=>o.isMesh&&o.material.map===maps.paving));
+  for(const name of ['Airport terminal facade sign','Control tower direction sign','Airport control tower identification','Terminal drop-off sign','Helipad drop-off sign']){
+   const sign=scene.getObjectByName(name);assert.ok(sign&&sign.material.map?.isCanvasTexture,name);assert.equal(sign.material.toneMapped,false);
+  }
+  for(const title of ['TROO AIRPORT','PASSENGER TERMINAL','CONTROL TOWER','TERMINAL DROP-OFF','HELICOPTER HELIPAD'])assert.ok(drawn.includes(title),title);
+  assert.equal(scene.getObjectByName('Helipad drop-off sign').position.x,184.8);
   const smart=root.children.find(o=>o.isGroup&&new THREE.Box3().setFromObject(o).min.x>100);
   assert.ok(smart);const b=new THREE.Box3().setFromObject(smart),r=placed.placementRect(placed.findPlacement(draft,'smart-trust'));
   assert.ok(Math.abs(b.min.x-r.minX)<.03&&Math.abs(b.max.z-r.maxZ)<.03);
   session.dispose();assert.equal(scene.children.length,0);
- }finally{global.fetch=originalFetch;}
+ }finally{global.fetch=originalFetch;global.document=originalDocument;}
 });

@@ -27,6 +27,34 @@ export function roadCovers(b:Rect){
  for(let i=1;i<xs.length;i++)for(let j=1;j<zs.length;j++)if(!roads.some(r=>contains(r,{x:(xs[i-1]+xs[i])/2,z:(zs[j-1]+zs[j])/2})))return false;
  return true;
 }
+/** Exact oriented body rectangle versus axis-aligned cell, using all four SAT axes.
+ * Contact without positive overlap is allowed, but no part of the SUV can leave the road. */
+export type OrientedBody=Point&{yaw:number;halfWidth:number;halfLength:number};
+export function bodyBounds(p:OrientedBody):Rect{
+ const c=Math.abs(Math.cos(p.yaw)),s=Math.abs(Math.sin(p.yaw)),hx=c*p.halfWidth+s*p.halfLength,hz=s*p.halfWidth+c*p.halfLength;
+ return {minX:p.x-hx,maxX:p.x+hx,minZ:p.z-hz,maxZ:p.z+hz};
+}
+export function bodyOverlapsRect(p:OrientedBody,r:Rect){
+ const c=Math.cos(p.yaw),s=Math.sin(p.yaw),dx=(r.minX+r.maxX)/2-p.x,dz=(r.minZ+r.maxZ)/2-p.z;
+ const hx=(r.maxX-r.minX)/2,hz=(r.maxZ-r.minZ)/2,ac=Math.abs(c),as=Math.abs(s),eps=1e-8;
+ return Math.abs(dx)<hx+ac*p.halfWidth+as*p.halfLength-eps&&
+  Math.abs(dz)<hz+as*p.halfWidth+ac*p.halfLength-eps&&
+  Math.abs(dx*c-dz*s)<p.halfWidth+hx*ac+hz*as-eps&&
+  Math.abs(dx*s+dz*c)<p.halfLength+hx*as+hz*ac-eps;
+}
+export function roadCoversBody(p:OrientedBody){
+ if(![p.x,p.z,p.yaw,p.halfWidth,p.halfLength].every(Number.isFinite)||p.halfWidth<=0||p.halfLength<=0)return false;
+ const b=bodyBounds(p);
+ const roads=ROAD_RECTS.filter(r=>r.minX<b.maxX&&r.maxX>b.minX&&r.minZ<b.maxZ&&r.maxZ>b.minZ);
+ if(roads.some(r=>b.minX>=r.minX&&b.maxX<=r.maxX&&b.minZ>=r.minZ&&b.maxZ<=r.maxZ))return true;
+ const xs=[...new Set([b.minX,b.maxX,...roads.flatMap(r=>[r.minX,r.maxX]).filter(x=>x>b.minX&&x<b.maxX)])].sort((a,b)=>a-b);
+ const zs=[...new Set([b.minZ,b.maxZ,...roads.flatMap(r=>[r.minZ,r.maxZ]).filter(z=>z>b.minZ&&z<b.maxZ)])].sort((a,b)=>a-b);
+ for(let i=1;i<xs.length;i++)for(let j=1;j<zs.length;j++){
+  const cell={minX:xs[i-1],maxX:xs[i],minZ:zs[j-1],maxZ:zs[j]};
+  if(!roads.some(r=>contains(r,{x:(cell.minX+cell.maxX)/2,z:(cell.minZ+cell.maxZ)/2}))&&bodyOverlapsRect(p,cell))return false;
+ }
+ return true;
+}
 export function verseWalkingHeight(p:Point,layout:VerseLayout=defaultVerseLayout()){
  if(layout.placements.some(v=>v.enabled&&baseAsset(v.id)?.kind==='core'&&contains(placementRect(v),p)))return .16;
  if(onRoad(p))return 0;
