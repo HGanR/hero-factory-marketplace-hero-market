@@ -1,10 +1,11 @@
 'use client';
-import {AIRPORT_DROPOFFS,AIRPORT_HELIPAD,EXPANSION_BOUNDS,PARCELS} from '../../../lib/troo-world/verse-expansion';
-import {ROAD_RECTS,placementRect,baseAsset,intersects,type VerseLayout} from '../../../lib/troo-world/verse-layout';
+import {AIRPORT_VIEWING_APRON,AIRPORT_DROPOFFS,AIRPORT_HELIPAD,EXPANSION_BOUNDS,PARCELS} from '../../../lib/troo-world/verse-expansion';
+import {ROAD_RECTS,placementRect,baseAsset,intersects,findPlacement,transformPoint,type VerseLayout} from '../../../lib/troo-world/verse-layout';
 import type {Point} from '../../../lib/troo-world/district-layout';
 import type {BuildingNames} from '../../../lib/troo-world/district-plan';
 const B=EXPANSION_BOUNDS, W=B.maxX-B.minX,H=B.maxZ-B.minZ;
 export default function VerseLayoutMap({layout,selected,names,position,heading=0,onSelect,onPlace,route}:{layout:VerseLayout;selected:string;names?:BuildingNames;position?:Point;heading?:number;onSelect:(id:string)=>void;onPlace?:(p:Point)=>void;route?:readonly Point[]}){
+ const airport=findPlacement(layout,'airport'),aircraft=transformPoint(AIRPORT_VIEWING_APRON,airport);
  return <svg viewBox={`${B.minX-7} ${B.minZ-7} ${W+14} ${H+14}`} className="w-full max-h-[760px] rounded-xl bg-[#101e29]" aria-label="North-up TROO-VERSE layout" role="group" onClick={e=>{
   if(!onPlace)return;const svg=e.currentTarget,matrix=svg.getScreenCTM();if(!matrix)return;
   const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse());onPlace({x:Math.round(p.x*2)/2,z:Math.round(p.y*2)/2});
@@ -18,6 +19,7 @@ export default function VerseLayoutMap({layout,selected,names,position,heading=0
    <text x={(r.minX+r.maxX)/2} y={(r.minZ+r.maxZ)/2} textAnchor="middle" dominantBaseline="middle" fill="#fff" fontSize={a.id==='airport'?8:Math.min(5.5,(r.maxX-r.minX)*1.5/Math.max(name.length,1))} fontWeight="600" pointerEvents="none">{name}</text>
   </g>})}
   {PARCELS.filter(p=>!p.model&&!layout.placements.some(v=>v.enabled&&intersects(placementRect(v),{minX:p.x-p.w/2,maxX:p.x+p.w/2,minZ:p.z-p.d/2,maxZ:p.z+p.d/2}))).map(p=><text key={p.id} x={p.x} y={p.z} textAnchor="middle" fill="#cfdbd8" fontSize="4.8" pointerEvents="none">{p.name}</text>)}
+  {airport.enabled&&<g pointerEvents="none"><circle cx={aircraft.x} cy={aircraft.z} r="4.5" fill="#eac778" stroke="#fff" strokeWidth=".7"/><text x={aircraft.x} y={aircraft.z+1.65} textAnchor="middle" fontSize="5.5" fontWeight="700" fill="#1a2630">A</text><text x={aircraft.x} y={aircraft.z+10} textAnchor="middle" fontSize="4.2" fill="#eff7ff">AIRLINER</text></g>}
   <g pointerEvents="none"><rect x={AIRPORT_HELIPAD.x-10} y={AIRPORT_HELIPAD.z-10} width="20" height="20" rx="1" fill="#344753" stroke="#dce9db" strokeWidth=".7"/><text x={AIRPORT_HELIPAD.x} y={AIRPORT_HELIPAD.z+2.5} textAnchor="middle" fontSize="8" fontWeight="700" fill="#f0f6ef">H</text><text x={AIRPORT_HELIPAD.x} y={AIRPORT_HELIPAD.z+15} textAnchor="middle" fontSize="4.2" fill="#eff7ff">HELIPAD</text></g>
   <g pointerEvents="none">{Object.entries(AIRPORT_DROPOFFS).map(([id,b])=><g key={id}><rect x={b.x-b.w/2} y={b.z-b.d/2} width={b.w} height={b.d} rx=".8" fill="#30515b" stroke="#9ce8e1" strokeWidth=".8"/><text x={b.stop.x} y={b.stop.z+1.7} textAnchor="middle" fontSize="4.5" fontWeight="700" fill="#f0ffff">P</text><title>{id==='terminal'?'Airport terminal drop-off':'Helicopter drop-off'}</title></g>)}</g>
   {route&&route.length>0&&<polyline points={route.map(p=>p.x+','+p.z).join(' ')} fill="none" stroke="#40f5cf" strokeWidth="2.1" strokeLinejoin="round" pointerEvents="none"/>}

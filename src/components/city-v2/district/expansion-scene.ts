@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
-import {AIRPORT_DROPOFFS,AIRPORT_HELIPAD,EXPANSION_ROADS,PARCELS,POPULATED_ASSETS,POPULATED_BUDGET,inspectExpansionGlb} from '../../../lib/troo-world/verse-expansion';
+import {AIRPORT_VIEWING_APRON,AIRPORT_DROPOFFS,AIRPORT_HELIPAD,EXPANSION_ROADS,PARCELS,POPULATED_ASSETS,POPULATED_BUDGET,inspectExpansionGlb} from '../../../lib/troo-world/verse-expansion';
 import {placementMatrix,type DistrictMaps} from './district-scene';
 import {findPlacement,placementRect,ROAD_RECTS,ROAD_SPECS,type VerseLayout} from '../../../lib/troo-world/verse-layout';
 import {buildingWalkway} from '../../../lib/troo-world/verse-navigation';
@@ -70,6 +70,7 @@ function addExpansionTerrain(group:THREE.Group,maps:DistrictMaps,layout:VerseLay
  for(const z of [b.z-b.d/2+.3,b.z+b.d/2-.3])plane(b.x-1,z,b.w-3,.18,.019,'#f0ddae');
  const airport=findPlacement(layout,'airport');
  if(airport.enabled&&airport.x===0&&airport.z===-161&&airport.rotation===0)airportSign(group,'Terminal drop-off sign','TERMINAL DROP-OFF','STOP HERE · WALK TO TERMINAL',18,2.65,-125.05,9,2);
+ airportSign(group,'Airport helipad identification','TROO HELIPAD','MEMBERS · FLIGHT ACCESS',172,2.4,-172,9,2);
  airportSign(group,'Helipad drop-off sign','HELICOPTER HELIPAD','DROP-OFF · WALK TO H',184.8,2.65,-160,9,2,Math.PI/2);
  // Airport apron, physical helipad marking and pedestrian connection to the east avenue.
  const pad=AIRPORT_HELIPAD;
@@ -119,6 +120,12 @@ export async function attachPopulatedExpansion(scene:THREE.Scene,signal:AbortSig
    const box=new THREE.Box3().setFromObject(model);
    if(box.isEmpty()||![box.min.x,box.min.y,box.min.z,box.max.x,box.max.y,box.max.z].every(Number.isFinite)||box.min.x<parcel.x-parcel.w/2-1||box.max.x>parcel.x+parcel.w/2+1||box.min.z<parcel.z-parcel.d/2-1||box.max.z>parcel.z+parcel.d/2+1)throw Error('Original model outside its parcel: '+parcel.name);
    if(asset.id==='airport'){
+    const a=AIRPORT_VIEWING_APRON;
+    const apron=new THREE.Mesh(new THREE.PlaneGeometry(a.w,a.d),new THREE.MeshStandardMaterial({color:'#53636a',roughness:.94}));
+    apron.name='Airliner viewing apron';apron.rotation.x=-Math.PI/2;apron.position.set(a.x,.115,a.z);model.add(apron);
+    airportSign(model,'Airliner viewing sign','AIRCRAFT VIEWING','WALK TO THE EAST APRON',125,2.6,-142,10,2.4);
+    airportSign(model,'Airport apron directions','AIRCRAFT →','EAST VIEWING APRON',48,2.6,-125.8,8,2.4);
+
     airportSign(model,'Airport terminal facade sign','TROO AIRPORT','PASSENGER TERMINAL',0,4.55,-127.32,15,3);
     airportSign(model,'Control tower direction sign','CONTROL TOWER →','AIRPORT OPERATIONS',32,4.55,-127.31,10,2.5);
     airportSign(model,'Airport control tower identification','CONTROL TOWER','TROO AIRPORT',68.7,15.85,-131.25,7.5,1.8);

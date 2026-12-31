@@ -1,5 +1,5 @@
 import {BLOCKS,buildingRect,entryWalls,furnishings,localRect,SHELTER,SOLIDS,PARKED_CARS,SPAWN,type Point,type Rect} from './district-layout';
-import {AIRPORT_DROPOFFS,TURN_CLEARANCES,AIRPORT_HELIPAD,EXPANSION_BOUNDS,EXPANSION_ROADS,PARCELS,POPULATED_ASSETS} from './verse-expansion';
+import {AIRPORT_DROPOFFS,AIRPORT_PEDESTRIAN_SOLIDS,TURN_CLEARANCES,AIRPORT_HELIPAD,EXPANSION_BOUNDS,EXPANSION_ROADS,PARCELS,POPULATED_ASSETS} from './verse-expansion';
 
 export const CORE_ROADS=[{x:0,z:0,w:12.8,d:146},{x:0,z:-35,w:72,d:12.4}] as const;
 export const ROAD_SPECS=[...CORE_ROADS,...EXPANSION_ROADS];
@@ -46,7 +46,7 @@ export const STREET_SOLIDS=[VERSE_SHELTER,...SOLIDS.slice(1+buildingSolidCount).
 export const intersects=(a:Rect,b:Rect,pad=0)=>a.minX<b.maxX+pad&&a.maxX>b.minX-pad&&a.minZ<b.maxZ+pad&&a.maxZ>b.minZ-pad;
 export const inside=(r:Rect,p:Point)=>p.x>=r.minX&&p.x<=r.maxX&&p.z>=r.minZ&&p.z<=r.maxZ;
 export function modelSolids(layout:VerseLayout){
- return layout.placements.filter(p=>p.enabled).flatMap(p=>{const b=BLOCKS.find(b=>b.id===p.id);return b?blockSolids(b).map(r=>transformRect(r,p)):[placementRect(p)];});
+ return layout.placements.filter(p=>p.enabled).flatMap(p=>{const b=BLOCKS.find(b=>b.id===p.id);return b?blockSolids(b).map(r=>transformRect(r,p)):p.id==='airport'?AIRPORT_PEDESTRIAN_SOLIDS.map(r=>transformRect(r,p)):[placementRect(p)];});
 }
 export function validateVerseLayout(value:unknown):VerseLayout{
  if(!value||typeof value!=='object')throw Error('Invalid city layout.');

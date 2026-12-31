@@ -124,3 +124,31 @@ with the existing warning for the machine that experienced an Intel GPU panic.
 - Vehicle collision now uses the oriented 2.54 × 6.04 m body against the exact union of asphalt cells, street fixtures, parked cars and pedestrian safety radii. Short motion substeps retain the guard against driving on sidewalks/into buildings. Straight speed is unchanged (10 m/s); full steering decelerates toward 2.5 m/s, and two paved corner flares give the narrow cross street more clearance.
 - The airport has signed, textured terminal and helipad pull-outs, terminal and control tower identification on the original airport model, and individually selectable cockpit/map GPS destinations. The helipad remains fixed and walkable from its drop-off. The terminal and tower are original static exterior geometry, not newly walk-in interiors. No user-provided GLB is replaced.
 - Regression: both directions on all 15 through streets, 51 intersections, 296 legal turning approaches at two input speeds, continuous approximately 7 km drive from actual spawn, separate continuous terminal and helipad drives, stopped-vehicle exits and walking to the helicopter. Input uses binary keyboard-equivalent commands and controlled turn timing; arbitrary late steering can still contact a curb. These are engine/scene checks, not an interactive GPU compatibility guarantee. Original town, production, account permissions and deployments remain protected.
+
+### Airport aircraft visibility and member access
+- The earlier airport used the entire 294 × 70 m asset envelope as a walking
+  collider. Airport walkable pavement is now distinct from the terminal, tower,
+  jet bridge, truck and parked aircraft obstacle bounds. Visitors can walk around
+  the buildings across the apron/runway in this static airport preview; interiors
+  remain exterior-only. The road-only SUV restriction is unchanged.
+- The original gate aircraft is retained. A second parked regional airliner on
+  the eastern viewing apron reuses the original source airliner and landing gear
+  with a uniform 0.62 transform: 24.49 m long, 21.08 m wingspan, 7.87 m high.
+  It remains a static display, not a flyable aircraft. No new purchase or
+  external asset. The original supplied helicopter is 11.1 m long, 9.1 m rotor
+  span and 3.205 m high on the dedicated 20 m pad; no distortion or enlargement
+  needed. Both aircraft have direct view controls and map landmarks. Airport
+  signage and aircraft bounds follow the saved airport transform; helipad remains fixed.
+- Within the exact preview branch, guests and members can walk the default
+  layout (including the airport). Only the administrator sees their private
+  browser draft and editor controls. Both transport boarding actions require
+  an existing verified session and the current marketplace user row to be
+  active AND approved, with a read-only server recheck on boarding and every
+  30 seconds during operation. Missing/expired sessions, pending/suspended
+  members and database failures fail closed. Vercel preview protection is
+  unchanged. This single-player local simulation is not a server-authoritative
+  multiplayer vehicle runtime. No production promotion or database writes.
+- Tests decode actual original-derived GLBs, check size and close-view camera,
+  traverse the airport continuously on foot, verify membership denial cases,
+  and rerun the existing driving/flight and layout regression suites. The old
+  device GPU-driver issue still requires map-only use on that device.

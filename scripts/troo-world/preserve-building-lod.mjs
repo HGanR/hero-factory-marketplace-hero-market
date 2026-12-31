@@ -6,7 +6,8 @@ import path from 'node:path';
 import {Matrix4,Vector3,Quaternion} from 'three';
 import {MeshoptSimplifier as S} from 'meshoptimizer';
 await S.ready;
-const [source,out]=process.argv.slice(2);
+const [source,out,variant]=process.argv.slice(2);
+const airportViewing=variant==='--airport-viewing-apron';
 const placements=[
  ['smart-trust','SMART_TRUST_HQ_V5.glb',78,-63,60,48,1,-Math.PI/2],
  ['center','TROO_CENTER_V6.glb',-78,-63,60,48,1,Math.PI/2],
@@ -40,11 +41,27 @@ function exportGlb(file,materials,batches){
  const raw=Buffer.from(JSON.stringify(g)),json=Buffer.concat([raw,Buffer.alloc((4-raw.length%4)%4,32)]),h=Buffer.alloc(20),bh=Buffer.alloc(8);h.writeUInt32LE(0x46546c67);h.writeUInt32LE(2,4);h.writeUInt32LE(28+json.length+length,8);h.writeUInt32LE(json.length,12);h.writeUInt32LE(0x4e4f534a,16);bh.writeUInt32LE(length);bh.writeUInt32LE(0x004e4942,4);fs.writeFileSync(file,Buffer.concat([h,json,bh,...chunks]));
 }
 for(const [id,filename,x,z,w,d,preferred,yaw] of placements){
+ if(airportViewing&&id!=='airport')continue;
  const file=path.join(source,filename);if(!fs.existsSync(file))continue;
  const {g,parts,lo,hi}=load(file,yaw),scale=Math.min(preferred,(w-6)/(hi[0]-lo[0]),(d-6)/(hi[2]-lo[2])),batches=new Map();let before=0,after=0,maxErr=0;
  // The city overview uses the original shape and signage. Treat outer tower glazing as tinted,
  // opaque facade glass so layered transparent triangles cannot corrupt its appearance.
  const mats=g.materials.map(m=>{const copy=structuredClone(m);if(['smart-trust','ai','center'].includes(id)&&copy.alphaMode==='BLEND'){copy.alphaMode='OPAQUE';copy.pbrMetallicRoughness.baseColorFactor[3]=1;copy.pbrMetallicRoughness.roughnessFactor=.3;}return copy;});
+ // Retain the original gate aircraft; add a parked, human-scale regional jet on
+ // the eastern apron by reusing the owner's supplied plane and landing gear.
+ if(airportViewing&&id==='airport'){
+  const aircraft=parts.filter(p=>p.name==='Airliner'||p.name.startsWith('Gear_'));
+  if(!aircraft.length)throw Error('Original aircraft missing');
+  for(const p of aircraft){
+   const positions=p.positions.slice();
+   for(let i=0;i<positions.length;i+=3){
+    positions[i]=(positions[i]*.62+105-x)/scale;
+    positions[i+1]=(positions[i+1]*.62+.13-.05)/scale+lo[1];
+    positions[i+2]=((positions[i+2]-60)*.62-160-z)/scale+(lo[2]+hi[2])/2;
+   }
+   parts.push({...p,positions,name:'Viewing apron '+p.name});
+  }
+ }
  for(const p of parts){
   // Exclude redundant, dense surrounding glow shells (retain the original luminous cores),
   // and occluded high-rise interiors behind the preview's opaque facade glazing.

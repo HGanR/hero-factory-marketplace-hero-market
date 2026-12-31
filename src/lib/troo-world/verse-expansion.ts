@@ -30,6 +30,17 @@ export const PARCELS:readonly Parcel[]=[
 ] as const;
 export const LEGACY_TOWN_ROUTE='/troo-town';
 /** Public street network: every axis connects to the next district, including the airport ring. */
+// East apron: an original airliner exported at 0.62 uniform scale (24.5 m × 21.1 m).
+// These coordinates and pedestrian obstacle bounds are in the airport's baked base frame.
+export const AIRPORT_VIEWING_APRON={x:105,z:-160,w:36,d:32,view:{x:105,z:-142}} as const;
+export const AIRPORT_PEDESTRIAN_SOLIDS=[
+ {minX:-45.6,maxX:45.6,minZ:-142.7,maxZ:-125.9}, // terminal including roof/entrance
+ {minX:66.2,maxX:71.6,minZ:-135.8,maxZ:-131.2}, // control tower
+ {minX:-4.8,maxX:-3.1,minZ:-159.5,maxZ:-141.1}, // jet bridge
+ {minX:10.9,maxX:14.5,minZ:-148.8,maxZ:-147.2}, // ground service truck
+ {minX:-9.4,maxX:10.1,minZ:-169.2,maxZ:-152.3}, // gate aircraft
+ {minX:93.1,maxX:117.8,minZ:-170.7,maxZ:-149.3}, // viewing apron aircraft
+] as const;
 export const AIRPORT_HELIPAD={x:172,z:-160,radius:10} as const;
 // Real paved pull-outs and corner clearances; not additional through-street axes.
 export const AIRPORT_DROPOFFS={
@@ -79,5 +90,5 @@ export function inspectExpansionGlb(data:ArrayBuffer){
  * The full source GLBs and published town remain untouched. */
 export const POPULATED_ASSET_IDS=['airport','center','smart-trust','seal-maker','nft','recording','sovereign','ai','tax','storefront-a','storefront-b','storefront-c','forest'] as const;
 const REFINISHED_ASSETS=new Set<string>(['airport','center','smart-trust','seal-maker','sovereign','ai']);
-export const POPULATED_ASSETS=POPULATED_ASSET_IDS.map(id=>({id,url:'/troo-verse/'+(REFINISHED_ASSETS.has(id)?'expansion-lod-v2':'expansion-lod')+'/'+id+'.glb'}));
+export const POPULATED_ASSETS=POPULATED_ASSET_IDS.map(id=>({id,url:'/troo-verse/'+(id==='airport'?'expansion-lod-v3':REFINISHED_ASSETS.has(id)?'expansion-lod-v2':'expansion-lod')+'/'+id+'.glb'}));
 export const POPULATED_BUDGET={bytes:9*1024*1024,triangles:420000,draws:280,imagePixels:4*1024*1024,perFileBytes:3*1024*1024} as const;

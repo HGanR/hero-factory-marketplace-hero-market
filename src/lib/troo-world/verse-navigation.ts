@@ -1,12 +1,12 @@
 import {DISTRICT_LIMIT,RADIUS,SOLIDS,type Point,type Rect,walkingHeight} from './district-layout';
-import {EXPANSION_BOUNDS,PARCELS,type Parcel} from './verse-expansion';
+import {AIRPORT_PEDESTRIAN_SOLIDS,AIRPORT_VIEWING_APRON,EXPANSION_BOUNDS,PARCELS,type Parcel} from './verse-expansion';
 import {ROAD_RECTS,EXPANSION_MODEL_BOUNDS,defaultVerseLayout,modelSolids,STREET_SOLIDS,placementRect,findPlacement,transformPoint,baseAsset,type VerseLayout} from './verse-layout';
 export {CORE_ROADS,ROAD_RECTS,EXPANSION_MODEL_BOUNDS} from './verse-layout';
 const contains=(r:Rect,p:Point)=>p.x>=r.minX&&p.x<=r.maxX&&p.z>=r.minZ&&p.z<=r.maxZ;
 export const onRoad=(p:Point)=>ROAD_RECTS.some(r=>contains(r,p));
 /** These are the exterior envelope of each baked model, generated from its GLB POSITION bounds.
  * Entrances to legacy services remain in TROO Town; don't walk through the static building mesh. */
-export const EXPANSION_SOLIDS=Object.values(EXPANSION_MODEL_BOUNDS);
+export const EXPANSION_SOLIDS=[...Object.entries(EXPANSION_MODEL_BOUNDS).filter(([id])=>id!=='airport').map(([,r])=>r),...AIRPORT_PEDESTRIAN_SOLIDS];
 export function canWalkVerse(p:Point,solids:readonly Rect[]=[...SOLIDS,...EXPANSION_SOLIDS]){
  if(!Number.isFinite(p.x)||!Number.isFinite(p.z)||p.x<EXPANSION_BOUNDS.minX+RADIUS||p.x>EXPANSION_BOUNDS.maxX-RADIUS||p.z<EXPANSION_BOUNDS.minZ+RADIUS||p.z>EXPANSION_BOUNDS.maxZ-RADIUS)return false;
  return !solids.some(r=>{const dx=p.x-Math.max(r.minX,Math.min(r.maxX,p.x)),dz=p.z-Math.max(r.minZ,Math.min(r.maxZ,p.z));return dx*dx+dz*dz<RADIUS*RADIUS;});
@@ -95,6 +95,17 @@ export function buildingWalkway(id:string,layout:VerseLayout):{x:number;z:number
   const count=Math.ceil(len/.3);let clear=true;
   for(let i=0;i<=count;i++){const t=i/count;if(!canWalkVerse({x:p.x+(arrival.x-p.x)*t,z:p.z+(arrival.z-p.z)*t},solids)){clear=false;break;}}
   if(clear)return {x:(p.x+arrival.x)/2,z:(p.z+arrival.z)/2,w:Math.max(2.1,Math.abs(p.x-arrival.x)+.7),d:Math.max(2.1,Math.abs(p.z-arrival.z)+.7)};
+ }
+ return null;
+}
+
+/** Safe close-up of the parked airliner, following the saved airport placement. */
+export function aircraftViewingPoint(layout:VerseLayout,solids:readonly Rect[]){
+ const airport=findPlacement(layout,'airport');if(!airport.enabled)return null;
+ const target=transformPoint(AIRPORT_VIEWING_APRON,airport);
+ for(const offset of [0,-4,4,-8,8])for(const gap of [0,2,4,6]){
+  const p=transformPoint({x:AIRPORT_VIEWING_APRON.view.x+offset,z:AIRPORT_VIEWING_APRON.view.z+gap},airport);
+  if(canWalkVerse(p,solids)&&!onRoad(p))return {...p,yaw:Math.atan2(p.x-target.x,p.z-target.z)};
  }
  return null;
 }
