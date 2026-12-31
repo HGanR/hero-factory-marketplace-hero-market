@@ -57,3 +57,21 @@ test('selected world scale is persisted and changes the actual collision envelop
  assert.throws(()=>layouts.updatePlacement(old,'airport',{scale:2}));
  assert.throws(()=>layouts.updatePlacement(old,'center',{scale:3}),/street|overlap/);
 });
+
+test('one Green Terrain workspace scopes world switching and retains the original scale control',()=>{
+ const read=p=>fs.readFileSync(p,'utf8'),root='src/components/green-terrain/';
+ const page=read('src/app/green-terrain/page.tsx'),workspace=read(root+'GreenTerrainWorkspace.tsx'),town=read(root+'GreenTerrainExperience.tsx'),editor=read(root+'VerseTerrainEditor.tsx'),manager=read(root+'WorldManagementUI.tsx');
+ assert.match(page,/access.actor\?\.admin/);assert.match(page,/world==='troo-verse'&&!verseUser/);assert.match(page,/<GreenTerrainWorkspace/);
+ assert.match(workspace,/window.history.replaceState/);assert.match(workspace,/<VerseTerrainEditor/);assert.match(workspace,/<GreenTerrainExperience/);
+ assert.match(town,/Save any TROO Town changes/);assert.match(manager,/<WorldWorkspaceSelector world="troo-town"/);assert.match(editor,/<WorldWorkspaceSelector world="troo-verse"/);
+ assert.match(editor,/<ModelScaleControl/);assert.match(editor,/scale:Number\(scale\)/);assert.match(editor,/expectedRevision:saved.revision/);
+ const initial=publication.defaultVersePublication(),draft={...initial,layout:layouts.updatePlacement(initial.layout,'smart-trust',{scale:.8})};
+ const next=publication.nextVersePublication(draft,0,0);assert.equal(layouts.findPlacement(next.layout,'smart-trust').scale,.8);
+ assert.throws(()=>layouts.updatePlacement(initial.layout,'airport',{scale:2}));assert.throws(()=>layouts.updatePlacement(initial.layout,'smart-trust',{scale:4}));
+});
+test('visitor HUD retains navigation, movement, entry restrictions and functional graphics callbacks inside the world',()=>{
+ const source=fs.readFileSync('src/components/city-v2/district/DistrictWalkthrough.tsx','utf8');
+ assert.match(source,/aria-label="World tools"/);assert.match(source,/travelOpen\?travelPanel:controlsOpen\?movementPanel/);assert.match(source,/h-\[100dvh\]/);
+ assert.match(source,/canEnterVehicle\(view,car,canDrive\)/);assert.match(source,/!boardable/);assert.match(source,/onStart=\{\(\)=>autoStart.current\(\)\}/);
+ assert.match(source,/held.current.clear\(\);setTravelOpen\(false\)/);assert.match(source,/onPointerCancel/);assert.match(source,/onChange=\{setQuality\}/);
+});

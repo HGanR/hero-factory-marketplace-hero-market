@@ -2,7 +2,7 @@ import {cookies} from 'next/headers';
 import {redirect} from 'next/navigation';
 import {AuthGate} from '@/components/AuthGate';
 import GreenTerrainExperience from '@/components/green-terrain/GreenTerrainExperience';
-import VerseTerrainEditor from '@/components/green-terrain/VerseTerrainEditor';
+import GreenTerrainWorkspace from '@/components/green-terrain/GreenTerrainWorkspace';
 import {verseWorldAvailable} from '@/lib/troo-world/city-preview-mode';
 import {verseMemberAccess} from '@/lib/troo-world/verse-member-access';
 
@@ -11,9 +11,6 @@ export default async function GreenTerrainPage({searchParams}:{searchParams:Prom
  if(verseWorldAvailable()){
   try{const access=await verseMemberAccess({cookies:await cookies()});if(access.actor?.admin)verseUser=access.actor.userId;canOperate=access.canOperate;}catch{/* restricted mode remains unavailable */}
  }
- if(world==='troo-verse'){
-  if(!verseUser)redirect('/green-terrain');
-  return <VerseTerrainEditor userId={verseUser} canOperate={canOperate} initialAssetId={building}/>;
- }
- return <AuthGate redirectTo="/green-terrain" showWalletAuth={false}><GreenTerrainExperience verseEditorAvailable={Boolean(verseUser)}/></AuthGate>;
+ if(world==='troo-verse'&&!verseUser)redirect('/green-terrain');
+ return <AuthGate redirectTo="/green-terrain" showWalletAuth={false}>{verseUser?<GreenTerrainWorkspace userId={verseUser} canOperate={canOperate} initialWorld={world==='troo-verse'?'troo-verse':'troo-town'} initialAssetId={building}/>:<GreenTerrainExperience/>}</AuthGate>;
 }

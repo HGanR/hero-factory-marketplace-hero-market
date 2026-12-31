@@ -71,8 +71,11 @@ interface LibraryItem {
 
 
 
+import {WorldWorkspaceSelector} from "./WorldWorkspaceSelector";
+
 interface WorldManagementUIProps {
   verseEditorAvailable?:boolean;
+  onSwitchVerse?:()=>void;
   managementPanel?:React.ReactNode;
   previewMode?:boolean;
   stadiumSettings?:StadiumSettings;
@@ -123,7 +126,7 @@ interface WorldManagementUIProps {
 export default function WorldManagementUI({
   managementPanel,previewMode=false,stadiumSettings,onStadiumSettingsChange,
   interiorPanel,onOpenInterior,
-  verseEditorAvailable=false,onSaveSnapshot,saveReady=true,onPlaceGlbAsset,onStageMemberProperty,airportPlaced=false,
+  verseEditorAvailable=false,onSwitchVerse,onSaveSnapshot,saveReady=true,onPlaceGlbAsset,onStageMemberProperty,airportPlaced=false,
   isEditorMode,
   onToggleEditor,
   currentWorldId,
@@ -741,7 +744,8 @@ export default function WorldManagementUI({
                 </div>
               ))}
 
-              {onSaveSnapshot&&<a href={verseEditorAvailable?"/green-terrain?world=troo-verse":"/green-terrain/worlds"} style={{display:"block",border:"1px solid #53d9ef",borderRadius:8,padding:"12px",color:"#c2f8ff",background:"#10304a",textDecoration:"none",fontWeight:600}}>{verseEditorAvailable?"Edit TROO-VERSE in Green Terrain →":"Manage independent cities →"}</a>}
+              {onSaveSnapshot&&onSwitchVerse&&verseEditorAvailable&&<WorldWorkspaceSelector world="troo-town" onChange={world=>{if(world==="troo-verse")onSwitchVerse();}}/>}
+              {onSaveSnapshot&&!onSwitchVerse&&<a href={verseEditorAvailable?"/green-terrain?world=troo-verse":"/green-terrain/worlds"} style={{display:"block",border:"1px solid #53d9ef",borderRadius:8,padding:"12px",color:"#c2f8ff",background:"#10304a",textDecoration:"none",fontWeight:600}}>{verseEditorAvailable?"Edit TROO-VERSE in Green Terrain →":"Manage independent cities →"}</a>}
               {/* Create new world */}
               {!onSaveSnapshot&&<div style={{ marginTop: 4, padding: "10px 12px", background: "rgba(255,255,255,0.03)", border: "1px dashed rgba(255,255,255,0.12)", borderRadius: 8 }}>
                 <div style={{ color: "rgba(255,255,255,0.5)", fontSize: 11, marginBottom: 6 }}>+ New World</div>
