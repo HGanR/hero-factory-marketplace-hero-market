@@ -254,7 +254,7 @@ export function addStreetFurniture(group:THREE.Group,layout:VerseLayout){
   for(const p of entries)posts.push([p.x,1.42,p.z]);
   // Regular, restrained street lighting; core's actual poles are retained.
   if(s.id==='z:0')continue;
-  for(let t=s.min+18;t<s.max-8;t+=38){
+  for(let t=s.min+18;t<s.max-8;t+=24){
    const x=s.axis==='x'?t:s.fixed+6.6,z=s.axis==='x'?s.fixed+6.6:t;
    if(!ROAD_RECTS.some(r=>inside(r,s.axis==='x'?{x:t,z:s.fixed}:{x:s.fixed,z:t}))||!clear(x,z))continue;
    if(lampPosts.some(p=>Math.hypot(p[0]-x,p[2]-z)<12)||posts.some(p=>Math.hypot(p[0]-x,p[2]-z)<1.0))continue;
@@ -280,11 +280,21 @@ export function addStreetFurniture(group:THREE.Group,layout:VerseLayout){
  airportInstances(group,'TROO expansion street lamp diffusers',new THREE.BoxGeometry(.54,.06,.29),glow('#fff0c3'),lampPosts.map(([x,,z])=>[x,5.36,z]));
  // Baked radial pools provide illuminated roadway and pavement with no dynamic
  // point lights or costly realtime shadow pass. Runtime opacity follows local time.
- const size=64,pixels=new Uint8Array(size*size*4);for(let y=0;y<size;y++)for(let x=0;x<size;x++){const i=(y*size+x)*4,r=Math.hypot((x+.5)/size*2-1,(y+.5)/size*2-1);pixels.set([255,224,162,Math.round(255*Math.max(0,1-r)**2)],i);}
+ const size=64,pixels=new Uint8Array(size*size*4);for(let y=0;y<size;y++)for(let x=0;x<size;x++){const i=(y*size+x)*4,r=Math.hypot((x+.5)/size*2-1,(y+.5)/size*2-1);pixels.set([255,224,162,Math.round(255*Math.max(0,1-r)**1.4)],i);}
  const tex=new THREE.DataTexture(pixels,size,size);tex.needsUpdate=true;tex.colorSpace=THREE.SRGBColorSpace;
  const poolPoints=[...lampPosts.map(([x,,z])=>[x,.031,z]),...[-1,1].flatMap(side=>[-65,-45,-24,-1,20,43,65].map(z=>[side*5.6,.031,z]))];
- const poolGeo=new THREE.PlaneGeometry(10,10);poolGeo.rotateX(-Math.PI/2);
+ const poolGeo=new THREE.PlaneGeometry(15,18);poolGeo.rotateX(-Math.PI/2);
  const pools=airportInstances(group,'TROO street light pools',poolGeo,new THREE.MeshBasicMaterial({map:tex,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,polygonOffset:true,polygonOffsetFactor:-2}),poolPoints);pools.visible=false;pools.renderOrder=3;
+ // A fixed-size light pool follows the nearest existing fixtures rather than allocating
+ // one realtime light per lamp. Actual lights illuminate vertical surfaces as well as roads.
+ const lamps=poolPoints.map(([x,,z])=>({x,z}));
+ const airport=findPlacement(layout,'airport');if(airport.enabled){lamps.push({x:airport.x,z:airport.z+34},{x:airport.x+12,z:airport.z+34});}lamps.push({x:AIRPORT_HELIPAD.x,z:AIRPORT_HELIPAD.z+9});const lights=Array.from({length:3},(_,i)=>{
+  const l=new THREE.PointLight('#ffe4bd',0,23,2);l.name='TROO local street illumination '+i;l.userData.nightIntensity=170;group.add(l);return l;
+ });
+ return (x:number,z:number,overview:boolean)=>{
+  const nearest=lamps.map(p=>({...p,d:Math.hypot(p.x-x,p.z-z)})).sort((a,b)=>a.d-b.d);
+  lights.forEach((l,i)=>{const p=nearest[i];l.position.set(p.x,5.35,p.z);l.visible=!overview&&p.d<52;});
+ };
 }
 function addExpansionTerrain(group:THREE.Group,maps:DistrictMaps,layout:VerseLayout){
  type Surface={x:number;z:number;w:number;d:number;y:number};
@@ -342,7 +352,7 @@ function addExpansionTerrain(group:THREE.Group,maps:DistrictMaps,layout:VerseLay
    index.push(at,at+2,at+1,at,at+3,at+2);
   }
   g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(index);g.computeVertexNormals();g.computeBoundingSphere();
-  const m=new THREE.MeshStandardMaterial({color:asphalt?'#e9e7e2':paving?'#fff7ec':key,roughness:asphalt?.94:.92,map:asphalt?maps.asphalt:paving?maps.paving:null});
+  const m=new THREE.MeshStandardMaterial({color:asphalt?'#e9e7e2':paving?'#fff7ec':key,roughness:asphalt?.64:.79,map:asphalt?maps.asphalt:paving?maps.paving:null});
   const mesh=new THREE.Mesh(g,m);mesh.name=asphalt?'Unified Meridian asphalt':paving?'Unified Meridian paving':'City surface';group.add(mesh);
  }
 }
@@ -383,10 +393,10 @@ export async function attachPopulatedExpansion(scene:THREE.Scene,signal:AbortSig
    if(asset.id!=='airport'&&asset.id!=='forest')enhanceBuildingLighting(model);
    const placement=findPlacement(layout,asset.id);model.applyMatrix4(placementMatrix(placement));models.push({model,bounds:placementRect(placement)});
   }
-  check(signal);addExpansionTerrain(group,maps,layout);addStreetFurniture(group,layout);helipadSupport(group,maps);scene.add(group);
+  check(signal);addExpansionTerrain(group,maps,layout);const updateStreetLightView=addStreetFurniture(group,layout);helipadSupport(group,maps);scene.add(group);
   const sky=scene.getObjectByName('Atmospheric sky');if(sky)sky.scale.setScalar(4);
   const overviewFog=new THREE.Fog('#dfcbb0',260,700),streetFog=new THREE.Fog('#dfcbb0',118,180);scene.fog=overviewFog;
   report(enabled.length+' original model placements loaded together.');
-  return {dispose,updateView(x,z,overview){for(const {model,bounds} of models){const dx=Math.max(0,bounds.minX-x,x-bounds.maxX),dz=Math.max(0,bounds.minZ-z,z-bounds.maxZ);model.visible=overview||Math.hypot(dx,dz)<180;}scene.fog=overview?overviewFog:streetFog;}};
+  return {dispose,updateView(x,z,overview){updateStreetLightView(x,z,overview);for(const {model,bounds} of models){const dx=Math.max(0,bounds.minX-x,x-bounds.maxX),dz=Math.max(0,bounds.minZ-z,z-bounds.maxZ);model.visible=overview||Math.hypot(dx,dz)<180;}scene.fog=overview?overviewFog:streetFog;}};
  }catch(e){dispose();throw e;}
 }

@@ -98,7 +98,7 @@ function LandingAuthQuery({
   return null;
 }
 
-function HomePageContent() {
+function HomePageContent({verseAvailable=false}:{verseAvailable?:boolean}) {
   const router = useRouter();
   const [requestedAuth, setRequestedAuth] = useState<string | null>(null);
   const [returnToSafe, setReturnToSafe] = useState<string | null>(null);
@@ -184,7 +184,7 @@ function HomePageContent() {
 
   /** If AuthGate sent us here with `?returnTo=` but the user is already signed in (dashboard-style session), continue to the target. */
   useEffect(() => {
-    if (!returnToSafe) return;
+    if (!returnToSafe || (verseAvailable && requestedAuth === "login")) return;
     try {
       const hasUser = !!localStorage.getItem("user");
       const hasAdmin = localStorage.getItem("adminLoggedIn") === "true";
@@ -194,7 +194,7 @@ function HomePageContent() {
     } catch {
       /* ignore */
     }
-  }, [returnToSafe]);
+  }, [returnToSafe, requestedAuth, verseAvailable]);
 
   useEffect(() => {
     if (!showNavigationMenu) return;
@@ -498,6 +498,10 @@ function HomePageContent() {
                   </button>
                 ))}
               </div>
+            {verseAvailable&&<nav aria-label="Choose your world" className="grid grid-cols-2 gap-2">
+              <Link href="/troo-town" className={`${LINK_PILL} min-h-11 justify-center`} onClick={closeNavigationMenu}>TROO Town</Link>
+              <Link href="/troo-verse" className={`${LINK_PILL} min-h-11 justify-center`} onClick={closeNavigationMenu}>TROO-VERSE</Link>
+            </nav>}
             <div className="relative demos-menu">
               <button
                 type="button"
@@ -899,6 +903,10 @@ function HomePageContent() {
             </div>
           </div>
         </nav>
+        {verseAvailable&&<div aria-label="Explore virtual worlds" className="grid grid-cols-2 gap-2 px-4 py-3 md:hidden">
+          <Link href="/troo-town" className="rounded-xl border border-cyan-300/60 bg-slate-950/80 px-3 py-3 text-center font-bold text-cyan-100">TROO Town</Link>
+          <Link href="/troo-verse" className="rounded-xl border border-violet-300/70 bg-violet-950/70 px-3 py-3 text-center font-bold text-violet-100">TROO-VERSE</Link>
+        </div>}
 
         <section aria-labelledby="landing-introduction-title" className="relative mx-auto max-w-[1500px] px-6 pt-6 pb-2 text-center sm:pt-8">
           <h1 id="landing-introduction-title" className="text-3xl sm:text-4xl xl:text-5xl font-bold tracking-tight text-white">
@@ -1846,7 +1854,7 @@ className="v4-select">
   );
 }
 
-export default function HomePage() {
+export default function HomePage({verseAvailable=false}:{verseAvailable?:boolean} = {}) {
   return (
     <Suspense
       fallback={
@@ -1855,7 +1863,7 @@ export default function HomePage() {
         </div>
       }
     >
-      <HomePageContent />
+      <HomePageContent verseAvailable={verseAvailable} />
     </Suspense>
   );
 }

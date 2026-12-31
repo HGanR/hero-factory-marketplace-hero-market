@@ -22,7 +22,7 @@ function recolor(root:THREE.Object3D,color:string){
  const replacements=new Map<THREE.Material,THREE.Material>();
  root.traverse(o=>{if(o instanceof THREE.Mesh){const replace=(m:THREE.Material)=>{
  if(!/^(Paint|Upper)$/.test(m.name))return m;
- let next=replacements.get(m);if(!next){next=m.clone();if(next instanceof THREE.MeshStandardMaterial){next.color.set(m.name==='Paint'?color:'#202a30');next.roughness=.32;next.metalness=.34;}replacements.set(m,next);}return next;
+ let next=replacements.get(m);if(!next){next=m.clone();if(next instanceof THREE.MeshStandardMaterial){next.color.set(m.name==='Paint'?color:'#202a30');next.roughness=.23;next.metalness=.46;}replacements.set(m,next);}return next;
  };o.material=Array.isArray(o.material)?o.material.map(replace):replace(o.material);}});
 }
 /** Repair the open cabin-to-engine boundary without modifying either source GLB.
@@ -64,6 +64,15 @@ export async function attachVehicleFleet(scene:THREE.Scene,signal:AbortSignal):P
   const car=parked.clone(true);recolor(car,SUV_PALETTES[i]);car.position.set(p.x,.02,p.z);car.rotation.y=p.x>0?Math.PI:0;root.add(car);painted.push(car);
  }
  parked.visible=false;scene.add(root);
+ // Two actual low beams track the drivable SUV, including when parked.
+ const headRig=new THREE.Group();headRig.name='SUV road lighting rig';root.add(headRig);
+ for(const side of [-1,1]){
+  const lamp=new THREE.SpotLight('#fff3dc',0,42,.34,.52,2);lamp.name='SUV low beam '+side;
+  lamp.userData.nightIntensity=950;lamp.position.set(side*.64,1.04,2.68);lamp.target.position.set(side*.95,.12,18);
+  headRig.add(lamp,lamp.target);
+ }
+ function syncLamps(p:{x:number;z:number;yaw:number}){headRig.position.set(p.x,.02,p.z);headRig.rotation.y=p.yaw;}
+ syncLamps(DRIVE_START);
  function dispose(){if(disposed)return;disposed=true;root.removeFromParent();disposeGroup(root);root.clear();}
  function dashboard(model:THREE.Object3D){
   const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=384;const ctx=canvas.getContext('2d');if(!ctx)throw Error('Dashboard unavailable.');ctx.scale(2,2);
@@ -98,7 +107,7 @@ export async function attachVehicleFleet(scene:THREE.Scene,signal:AbortSignal):P
   }painted[0].visible=false;rig.visible=true;
   }finally{detailLoading=false;}
  },pose(state,delta){
-  if(!rig)return;rig.position.set(state.x,.02,state.z);rig.rotation.y=state.yaw;wheelAngle+=state.speed*delta/.48;if(cockpitWheel)cockpitWheel.rotation.z=state.steer*1.6;
+  syncLamps(state);if(!rig)return;rig.position.set(state.x,.02,state.z);rig.rotation.y=state.yaw;wheelAngle+=state.speed*delta/.48;if(cockpitWheel)cockpitWheel.rotation.z=state.steer*1.6;
   for(const name of ['Wheel_FL','Wheel_FR','Wheel_RL','Wheel_RR']){const o=rig.getObjectByName(name);if(o)o.rotation.x=wheelAngle;}
   for(const name of ['Steer_FL','Steer_FR']){const o=rig.getObjectByName(name);if(o)o.rotation.y=state.steer;}
   const door=rig.getObjectByName('DoorPivot');if(door)door.rotation.y=doorOpen?-.95:0;

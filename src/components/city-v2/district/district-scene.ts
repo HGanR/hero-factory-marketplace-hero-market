@@ -45,21 +45,26 @@ export function applyLocalLighting(scene:THREE.Scene,date:Date){
  if(scene.background instanceof THREE.Color)scene.background.copy(horizon);
  if(scene.fog)scene.fog.color.copy(horizon);
  scene.traverse(o=>{
-  if(o instanceof THREE.HemisphereLight){o.intensity=.38+day*.9;o.color.set('#91b8ed').lerp(new THREE.Color('#d7e5f5'),day);o.groundColor.set('#3c455f').lerp(new THREE.Color('#a08b70'),day);}
-  if(o instanceof THREE.DirectionalLight){if(o.name==='TROO sun'){o.intensity=.13+day*1.92;o.color.set('#96b8ff').lerp(new THREE.Color('#ffe0ac'),day);o.position.set(-35,Math.max(6,27*day),19);}else o.intensity=.16+day*.12;}
+  if(o instanceof THREE.AmbientLight&&o.name==='TROO night bounce')o.intensity=.40*(1-day);
+  if(o instanceof THREE.Light&&typeof o.userData.nightIntensity==='number')o.intensity=o.userData.nightIntensity*(1-day);
+  if(o instanceof THREE.HemisphereLight){o.intensity=.85+day*.43;o.color.set('#b6ccf0').lerp(new THREE.Color('#d7e5f5'),day);o.groundColor.set('#777e91').lerp(new THREE.Color('#a08b70'),day);}
+  if(o instanceof THREE.DirectionalLight){if(o.name==='TROO sun'){o.intensity=.13+day*1.92;o.color.set('#96b8ff').lerp(new THREE.Color('#ffe0ac'),day);o.position.set(-35,Math.max(6,27*day),19);}else o.intensity=.32-day*.04;}
   const mesh=o as THREE.Mesh;if(!mesh.isMesh)return;
-  if(mesh.name==='TROO street light pools'){(mesh.material as THREE.MeshBasicMaterial).opacity=.7*(1-day);mesh.visible=day<.99;}
+  if(mesh.name==='TROO street light pools'){(mesh.material as THREE.MeshBasicMaterial).opacity=.85*(1-day);mesh.visible=day<.99;}
   for(const c of Array.isArray(mesh.material)?mesh.material:[mesh.material]){
    const m=c as THREE.MeshStandardMaterial;if(!m.isMeshStandardMaterial)continue;
+   if(!m.envMap)m.envMapIntensity=.68+.22*day;
    // Store authored intensity exactly once, keep original hues, signage and maps.
    if(m.emissive.getHex()===0)continue;
    if(m.userData.trooDayIntensity===undefined)m.userData.trooDayIntensity=m.emissiveIntensity;
-   if(m.userData.trooArchitecturalGlazing)m.emissiveIntensity=m.userData.trooDayIntensity*(.55+2.8*(1-day));
+   if(m.name==='Headlight')m.emissiveIntensity=.8+3.2*(1-day);
+   else if(/^(NavRed|NavGreen)$/.test(m.name))m.emissiveIntensity=1.7+2.3*(1-day);
+   else if(m.userData.trooArchitecturalGlazing)m.emissiveIntensity=m.userData.trooDayIntensity*(.55+2.8*(1-day));
    else if(/TROO illuminated office glazing|TROO warm recessed floor lights|Warm luminous glass/i.test(m.name))m.emissiveIntensity=m.userData.trooDayIntensity*(.65+1.9*(1-day));
    else if(/TROO (cyan|violet)|neon|ceiling luminaires|warm recessed|lobby amber|lobby violet|electric cyan|royal violet|led(\.|$)/i.test(m.name))m.emissiveIntensity=m.userData.trooDayIntensity*(1+.42*(1-day));
   }
  });
- return {horizon,phase};
+ return {horizon,phase,day};
 }
 
 /** Original street geometry. All positions in meters; no terrain/catalog writes. */
@@ -76,12 +81,12 @@ export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly
   const m=new THREE.MeshStandardMaterial({name,color,roughness,metalness,map:map?maps[map]:null,vertexColors:true,side:THREE.DoubleSide});
   materials.add(m);if(map&&!map.startsWith('glass'))materialPeriods.set(m,period);return m;
  };
- const asphalt=material('Fine asphalt','#e9e7e2',.94,0,'asphalt',[2.5,2.5]),paving=material('Sidewalk stone','#fff7ec',.92,0,'paving',[1.65,1.65]),
+ const asphalt=material('Fine asphalt','#e9e7e2',.67,0,'asphalt',[2.5,2.5]),paving=material('Sidewalk stone','#fff7ec',.92,0,'paving',[1.65,1.65]),
  stone=material('Limestone','#fff7e9',.83,0,'limestone',[3.5,1.8]),brick=material('Masonry','#fff0e9',.89,0,'brick',[1.25,.91]),
  curb=material('Granite curb','#a7a59d',.89),ground=material('Ground','#67695e'),white=material('Road paint','#e9e5ce',.91),gold=material('Yellow lane paint','#d9b556',.9),
  dark=material('Charcoal painted steel','#242b30',.54,.2),black=material('Black hardware and tires','#14171a',.83),metal=material('Brushed aluminum','#a09f97',.4,.3),
  bronze=material('Dark bronze','#b9a58a',.45,.24,'bronze',[1.8,1.8]),cream=material('Warm trim','#d1c5ad',.8),
- glass=material('Blue sky glazing','#d8dce0',.32,.07,'glass-blue',[1,1]),glass2=material('Green grey glazing','#c8d1cc',.34,.07,'glass-green',[1,1]),
+ glass=material('Blue sky glazing','#d8dce0',.21,.15,'glass-blue',[1,1]),glass2=material('Green grey glazing','#c8d1cc',.24,.12,'glass-green',[1,1]),
  darkGlass=material('Vehicle glazing','#b2c0c9',.22,.08,'glass-blue',[1,1]),charcoal=material('Dark facade','#485153',.77),
  roof=material('Roof membrane','#72726b',.92),wood=material('Warm walnut','#6e4b36',.72),bark=material('Natural trunk','#e1d7c5',.9,0,'bark',[.6,1.6]),
  leaf=material('Individual foliage surfaces','#ffffff',.93),leather=material('Leather','#80745e',.71),teal=material('Exchange upholstery','#47716f',.8),
@@ -448,6 +453,23 @@ export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly
  const skyMat=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.BackSide,fog:false,depthWrite:false,toneMapped:false});materials.add(skyMat);const sky=new THREE.Mesh(skyG,skyMat);sky.name='Atmospheric sky';sky.renderOrder=-100;scene.add(sky);
  scene.background=new THREE.Color('#dfcbb0');scene.fog=new THREE.Fog('#dfcbb0',82,175);
  scene.add(new THREE.HemisphereLight('#d7e5f5','#a08b70',1.28));const sun=new THREE.DirectionalLight('#ffe0ac',2.05);sun.name='TROO sun';sun.position.set(sunX,sunY,sunZ);scene.add(sun);
+ const bounce=new THREE.AmbientLight('#c3d4f3',0);bounce.name='TROO night bounce';scene.add(bounce);
  const fill=new THREE.DirectionalLight('#c5d9ed',.28);fill.position.set(12,16,-20);scene.add(fill);
- return {dispose(){for(const m of materials)m.dispose();for(const g of geometries)g.dispose();for(const t of textures)t.dispose();scene.clear();}};
+ const env=createDistrictEnvironment();textures.add(env);scene.environment=env;
+ return {dispose(){scene.environment=null;for(const m of materials)m.dispose();for(const g of geometries)g.dispose();for(const t of textures)t.dispose();scene.clear();}};
+}
+
+/** Small authored lighting probe: blue sky, diffuse building bounce and broad warm/cool
+ * highlights. Reflections are approximate image-based lighting, not ray traced scenery. */
+export function createDistrictEnvironment(){
+ const w=128,h=64,data=new Uint8Array(w*h*4);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const u=x/w,v=y/h,sky=Math.max(0,1-v*2),horizon=Math.exp(-((v-.48)**2)/.013);
+  const panel=(center:number)=>Math.exp(-(Math.min(Math.abs(u-center),1-Math.abs(u-center))**2)/.003);
+  const warm=panel(.16)*horizon,cool=(panel(.49)+panel(.84))*horizon;
+  const i=(y*w+x)*4;data[i]=Math.min(255,38+sky*58+horizon*38+warm*122+cool*40);
+  data[i+1]=Math.min(255,46+sky*73+horizon*40+warm*87+cool*99);
+  data[i+2]=Math.min(255,59+sky*102+horizon*44+warm*42+cool*137);data[i+3]=255;
+ }
+ const t=new THREE.DataTexture(data,w,h);t.name='TROO city reflection probe';t.mapping=THREE.EquirectangularReflectionMapping;t.colorSpace=THREE.SRGBColorSpace;t.needsUpdate=true;return t;
 }

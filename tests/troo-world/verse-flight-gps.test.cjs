@@ -27,7 +27,7 @@ test('helicopter supplied GLB is under budget and has real door, rotor pivots an
  const scene=new THREE.Scene(),orig=global.fetch;global.fetch=async()=>new Response(b);
  try{
   const code=ts.transpileModule(fs.readFileSync('src/components/city-v2/district/helicopter-scene.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,m={exports:{}};new Function('module','exports','require',code)(m,m.exports,k=>k.includes('GLTFLoader')?{GLTFLoader}:k.includes('verse-expansion')?exp:k.includes('verse-helicopter')?flight:require(k));
-  const rig=await m.exports.attachHelicopter(scene,new AbortController().signal),root=scene.getObjectByName('Airport luxury helicopter'),door=root.getObjectByName('DoorPivot'),main=root.getObjectByName('MainRotor');assert.ok(root);const closed=door.quaternion.clone();rig.door(true);assert.ok(door.quaternion.angleTo(closed)>.1);rig.door(false);assert.ok(door.quaternion.angleTo(closed)<.001);rig.pose({...flight.HELICOPTER_START,altitude:80},.05,true);assert.ok(root.position.y>80&&Math.abs(main.rotation.y)>.1);rig.dispose();assert.equal(scene.children.length,0);
+  const rig=await m.exports.attachHelicopter(scene,new AbortController().signal),root=scene.getObjectByName('Airport luxury helicopter'),door=root.getObjectByName('DoorPivot'),main=root.getObjectByName('MainRotor');assert.ok(root);const landing=root.getObjectByName('Helicopter landing illumination');assert.ok(landing.isSpotLight&&landing.distance>=60&&landing.userData.nightIntensity>0);assert.equal(landing.target.parent,root);assert.ok(landing.target.position.y<landing.position.y);const closed=door.quaternion.clone();rig.door(true);assert.ok(door.quaternion.angleTo(closed)>.1);rig.door(false);assert.ok(door.quaternion.angleTo(closed)<.001);rig.pose({...flight.HELICOPTER_START,altitude:80},.05,true);assert.ok(root.position.y>80&&Math.abs(main.rotation.y)>.1);rig.dispose();assert.equal(scene.children.length,0);
  }finally{global.fetch=orig;}
 });
 test('flight takes off vertically, clears every current roof, crosses the entire city within bounds, descends only at the helipad and exits',()=>{
@@ -81,6 +81,11 @@ test('actual SUV cockpit canvas lists saved buildings, supports paging and selec
    const hits=ray.intersectObject(rig,true).filter(h=>h.object.material?.name!=='Glass');
    assert.ok(!/^(Grille|LampHousing|Headlight|Tire|Disc)/.test(hits[0]?.object.name??''),JSON.stringify({x,y,hit:hits[0]?.object.name}));
   }
+  const lights=scene.getObjectByName('SUV road lighting rig');assert.ok(lights);
+  assert.equal(lights.children.filter(o=>o.isSpotLight).length,2);
+  for(const spot of lights.children.filter(o=>o.isSpotLight)){assert.ok(spot.userData.nightIntensity>=800&&spot.distance>=35&&spot.target.position.z>spot.position.z);assert.equal(spot.target.parent,lights);}
+  fleet.pose({...vehicle.DRIVE_START,x:8,z:4,yaw:1},0);assert.deepEqual(lights.position.toArray(),[8,.02,4]);assert.equal(lights.rotation.y,1);
+  fleet.pose(vehicle.DRIVE_START,0);
   assert.ok(scene.getObjectByName('SUV cabin firewall'));
   assert.ok(scene.getObjectByName('SUV cockpit steering pivot').children.length>=7);
   const choices=gps.gpsDestinations(city);fleet.destinations(choices);
