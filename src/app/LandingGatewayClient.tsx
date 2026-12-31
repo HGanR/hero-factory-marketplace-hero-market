@@ -498,10 +498,6 @@ function HomePageContent({verseAvailable=false,versePreviewLogin=false}:{verseAv
                   </button>
                 ))}
               </div>
-            {verseAvailable&&<nav aria-label="Choose your world" className="grid grid-cols-2 gap-2">
-              <Link href="/troo-town" className={`${LINK_PILL} min-h-11 justify-center`} onClick={closeNavigationMenu}>TROO Town</Link>
-              <Link href="/troo-verse" className={`${LINK_PILL} min-h-11 justify-center`} onClick={closeNavigationMenu}>TROO-VERSE</Link>
-            </nav>}
             <div className="relative demos-menu">
               <button
                 type="button"
