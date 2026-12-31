@@ -5,6 +5,9 @@ export const CORE_ROADS=[{x:0,z:0,w:12.8,d:146},{x:0,z:-35,w:72,d:12.4}] as cons
 export const ROAD_SPECS=[...CORE_ROADS,...EXPANSION_ROADS];
 export const ROAD_RECTS=[...ROAD_SPECS,...TURN_CLEARANCES,...Object.values(AIRPORT_DROPOFFS)].map(r=>({minX:r.x-r.w/2,maxX:r.x+r.w/2,minZ:r.z-r.d/2,maxZ:r.z+r.d/2}));
 export const EXPANSION_MODEL_BOUNDS:Readonly<Record<string,Rect>>={
+ 'veritas':{minX:51,maxX:105,minZ:179,maxZ:203},
+ 'troothhurtz':{minX:-94,maxX:-62,minZ:178,maxZ:206},
+ 'stadium':{minX:-180,maxX:-134,minZ:169,maxZ:215},
  'forest':{minX:66.0,maxX:90.0,minZ:115.0,maxZ:145.0},
  'nft':{minX:145.76,maxX:168.24,minZ:-75.38,maxZ:-50.62},
  'recording':{minX:-88.94,maxX:-67.06,minZ:-11.23,maxZ:11.23},
@@ -36,7 +39,8 @@ export const streetName=(layout:VerseLayout,s:StreetDefinition)=>layout.streetNa
 export type VerseLayout={version:1;revision:number;placements:Placement[];streetNames?:Record<string,string>};
 export const layoutKey=(userId:number|string)=>'troo-verse:layout:v1:'+userId;
 export const CORE_ASSETS=BLOCKS.map(b=>{const bounds=buildingRect(b);return {id:b.id,name:b.name,x:(bounds.minX+bounds.maxX)/2,z:b.z,bounds,kind:'core' as const}});
-export const VERSE_ASSETS=[...CORE_ASSETS,...POPULATED_ASSETS.map(a=>{const p=PARCELS.find(p=>p.id===a.id)!;return {id:p.id,name:p.name,x:p.x,z:p.z,bounds:EXPANSION_MODEL_BOUNDS[p.id],kind:'model' as const};})];
+export const LANDMARK_IDS=['troothhurtz','veritas','stadium'] as const;
+export const VERSE_ASSETS=[...CORE_ASSETS,...[...POPULATED_ASSETS,...LANDMARK_IDS.map(id=>({id}))].map(a=>{const p=PARCELS.find(p=>p.id===a.id)!;return {id:p.id,name:p.name,x:p.x,z:p.z,bounds:EXPANSION_MODEL_BOUNDS[p.id],kind:'model' as const};})];
 export const baseAsset=(id:string)=>VERSE_ASSETS.find(a=>a.id===id);
 export function defaultVerseLayout():VerseLayout{return {version:1,revision:0,placements:VERSE_ASSETS.map(a=>({id:a.id,x:a.x,z:a.z,rotation:0,enabled:true}))};}
 export const findPlacement=(layout:VerseLayout,id:string)=>layout.placements.find(p=>p.id===id)!;
@@ -63,12 +67,17 @@ export function modelSolids(layout:VerseLayout){
 export function validateVerseLayout(value:unknown):VerseLayout{
  if(!value||typeof value!=='object')throw Error('Invalid city layout.');
  const v=value as Partial<VerseLayout>;
- if(v.version!==1||!Number.isSafeInteger(v.revision)||v.revision!<0||!Array.isArray(v.placements)||v.placements.length!==VERSE_ASSETS.length)throw Error('Invalid city layout version or inventory.');
+ if(v.version!==1||!Number.isSafeInteger(v.revision)||v.revision!<0||!Array.isArray(v.placements)||(v.placements.length!==VERSE_ASSETS.length&&v.placements.length!==VERSE_ASSETS.length-LANDMARK_IDS.length))throw Error('Invalid city layout version or inventory.');
  const seen=new Set<string>();
  const placements=v.placements.map(p=>{
   if(!p||!baseAsset(p.id)||seen.has(p.id)||typeof p.enabled!=='boolean'||![p.x,p.z].every(Number.isFinite)||!([0,90,180,270] as number[]).includes(p.rotation))throw Error('Invalid building placement.');
   seen.add(p.id);return {id:p.id,x:p.x,z:p.z,rotation:p.rotation,enabled:p.enabled};
  });
+ // Upgrade only the exact previous inventory; never reset saved placements or street names.
+ if(placements.length!==VERSE_ASSETS.length){
+  if(VERSE_ASSETS.some(a=>!LANDMARK_IDS.some(id=>id===a.id)&&!seen.has(a.id))||LANDMARK_IDS.some(id=>seen.has(id)))throw Error('Invalid legacy inventory.');
+  for(const id of LANDMARK_IDS){const a=baseAsset(id)!;const candidate:Placement={id,x:a.x,z:a.z,rotation:0,enabled:true};const b=placementRect(candidate);candidate.enabled=!placements.some(p=>p.enabled&&intersects(placementRect(p),b,.8));placements.push(candidate);}
+ }
  const occupied:Rect[]=[];
  for(const p of placements){
   if(!p.enabled)continue;

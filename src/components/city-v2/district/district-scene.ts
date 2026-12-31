@@ -46,7 +46,7 @@ export function applyLocalLighting(scene:THREE.Scene,date:Date){
  if(scene.fog)scene.fog.color.copy(horizon);
  scene.traverse(o=>{
   if(o instanceof THREE.AmbientLight&&o.name==='TROO night bounce')o.intensity=.40*(1-day);
-  if(o instanceof THREE.Light&&typeof o.userData.nightIntensity==='number')o.intensity=o.userData.nightIntensity*(1-day);
+  if(o instanceof THREE.Light&&typeof o.userData.nightIntensity==='number'){const intensity=o.userData.nightIntensity*(1-day);if(o.name.startsWith('TROO local street illumination')){o.userData.streetNight=intensity;o.intensity=intensity*(o.userData.streetWeight??0);}else o.intensity=intensity;}
   if(o instanceof THREE.HemisphereLight){o.intensity=.85+day*.43;o.color.set('#b6ccf0').lerp(new THREE.Color('#d7e5f5'),day);o.groundColor.set('#777e91').lerp(new THREE.Color('#a08b70'),day);}
   if(o instanceof THREE.DirectionalLight){if(o.name==='TROO sun'){o.intensity=.13+day*1.92;o.color.set('#96b8ff').lerp(new THREE.Color('#ffe0ac'),day);o.position.set(-35,Math.max(6,27*day),19);}else o.intensity=.32-day*.04;}
   const mesh=o as THREE.Mesh;if(!mesh.isMesh)return;

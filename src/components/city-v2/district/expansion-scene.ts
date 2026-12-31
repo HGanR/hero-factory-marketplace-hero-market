@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {AIRPORT_VIEWING_APRON,AIRPORT_DROPOFFS,AIRPORT_HELIPAD,HELIPAD_SUPPORT_BOUNDS,EXPANSION_ROADS,PARCELS,POPULATED_ASSETS,POPULATED_BUDGET,inspectExpansionGlb} from '../../../lib/troo-world/verse-expansion';
 import {placementMatrix,type DistrictMaps} from './district-scene';
-import {findPlacement,placementRect,ROAD_RECTS,ROAD_SPECS,streetDefinitions,streetName,STREET_SOLIDS,inside,type VerseLayout} from '../../../lib/troo-world/verse-layout';
+import {findPlacement,placementRect,LANDMARK_IDS,ROAD_RECTS,ROAD_SPECS,streetDefinitions,streetName,STREET_SOLIDS,inside,type VerseLayout} from '../../../lib/troo-world/verse-layout';
 import {buildingWalkway} from '../../../lib/troo-world/verse-navigation';
-export type PreviewSession={dispose:()=>void;updateView:(x:number,z:number,overview:boolean)=>void};
+export type PreviewSession={dispose:()=>void;updateView:(x:number,z:number,overview:boolean)=>boolean};
 const check=(signal:AbortSignal)=>{if(signal.aborted)throw Error('Review cancelled.');};
 async function readAsset(url:string,signal:AbortSignal,budget:number){
  const response=await fetch(url,{signal,redirect:'error'});
@@ -18,7 +18,7 @@ async function readAsset(url:string,signal:AbortSignal,budget:number){
 }
 function resources(root:THREE.Object3D){
  const geometries=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>(),textures=new Set<THREE.Texture>();
- root.traverse(o=>{if(o instanceof THREE.Mesh){geometries.add(o.geometry);for(const m of (Array.isArray(o.material)?o.material:[o.material])){materials.add(m);for(const v of Object.values(m))if(v instanceof THREE.Texture)textures.add(v);}}});
+ root.traverse(o=>{if((o as THREE.Mesh).isMesh){const mesh=o as THREE.Mesh;geometries.add(mesh.geometry);for(const m of (Array.isArray(mesh.material)?mesh.material:[mesh.material])){materials.add(m);for(const v of Object.values(m))if(v instanceof THREE.Texture)textures.add(v);}}});
  return {textures,dispose(){for(const g of geometries)g.dispose();for(const m of materials)m.dispose();for(const t of textures){t.dispose();const image=t.image;if(image&&typeof image.close==='function')image.close();}}};
 }
 /** Strengthen the actual authored luminous strips and ceiling fixtures in imported
@@ -281,7 +281,7 @@ export function addStreetFurniture(group:THREE.Group,layout:VerseLayout){
  // Baked radial pools provide illuminated roadway and pavement with no dynamic
  // point lights or costly realtime shadow pass. Runtime opacity follows local time.
  const size=64,pixels=new Uint8Array(size*size*4);for(let y=0;y<size;y++)for(let x=0;x<size;x++){const i=(y*size+x)*4,r=Math.hypot((x+.5)/size*2-1,(y+.5)/size*2-1);pixels.set([255,224,162,Math.round(255*Math.max(0,1-r)**1.4)],i);}
- const tex=new THREE.DataTexture(pixels,size,size);tex.needsUpdate=true;tex.colorSpace=THREE.SRGBColorSpace;
+ const tex=new THREE.DataTexture(pixels,size,size);tex.needsUpdate=true;tex.colorSpace=THREE.SRGBColorSpace;tex.minFilter=THREE.LinearFilter;tex.magFilter=THREE.LinearFilter;
  const poolPoints=[...lampPosts.map(([x,,z])=>[x,.031,z]),...[-1,1].flatMap(side=>[-65,-45,-24,-1,20,43,65].map(z=>[side*5.6,.031,z]))];
  const poolGeo=new THREE.PlaneGeometry(15,18);poolGeo.rotateX(-Math.PI/2);
  const pools=airportInstances(group,'TROO street light pools',poolGeo,new THREE.MeshBasicMaterial({map:tex,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,polygonOffset:true,polygonOffsetFactor:-2}),poolPoints);pools.visible=false;pools.renderOrder=3;
@@ -291,10 +291,69 @@ export function addStreetFurniture(group:THREE.Group,layout:VerseLayout){
  const airport=findPlacement(layout,'airport');if(airport.enabled){lamps.push({x:airport.x,z:airport.z+34},{x:airport.x+12,z:airport.z+34});}lamps.push({x:AIRPORT_HELIPAD.x,z:AIRPORT_HELIPAD.z+9});const lights=Array.from({length:3},(_,i)=>{
   const l=new THREE.PointLight('#ffe4bd',0,23,2);l.name='TROO local street illumination '+i;l.userData.nightIntensity=170;group.add(l);return l;
  });
+ // Keep shader light count fixed. A slot fades to zero before moving to another fixture.
+ const slots=lights.map(()=>({index:-1,weight:0}));let previous=performance.now();
  return (x:number,z:number,overview:boolean)=>{
-  const nearest=lamps.map(p=>({...p,d:Math.hypot(p.x-x,p.z-z)})).sort((a,b)=>a.d-b.d);
-  lights.forEach((l,i)=>{const p=nearest[i];l.position.set(p.x,5.35,p.z);l.visible=!overview&&p.d<52;});
+  const now=performance.now(),dt=Math.min(.1,Math.max(.016,(now-previous)/1000));previous=now;
+  const nearest=lamps.map((p,index)=>({...p,index,d:Math.hypot(p.x-x,p.z-z)})).sort((a,b)=>a.d-b.d);
+  const desired=new Set(overview?[]:nearest.slice(0,3).filter(p=>p.d<44).map(p=>p.index));
+  for(const slot of slots){if(slot.index>=0&&!desired.has(slot.index))slot.weight=Math.max(0,slot.weight-dt*3);if(slot.weight===0&&!desired.has(slot.index))slot.index=-1;}
+  for(const p of nearest){if(!desired.has(p.index)||slots.some(s=>s.index===p.index))continue;const slot=slots.find(s=>s.index<0);if(slot)slot.index=p.index;}
+  lights.forEach((l,i)=>{const slot=slots[i];if(slot.index>=0){const p=lamps[slot.index];l.position.set(p.x,5.35,p.z);if(desired.has(slot.index))slot.weight=Math.min(1,slot.weight+dt*3);const d=Math.hypot(p.x-x,p.z-z);l.userData.streetWeight=slot.weight*Math.max(0,Math.min(1,(44-d)/12));}else l.userData.streetWeight=0;
+   l.intensity=(l.userData.streetNight??0)*l.userData.streetWeight;l.visible=true;});
+  return slots.some(s=>s.index>=0&&(desired.has(s.index)?s.weight<1:s.weight>0));
  };
+
+}
+/** Landmark exteriors: school and LLC reproduce the existing procedural facade dimensions
+ * and palette in compact Three geometry; stadium uses the original authored GLB shell. */
+export async function landmarkExterior(id:string,signal:AbortSignal,loader=new GLTFLoader()){
+ const model=new THREE.Group(),parcel=PARCELS.find(p=>p.id===id)!;
+ const box=(name:string,x:number,y:number,z:number,w:number,h:number,d:number,m:THREE.Material)=>{const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);mesh.name=name;mesh.position.set(x,y,z);model.add(mesh);return mesh;};
+ const mat=(color:string,roughness=.6,metalness=0)=>new THREE.MeshStandardMaterial({color,roughness,metalness});
+ const light=(color:string)=>new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:1.5,roughness:.4});
+ if(id==='veritas'){
+  const brick=mat('#8b3a2a'),concrete=mat('#c8c0b0'),roof=mat('#555555'),glass=mat('#88aacc',.18,.32),warm=light('#e6b36f');
+  box('School main body',0,7,-4,50,14,24,brick);box('School flat roof',0,14.75,-4,52,1.5,26,roof);
+  for(const x of [-26,26])box('Roof parapet',x,15.5,-4,1,2,26,concrete);
+  for(const z of [-17,9])box('Roof parapet',0,15.5,z,52,2,1,concrete);
+  for(const x of [-30,30]){box('School wing',x,5,-4,10,10,24,brick);box('Wing roof',x,10.5,-4,12,1,26,roof);}
+  box('Portico',0,8,9,14,16,4,concrete);box('Portico roof',0,15,9,16,1.5,6,concrete);
+  for(const x of [-4,0,4]){const col=new THREE.Mesh(new THREE.CylinderGeometry(.4,.4,14,12),concrete);col.position.set(x,7,11.4);model.add(col);}
+  for(const x of [-18,-12,-6,6,12,18])for(const y of [4,9])for(const side of [-1,1]){const z=-4+side*12;box('Window stone surround',x,y,z+side*.08,4,4.5,.2,concrete);box('Window glazing',x,y,z+side*.24,3.5,4,.15,glass);box('Recessed school ceiling lighting',x,y+1.7,z+side*.34,3,.11,.09,warm);}
+  box('School entrance door',0,4.1,11.1,6.8,7.8,.25,glass);
+  airportSign(model,'Veritas school sign','VERITAS EDUCATION','SCHOOL OF VERITAS',0,12.9,11.1,13,2.2);
+  model.scale.setScalar(.74);
+ }else if(id==='troothhurtz'){
+  const frame=mat('#1a1a2a',.38,.5),glass=mat('#387992',.19,.5),accent=light('#66c9ff');
+  box('LLC foundation',0,.18,0,15.5,.36,12.5,frame);box('LLC recessed glazing',0,4.25,0,13.85,8.5,10.85,glass);
+  for(const y of [.4,4.2,8.4]){box('LLC floor band',0,y,0,14.5,.28,11.5,frame);for(const sign of [-1,1]){box('LLC cyan edge',0,y+.19,sign*5.78,14.5,.10,.09,accent);box('LLC cyan edge',sign*7.28,y+.19,0,.09,.10,11.5,accent);}}
+  for(const side of [-1,1])for(const y of [2.2,6.3]){for(const x of [-7,-3.5,0,3.5,7])box('LLC facade mullion',x,y,side*5.55,.16,3.9,.16,frame);for(const z of [-5.5,-2.75,0,2.75,5.5])box('LLC side mullion',side*7.05,y,z,.16,3.9,.16,frame);}
+  box('LLC roof',0,8.55,0,14.5,.3,11.5,frame);
+  airportSign(model,'TROOTHHERTZ LLC sign','TROOTHHERTZ LLC','EXECUTIVE OFFICES',0,4.85,5.84,12,1.15);
+  model.scale.setScalar(1.95);
+ }else{
+  const data=await readAsset('/models/world-assets/stadium-elyseum.glb',signal,500000);check(signal);
+  // Only original exterior shell, tunnel arches and roof structure are attached.
+  const raw=new Uint8Array(data),dv=new DataView(data),len=dv.getUint32(12,true),meta=JSON.parse(new TextDecoder().decode(raw.subarray(20,20+len)));
+  if(meta.extensionsUsed?.length||meta.images?.some((i:{uri?:string})=>i.uri)||meta.buffers?.some((i:{uri?:string})=>i.uri))throw Error('Unexpected stadium asset encoding.');
+  const gltf=await loader.parseAsync(data,'');check(signal);const source=gltf.scene;source.updateMatrixWorld(true);
+  const selected:THREE.Mesh[]=[];source.traverse(o=>{if((o as THREE.Mesh).isMesh&&/^(Bowl_Wall|Roof_Ring|TunnelArch_|Tunnel_|Floor$|Seating_Tier)/.test(o.name))selected.push(o as THREE.Mesh);});
+  if(!selected.some(o=>o.name==='Bowl_Wall')||!selected.some(o=>o.name==='Roof_Ring')){resources(source).dispose();throw Error('Stadium exterior missing.');}
+  let radius=0,wallTop=0;
+  for(const o of selected){const mesh=new THREE.Mesh(o.geometry.clone(),(o.material as THREE.Material).clone());mesh.name=o.name;mesh.applyMatrix4(o.matrixWorld);mesh.material.side=THREE.DoubleSide;model.add(mesh);
+   if(o.name==='Bowl_Wall'||o.name==='Roof_Ring'){const p=o.geometry.getAttribute('position'),v=new THREE.Vector3();for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld);radius=Math.max(radius,Math.hypot(v.x,v.z));if(o.name==='Bowl_Wall')wallTop=Math.max(wallTop,v.y);}}}
+  resources(source).dispose();
+  const ticker=new THREE.Mesh(new THREE.CylinderGeometry(radius+1.5,radius+1.5,4,96,1,true),new THREE.MeshBasicMaterial({color:'#10384f',toneMapped:false,side:THREE.DoubleSide}));ticker.name='Stadium exterior ticker';
+  if(typeof document!=='undefined'){const c=document.createElement('canvas');c.width=2048;c.height=128;const ctx=c.getContext('2d');if(ctx){ctx.fillStyle='#06182b';ctx.fillRect(0,0,c.width,c.height);ctx.font='bold 64px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#9df7ff';for(let i=0;i<4;i++)ctx.fillText('TROOTHHERTZ STADIUM',256+i*512,64,480);const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;tex.wrapS=THREE.RepeatWrapping;ticker.material.map=tex;ticker.material.color.set('#ffffff');}}
+  ticker.position.y=wallTop-2;model.add(ticker);model.scale.setScalar(20.5/(radius+1.5));
+ }
+ if(id!=='stadium'){
+  const batches=new Map<string,THREE.Mesh[]>();for(const o of model.children){if(!(o instanceof THREE.Mesh)||!(o.geometry instanceof THREE.BoxGeometry))continue;const p=o.geometry.parameters,key=[o.name,(o.material as THREE.Material).uuid,p.width,p.height,p.depth].join(':');const batch=batches.get(key)??[];batch.push(o);batches.set(key,batch);}
+  for(const batch of batches.values()){if(batch.length<2)continue;const first=batch[0],mesh=new THREE.InstancedMesh(first.geometry,first.material,batch.length);mesh.name=first.name+' batch';batch.forEach((o,i)=>{o.updateMatrix();mesh.setMatrixAt(i,o.matrix);o.removeFromParent();if(o!==first)o.geometry.dispose();});mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();model.add(mesh);}
+ }
+ // Keep the exact parcel center and collision envelope in the same coordinate frame.
+ const root=new THREE.Group();root.name=parcel.name;root.userData.verseAssetId=id;root.position.set(parcel.x,0,parcel.z);root.add(model);return root;
 }
 function addExpansionTerrain(group:THREE.Group,maps:DistrictMaps,layout:VerseLayout){
  type Surface={x:number;z:number;w:number;d:number;y:number};
@@ -393,10 +452,11 @@ export async function attachPopulatedExpansion(scene:THREE.Scene,signal:AbortSig
    if(asset.id!=='airport'&&asset.id!=='forest')enhanceBuildingLighting(model);
    const placement=findPlacement(layout,asset.id);model.applyMatrix4(placementMatrix(placement));models.push({model,bounds:placementRect(placement)});
   }
+  for(const id of LANDMARK_IDS){const placement=findPlacement(layout,id);if(!placement.enabled)continue;report('Loading landmark · '+id);const model=await landmarkExterior(id,signal,loader);group.add(model);model.applyMatrix4(placementMatrix(placement));models.push({model,bounds:placementRect(placement)});}
   check(signal);addExpansionTerrain(group,maps,layout);const updateStreetLightView=addStreetFurniture(group,layout);helipadSupport(group,maps);scene.add(group);
   const sky=scene.getObjectByName('Atmospheric sky');if(sky)sky.scale.setScalar(4);
   const overviewFog=new THREE.Fog('#dfcbb0',260,700),streetFog=new THREE.Fog('#dfcbb0',118,180);scene.fog=overviewFog;
   report(enabled.length+' original model placements loaded together.');
-  return {dispose,updateView(x,z,overview){updateStreetLightView(x,z,overview);for(const {model,bounds} of models){const dx=Math.max(0,bounds.minX-x,x-bounds.maxX),dz=Math.max(0,bounds.minZ-z,z-bounds.maxZ);model.visible=overview||Math.hypot(dx,dz)<180;}scene.fog=overview?overviewFog:streetFog;}};
+  return {dispose,updateView(x,z,overview){const transitioning=updateStreetLightView(x,z,overview);const ticker=group.getObjectByName('Stadium exterior ticker') as THREE.Mesh|undefined;const tickerMap=(ticker?.material as THREE.MeshBasicMaterial|undefined)?.map;if(tickerMap)tickerMap.offset.x=(performance.now()/30000)%1;for(const {model,bounds} of models){const dx=Math.max(0,bounds.minX-x,x-bounds.maxX),dz=Math.max(0,bounds.minZ-z,z-bounds.maxZ);model.visible=overview||Math.hypot(dx,dz)<180;}scene.fog=overview?overviewFog:streetFog;return transitioning;}};
  }catch(e){dispose();throw e;}
 }

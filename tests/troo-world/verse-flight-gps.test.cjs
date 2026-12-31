@@ -30,21 +30,31 @@ test('helicopter supplied GLB is under budget and has real door, rotor pivots an
   const rig=await m.exports.attachHelicopter(scene,new AbortController().signal),root=scene.getObjectByName('Airport luxury helicopter'),door=root.getObjectByName('DoorPivot'),main=root.getObjectByName('MainRotor');assert.ok(root);const landing=root.getObjectByName('Helicopter landing illumination');assert.ok(landing.isSpotLight&&landing.distance>=60&&landing.userData.nightIntensity>0);assert.equal(landing.target.parent,root);assert.ok(landing.target.position.y<landing.position.y);const closed=door.quaternion.clone();rig.door(true);assert.ok(door.quaternion.angleTo(closed)>.1);rig.door(false);assert.ok(door.quaternion.angleTo(closed)<.001);rig.pose({...flight.HELICOPTER_START,altitude:80},.05,true);assert.ok(root.position.y>80&&Math.abs(main.rotation.y)>.1);rig.dispose();assert.equal(scene.children.length,0);
  }finally{global.fetch=orig;}
 });
-test('flight takes off vertically, clears every current roof, crosses the entire city within bounds, descends only at the helipad and exits',()=>{
- for(const a of exp.POPULATED_ASSETS){const b=fs.readFileSync('public'+a.url),g=JSON.parse(b.subarray(20,20+b.readUInt32LE(12)));for(const m of g.meshes)for(const prim of m.primitives)assert.ok(g.accessors[prim.attributes.POSITION].max[1]<flight.CRUISE_CLEARANCE-4,a.id);}
- assert.ok(district.BLOCKS.every(b=>4.5+b.floors*3.45+6<flight.CRUISE_CLEARANCE));
- const start=flight.HELICOPTER_START,solids=vehicle.walkingSolidsWithVehicle(vehicle.DRIVE_START,city);
- const exit=flight.helicopterExit(start,solids);assert.ok(exit&&flight.canEnterHelicopter(exit,start,true)&&!flight.canEnterHelicopter(exit,start,false));
- let p=start;const move=(f,s,l,n)=>{for(let i=0;i<n;i++){p=flight.stepHelicopter(p,{forward:f,strafe:s,turn:0,lift:l},.05);assert.ok(flight.validFlight(p));}};
- move(1,0,1,100);assert.equal(p.x,start.x);assert.equal(p.z,start.z);assert.ok(p.altitude<60);
- move(0,0,1,100);assert.ok(p.altitude>=60);
- move(1,-1,0,650);assert.ok(p.x<-190&&p.z>210);move(0,0,-1,200);assert.equal(p.altitude,60);assert.equal(flight.helicopterExit(p,solids),null);
- move(-1,0,0,500);assert.ok(p.z<-200);move(0,1,0,500);assert.ok(p.x>190);
- // Return via real inputs, then land vertically. Each step remains inside the envelope.
- for(let i=0;i<1200&&Math.abs(p.x-start.x)>.3;i++)move(0,Math.sign(start.x-p.x),0,1);
- for(let i=0;i<1200&&Math.abs(p.z-start.z)>.3;i++)move(Math.sign(start.z-p.z),0,0,1);
- assert.ok(flight.overHelipad(p),JSON.stringify(p));move(0,0,-1,250);assert.equal(p.altitude,0);assert.ok(flight.helicopterExit(p,solids));
+test('F/B translation works at low altitude, lands away from airport, and cannot intersect buildings',()=>{
+ const input=(...keys)=>flight.helicopterInput(new Set(keys));
+ assert.deepEqual(input('f'),{forward:1,turn:0,strafe:0,lift:0});assert.equal(input('b').forward,-1);assert.equal(input('f','b').forward,0);
+ const solids=vehicle.walkingSolidsWithVehicle(vehicle.DRIVE_START,city),terrain=flight.flightTerrain(city,solids);
+ let p=flight.HELICOPTER_START;const move=(keys,n)=>{for(let i=0;i<n;i++){p=flight.stepHelicopter(p,input(...keys),.05,terrain);assert.ok(flight.validFlight(p));}};
+ move(['f'],30);assert.equal(p.z,-160);move(['arrowup'],10);assert.ok(p.altitude<5&&p.altitude>=2);
+ move(['f'],10);assert.ok(p.z>-160);const ahead=p.z;move(['b'],10);assert.ok(p.z<ahead);
+ // Fly across the city at cruising altitude and land on the open member parcel.
+ move(['arrowup'],220);assert.ok(p.altitude>=60);p={...p,x:157,z:65,speed:0};assert.equal(flight.landingHeight(p,terrain),0);
+ move(['arrowdown'],300);assert.equal(p.altitude,0);const exit=flight.helicopterExit(p,solids,terrain);assert.ok(exit&&flight.canEnterHelicopter(exit,p,true,terrain)&&!flight.canEnterHelicopter(exit,p,false,terrain));
+ p={...p,x:78,z:-63,altitude:80,speed:0};move(['arrowdown'],300);assert.ok(p.altitude>=55);assert.equal(flight.helicopterExit(p,solids,terrain),null);
  assert.throws(()=>layout.updatePlacement(city,'nft',{x:172,z:-160}),/helipad/);
+});
+test('flat rooftop landing, exit, bounded rooftop walking and reboarding require correct elevation',()=>{
+ const solids=vehicle.walkingSolidsWithVehicle(vehicle.DRIVE_START,city),terrain=flight.flightTerrain(city,solids);
+ for(const roof of terrain.roofs){
+  let p={x:(roof.minX+roof.maxX)/2,z:(roof.minZ+roof.maxZ)/2,altitude:35,yaw:0,speed:0};
+  for(let i=0;i<250;i++)p=flight.stepHelicopter(p,flight.helicopterInput(new Set(['arrowdown'])),.05,terrain);
+  assert.equal(p.altitude,roof.height,roof.id);const exit=flight.helicopterExit(p,solids,terrain);assert.ok(exit,roof.id);
+  assert.ok(flight.canWalkRoof(exit,roof,p));assert.ok(!flight.canWalkRoof({x:roof.minX-1,z:exit.z},roof,p));
+  assert.ok(!flight.canEnterHelicopter(exit,p,true,terrain,0));assert.ok(flight.canEnterHelicopter(exit,p,true,terrain,roof.height));
+  assert.ok(!flight.canEnterHelicopter(exit,p,false,terrain,roof.height));
+  for(let i=0;i<20;i++)p=flight.stepHelicopter(p,flight.helicopterInput(new Set(['arrowup'])),.05,terrain);
+  assert.ok(p.altitude>roof.height+2);
+ }
 });
 test('actual SUV cockpit canvas lists saved buildings, supports paging and selection, and draws live turn instructions',async()=>{
  const THREE=require('three'),{GLTFLoader}=await import('three/examples/jsm/loaders/GLTFLoader.js');
@@ -245,4 +255,10 @@ test('airport GPS includes both marked drop-offs, and car can drive there, stop,
  const visitor=walkTo(exit,dest,[...solids,...flight.helicopterGroundSolid(flight.HELICOPTER_START)]);
  assert.ok(distance(visitor,dest)<.3,JSON.stringify({visitor,dest}));
  assert.ok(flight.canEnterHelicopter(visitor,flight.HELICOPTER_START,true));assert.ok(!flight.canEnterHelicopter(visitor,flight.HELICOPTER_START,false));
+});
+
+test('parked helicopter becomes a real SUV road obstacle, while elevated helicopter does not',()=>{
+ const car={...vehicle.DRIVE_START,x:0,z:110,yaw:0,speed:0,steer:0},p={...flight.HELICOPTER_START,x:0,z:125};
+ let q=car;for(let i=0;i<250;i++)q=vehicle.stepVehicle(q,1,0,.05,[],flight.helicopterGroundSolid(p));assert.ok(q.z<115);
+ for(let i=0;i<250;i++)q=vehicle.stepVehicle(q,1,0,.05,[],flight.helicopterGroundSolid({...p,altitude:30}));assert.ok(q.z>125);
 });

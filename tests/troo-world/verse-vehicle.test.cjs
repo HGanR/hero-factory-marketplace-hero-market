@@ -84,7 +84,7 @@ test('moving and rotating a building updates the actual scene transform, collisi
  assert.throws(()=>placed.updatePlacement(city,'smart-trust',{x:-78,z:-63}),/overlaps/);
  assert.throws(()=>placed.updatePlacement(city,'smart-trust',{x:10000}),/outside/);
  city=placed.updatePlacement(city,'smart-trust',{enabled:false});assert.ok(nav.canWalkVerse({x:78,z:-63},v.walkingSolidsWithVehicle(v.DRIVE_START,city)));assert.equal(nav.assetArrival('smart-trust',city,nav.verseSolids(city)),null);
- assert.equal(placed.updatePlacement(city,'smart-trust',{enabled:true}).placements.length,21);
+ assert.equal(placed.updatePlacement(city,'smart-trust',{enabled:true}).placements.length,24);
 });
 
 test('layout saves and reloads in the isolated account key, rejects revision conflicts and tampered data',()=>{
@@ -143,7 +143,7 @@ test('actual expansion renderer uses saved placements and the same asphalt and p
   for(const name of ['Control tower panoramic observation windows','Tower side observation windows','Tower structural shaft collars','Operations recessed entry portal','Operations double glass doors','Operations canopy warm light','Terminal structural exterior columns','TROO expansion street lamp poles','TROO street light pools'])assert.ok(scene.getObjectByName(name),name);
   for(const s of placed.streetDefinitions())assert.ok(scene.getObjectByName('Street sign · '+placed.streetName(draft,s)),s.id);
   const full=new THREE.Group();const updateLights=addStreetFurniture(full,placed.defaultVerseLayout());for(const s of placed.streetDefinitions())assert.ok(full.getObjectByName('Street sign · '+s.name),s.id);
-  assert.ok(full.children.length<=24);const localLights=full.children.filter(o=>o.isPointLight);assert.equal(localLights.length,3);updateLights(0,0,false);assert.ok(localLights.every(l=>l.visible&&l.position.y>5));updateLights(0,0,true);assert.ok(localLights.every(l=>!l.visible));assert.ok(full.getObjectByName('TROO expansion street lamp poles').count>35);
+  assert.ok(full.children.length<=24);const localLights=full.children.filter(o=>o.isPointLight);assert.equal(localLights.length,3);updateLights(0,0,false);assert.ok(localLights.every(l=>l.visible&&l.position.y>5));for(let i=0;i<100;i++)updateLights(0,0,true);assert.ok(localLights.every(l=>l.visible&&l.intensity===0&&l.userData.streetWeight===0));assert.ok(full.getObjectByName('TROO expansion street lamp poles').count>35);
   full.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.map?.dispose();o.material.dispose();}});
   const pool=scene.getObjectByName('TROO street light pools');sceneDep.applyLocalLighting(scene,new Date(2026,11,31,23,0));assert.ok(pool.visible&&pool.material.opacity>.5);
   sceneDep.applyLocalLighting(scene,new Date(2026,11,31,12,0));assert.ok(!pool.visible&&pool.material.opacity===0);
@@ -168,4 +168,21 @@ test('actual expansion renderer uses saved placements and the same asphalt and p
   assert.ok(Math.abs(b.min.x-r.minX)<.03&&Math.abs(b.max.z-r.maxZ)<.03);
   session.dispose();assert.equal(scene.children.length,0);
  }finally{global.fetch=originalFetch;global.document=originalDocument;}
+});
+
+test('legacy saved layouts retain existing placements and gain the three landmarks',()=>{
+ const full=placed.defaultVerseLayout(),legacy={...full,revision:7,placements:full.placements.filter(p=>!placed.LANDMARK_IDS.includes(p.id)),streetNames:{'z:0':'Saved boulevard'}};
+ const upgraded=placed.validateVerseLayout(legacy);assert.equal(upgraded.revision,7);assert.equal(upgraded.streetNames['z:0'],'Saved boulevard');
+ for(const p of legacy.placements)assert.deepEqual(placed.findPlacement(upgraded,p.id),p);
+ for(const id of placed.LANDMARK_IDS){assert.ok(placed.findPlacement(upgraded,id).enabled);assert.ok(nav.assetArrival(id,upgraded,nav.verseSolids(upgraded)));}
+});
+test('landmark exterior geometry fits each placed envelope and stadium uses the original exterior shell',async()=>{
+ const THREE=require('three'),sceneDep=load('src/components/city-v2/district/district-scene.ts',{'../../../lib/troo-world/district-layout':layout,'../../../lib/troo-world/verse-layout':placed});
+ const {GLTFLoader}=await import('three/examples/jsm/loaders/GLTFLoader.js');
+ const {landmarkExterior}=load('src/components/city-v2/district/expansion-scene.ts',{'../../../lib/troo-world/verse-expansion':expansion,'../../../lib/troo-world/verse-layout':placed,'./district-scene':sceneDep,'../../../lib/troo-world/verse-navigation':nav,'three/examples/jsm/loaders/GLTFLoader.js':{GLTFLoader}});
+ const original=global.fetch;global.fetch=async url=>new Response(fs.readFileSync('public'+url));
+ try{for(const id of placed.LANDMARK_IDS){const model=await landmarkExterior(id,new AbortController().signal),b=new THREE.Box3().setFromObject(model),r=placed.placementRect(placed.findPlacement(placed.defaultVerseLayout(),id));console.log(id,b.min.toArray(),b.max.toArray(),r);
+ assert.ok(b.min.x>=r.minX-.01&&b.max.x<=r.maxX+.01&&b.min.z>=r.minZ-.01&&b.max.z<=r.maxZ+.01,id);
+ if(id==='stadium'){assert.ok(model.getObjectByName('Bowl_Wall'));assert.ok(model.getObjectByName('Roof_Ring'));assert.ok(model.getObjectByName('Stadium exterior ticker'));assert.ok(!model.getObjectByName('SPAWN_AUDIENCE_001'));}
+ }}finally{global.fetch=original;}
 });

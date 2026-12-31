@@ -1,4 +1,4 @@
-import {PARKED_CARS,type Point} from './district-layout';
+import {PARKED_CARS,type Point,type Rect} from './district-layout';
 import {canWalkVerse,verseSolids,onRoad,bodyBounds,bodyOverlapsRect,roadCoversBody} from './verse-navigation';
 import {defaultVerseLayout,STREET_SOLIDS,type VerseLayout} from './verse-layout';
 export const SUV_ROUTE='/troo-verse/vehicles/luxury-suv-v2.glb';
@@ -21,10 +21,10 @@ export const MAX_DRIVE_SPEED=10,MAX_TURN_SPEED=2.5;
 const body=(p:VehicleState)=>({...p,halfWidth:1.27,halfLength:3.02});
 export function vehicleFootprint(p:VehicleState){return bodyBounds(body(p));}
 const parkedRects=VERSE_PARKED_CARS.filter((_,i)=>i!==VEHICLE_START_INDEX).map(p=>vehicleFootprint({...p,yaw:0,speed:0,steer:0}));
-export function canDriveAt(p:VehicleState,pedestrians:readonly Point[]=[]){
+export function canDriveAt(p:VehicleState,pedestrians:readonly Point[]=[],obstacles:readonly Rect[]=[]){
  if(![p.x,p.z,p.yaw,p.speed,p.steer].every(Number.isFinite))return false;
  const b=body(p);
- if(!roadCoversBody(b)||STREET_SOLIDS.some(r=>bodyOverlapsRect(b,r))||parkedRects.some(r=>bodyOverlapsRect(b,r)))return false;
+ if(!roadCoversBody(b)||STREET_SOLIDS.some(r=>bodyOverlapsRect(b,r))||parkedRects.some(r=>bodyOverlapsRect(b,r))||obstacles.some(r=>bodyOverlapsRect(b,r)))return false;
  // Test the actual oriented car body against a pedestrian safety radius.
  const c=Math.cos(p.yaw),s=Math.sin(p.yaw);
  return !pedestrians.some(q=>{if(!Number.isFinite(q.x)||!Number.isFinite(q.z))return true;
@@ -33,8 +33,8 @@ export function canDriveAt(p:VehicleState,pedestrians:readonly Point[]=[]){
  });
 }
 const clamp=(v:number,a:number,b:number)=>Math.max(a,Math.min(b,v));
-export function stepVehicle(p:VehicleState,throttle:number,turn:number,dt:number,pedestrians:readonly Point[]=[]):VehicleState{
- if(!Number.isFinite(dt)||dt<=0||dt>.1||!Number.isFinite(throttle)||!Number.isFinite(turn)||!canDriveAt(p,pedestrians))return {...p,speed:0};
+export function stepVehicle(p:VehicleState,throttle:number,turn:number,dt:number,pedestrians:readonly Point[]=[],obstacles:readonly Rect[]=[]):VehicleState{
+ if(!Number.isFinite(dt)||dt<=0||dt>.1||!Number.isFinite(throttle)||!Number.isFinite(turn)||!canDriveAt(p,pedestrians,obstacles))return {...p,speed:0};
  const force=clamp(throttle,-1,1),input=clamp(turn,-1,1),turning=Math.abs(input)>.15;
  let speed=force?clamp(p.speed+force*dt*(force<0?6:4),-3,MAX_DRIVE_SPEED):Math.sign(p.speed)*Math.max(0,Math.abs(p.speed)-2.4*dt);
  // Keep regular road speed on straight segments; active steering smoothly brakes to
@@ -49,7 +49,7 @@ export function stepVehicle(p:VehicleState,throttle:number,turn:number,dt:number
  for(let i=0;i<count;i++){
   const ds=speed*dt/count,yaw=current.yaw+Math.tan(steer)*ds/3.2;
   const next={x:current.x+Math.sin(yaw)*ds,z:current.z+Math.cos(yaw)*ds,yaw,speed,steer};
-  if(!canDriveAt(next,pedestrians))return {...current,speed:0,steer};
+  if(!canDriveAt(next,pedestrians,obstacles))return {...current,speed:0,steer};
   current=next;
  }
  return current;
@@ -59,19 +59,19 @@ export function canEnterVehicle(visitor:Point,car:VehicleState,authenticated:boo
 }
 /** A close, collision-free door approach for the Go to SUV shortcut.
  * Unlike exiting to a sidewalk, boarding may start on the road alongside the parked car. */
-export function vehicleBoardingPoint(car:VehicleState,layout:VerseLayout=defaultVerseLayout()){
+export function vehicleBoardingPoint(car:VehicleState,layout:VerseLayout=defaultVerseLayout(),extraSolids:readonly Rect[]=[]){
  if(Math.abs(car.speed)>=.25)return null;
- const solids=walkingSolidsWithVehicle(car,layout);
+ const solids=[...walkingSolidsWithVehicle(car,layout),...extraSolids];
  for(const radius of [2.2,2.8,3.4,4,4.6])for(const offset of [Math.PI/2,-Math.PI/2,Math.PI/4,-Math.PI/4,3*Math.PI/4,-3*Math.PI/4]){
   const a=car.yaw+offset,p={x:car.x+Math.sin(a)*radius,z:car.z+Math.cos(a)*radius};
   if(canWalkVerse(p,solids)&&canEnterVehicle(p,car,true))return p;
  }
  return null;
 }
-export function vehicleExit(car:VehicleState,layout:VerseLayout=defaultVerseLayout()){
+export function vehicleExit(car:VehicleState,layout:VerseLayout=defaultVerseLayout(),extraSolids:readonly Rect[]=[]){
  if(Math.abs(car.speed)>=.25)return null;
  // Find the closest safe non-road exit around the car, including horizontal streets.
- const solids=walkingSolidsWithVehicle(car,layout);
+ const solids=[...walkingSolidsWithVehicle(car,layout),...extraSolids];
  for(let radius=2.2;radius<=14;radius+=.6)for(let i=0;i<16;i++){
   const a=car.yaw+Math.PI/2+(i%2?1:-1)*Math.ceil(i/2)*Math.PI/8,p={x:car.x+Math.sin(a)*radius,z:car.z+Math.cos(a)*radius};
   if(!onRoad(p)&&canWalkVerse(p,solids))return p;

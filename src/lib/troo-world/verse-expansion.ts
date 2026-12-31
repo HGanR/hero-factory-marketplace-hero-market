@@ -24,7 +24,7 @@ export const PARCELS:readonly Parcel[]=[
  p('forest','Forest Habitat',78,130,'shared','/models/green-terrain/forest-habitat.glb',1,-Math.PI/2),
  p('nexus','Nexus Tower',-157,130,'landmark',undefined,1,0,64),
  p('meridian-tower','Meridian Tower',157,130,'landmark',undefined,1,0,64),
- p('troothhurtz','Troothhurtz Tower',-78,192,'landmark'),
+ p('troothhurtz','TROOTHHERTZ LLC',-78,192,'landmark'),
  p('veritas','Veritas School',78,192,'landmark'),
  p('stadium','Stadium Elyseum',-157,192,'landmark',undefined,1,0,64),
 ] as const;
