@@ -25,6 +25,9 @@ test('original parked aircraft geometry is present twice and both are human-scal
  });
  const east=boxes.east.getSize(new THREE.Vector3()),gate=boxes.gate.getSize(new THREE.Vector3());assert.ok(east.x>24&&east.x<25&&east.z>20&&east.z<22);assert.ok(gate.x>18&&gate.x<20);assert.ok(boxes.east.min.y<.16);
  const root=await parse('public'+flight.HELICOPTER_ROUTE),box=new THREE.Box3().setFromObject(root),size=box.getSize(new THREE.Vector3());assert.ok(size.x>9&&size.z>11&&size.z<12);assert.ok(size.x<exp.AIRPORT_HELIPAD.radius*2&&size.z<exp.AIRPORT_HELIPAD.radius*2);
+ const state=flight.HELICOPTER_START,pilot=flight.helicopterCameraPose(state),pilotCamera=new THREE.PerspectiveCamera(64,16/9,.12,1000);
+ root.position.set(state.x,.01,state.z);root.rotation.y=state.yaw;root.updateMatrixWorld(true);pilotCamera.position.set(pilot.x,pilot.y,pilot.z);pilotCamera.lookAt(pilot.targetX,pilot.targetY,pilot.targetZ);pilotCamera.updateMatrixWorld(true);
+ const pilotRay=new THREE.Raycaster();for(const x of [-.25,0,.25]){pilotRay.setFromCamera(new THREE.Vector2(x,0),pilotCamera);const hit=pilotRay.intersectObject(root,true)[0];assert.equal(hit?.object.material.name,'Glass');}
  // The close-view camera looks directly toward the airliner and aircraft fits the pad.
  const point=nav.aircraftViewingPoint(city,solids),camera=new THREE.PerspectiveCamera(64,16/9,.12,1000);camera.position.set(point.x,1.72,point.z);camera.rotation.set(-.03,point.yaw,0,'YXZ');camera.updateMatrixWorld(true);const frustum=new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));assert.ok(frustum.intersectsBox(boxes.east));
  console.log('Regional jet and helicopter dimensions (m):',east.toArray(),size.toArray());
@@ -47,4 +50,39 @@ test('public walking preview uses no account draft; operation endpoint is previe
  assert.match(route,/if\(!cityBrowserDraftMode\(\)\)/);assert.match(route,/no-store/);assert.match(route,/verseMemberAccess\(request\)/);
  assert.match(ui,/enterCar.current=.*canEnterVehicle/);assert.match(ui,/enterHeli.current=.*canEnterHelicopter/);assert.match(ui,/if\(!await confirmOperation\(\)\)/);assert.match(ui,/void confirmOperation\(\).then\(ok=>/);assert.match(ui,/time-lastAccessCheck>=30000/);
  assert.match(ui,/View airplane/);assert.match(ui,/View helicopter/);
+});
+test('arrow keys ascend, turn, and land without mapping arrow-up to forward motion',()=>{
+ const input=keys=>flight.helicopterInput(new Set(keys));
+ assert.deepEqual(input(['arrowup']),{forward:0,turn:0,strafe:0,lift:1});
+ assert.deepEqual(input(['arrowdown','arrowleft']),{forward:0,turn:1,strafe:0,lift:-1});
+ assert.equal(input(['arrowright']).turn,-1);assert.equal(input(['w']).forward,1);
+ let p=flight.HELICOPTER_START;
+ for(let i=0;i<240;i++)p=flight.stepHelicopter(p,input(['arrowup']),.05);
+ assert.ok(p.altitude>=60);assert.equal(p.x,flight.HELICOPTER_START.x);assert.equal(p.z,flight.HELICOPTER_START.z);
+ const yaw=flight.stepHelicopter(p,input(['arrowright']),.05).yaw;assert.ok(yaw<p.yaw);
+ for(let i=0;i<300;i++)p=flight.stepHelicopter(p,input(['arrowdown']),.05);
+ assert.equal(p.altitude,0);assert.equal(p.speed,0);
+ const boarding=flight.helicopterExit(p,solids);assert.ok(boarding);
+ assert.match(flight.helicopterBoardingMessage(boarding,p,true),/Ready to board/);
+ assert.match(flight.helicopterBoardingMessage(boarding,p,false),/approved member/);
+ assert.match(flight.helicopterBoardingMessage({x:0,z:0},p,true),/Walk/);
+});
+test('service HUD resolves actual saved locations, hides unplaced services, and reads only the existing airport schedule',()=>{
+ const a=load(p+'verse-interactions.ts');
+ for(const id of Object.keys(a.SERVICE_ENTRANCES)){const arrival=nav.assetArrival(id,city,solids);assert.ok(arrival,id);assert.equal(a.nearbyEntrance(arrival,city),id);assert.ok(a.SERVICE_ENTRANCES[id].href.startsWith('/'));}
+ const terminal=nav.assetArrival('airport',city,solids);assert.equal(a.nearbyEntrance(terminal,city),'airport');
+ assert.equal(a.nearbyEntrance({x:0,z:-190},city),null);
+ const moved=layout.updatePlacement(city,'smart-trust',{x:157,z:65,rotation:90});const spot=nav.assetArrival('smart-trust',moved,nav.verseSolids(moved));assert.equal(a.nearbyEntrance(spot,moved),'smart-trust');
+ const hidden=layout.updatePlacement(city,'nft',{enabled:false});assert.notEqual(a.nearbyEntrance(nav.assetArrival('nft',city,solids),hidden),'nft');
+ const route={id:'one',name:'Member world',url:'/worlds/one'},airport={glbUrl:'/models/world-assets/airport_cycle_30min.glb',destinations:[route]};
+ assert.deepEqual(a.sharedAirportDestinations({imports:[airport]}),[route]);assert.deepEqual(a.sharedAirportDestinations({imports:[]}),[]);
+ assert.throws(()=>a.sharedAirportDestinations({imports:[airport,airport]}),/Ambiguous/);
+ assert.throws(()=>a.sharedAirportDestinations({imports:null}),/Invalid/);
+ assert.ok(!nav.canWalkVerse({x:172,z:-141},nav.verseSolids(city)),'operations pavilion has a physical collision envelope');
+});
+test('airport close-view export retains original indexed triangles and source normals, without substituting a model',()=>{
+ const b=fs.readFileSync('public'+exp.POPULATED_ASSETS.find(a=>a.id==='airport').url);
+ const g=JSON.parse(b.subarray(20,20+b.readUInt32LE(12)));assert.equal(exp.inspectExpansionGlb(b.buffer.slice(b.byteOffset,b.byteOffset+b.length)).triangles,16132);
+ for(const m of g.meshes)for(const primitive of m.primitives)assert.ok(Number.isInteger(primitive.attributes.NORMAL));
+ assert.ok(g.materials.some(m=>m.name==='plane_blue'));assert.ok(g.materials.some(m=>m.name==='plane_white'));
 });

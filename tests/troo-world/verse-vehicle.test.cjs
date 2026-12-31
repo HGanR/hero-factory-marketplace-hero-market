@@ -135,6 +135,10 @@ test('actual expansion renderer uses saved placements and the same asphalt and p
   }
   for(const title of ['TROO AIRPORT','PASSENGER TERMINAL','CONTROL TOWER','TERMINAL DROP-OFF','HELICOPTER HELIPAD'])assert.ok(drawn.includes(title),title);
   assert.equal(scene.getObjectByName('Helipad drop-off sign').position.x,184.8);
+  for(const name of ['Terminal glazed passenger facade','Terminal canopy lights','Runway blue edge lights','Airliner individual cabin windows','Aircraft port nav lights','Aircraft starboard nav lights','Control tower obstruction beacon','Helipad operations pavilion','Helipad perimeter lamps'])assert.ok(scene.getObjectByName(name),name);
+  const windows=scene.getObjectByName('Airliner individual cabin windows');assert.equal(windows.count,72);
+  assert.equal(scene.getObjectByName('Terminal canopy lights').material.toneMapped,false);
+
   const smart=root.children.find(o=>o.isGroup&&new THREE.Box3().setFromObject(o).min.x>100);
   assert.ok(smart);const b=new THREE.Box3().setFromObject(smart),r=placed.placementRect(placed.findPlacement(draft,'smart-trust'));
   assert.ok(Math.abs(b.min.x-r.minX)<.03&&Math.abs(b.max.z-r.maxZ)<.03);

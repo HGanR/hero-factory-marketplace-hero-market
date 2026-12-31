@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
-import {AIRPORT_VIEWING_APRON,AIRPORT_DROPOFFS,AIRPORT_HELIPAD,EXPANSION_ROADS,PARCELS,POPULATED_ASSETS,POPULATED_BUDGET,inspectExpansionGlb} from '../../../lib/troo-world/verse-expansion';
+import {AIRPORT_VIEWING_APRON,AIRPORT_DROPOFFS,AIRPORT_HELIPAD,HELIPAD_SUPPORT_BOUNDS,EXPANSION_ROADS,PARCELS,POPULATED_ASSETS,POPULATED_BUDGET,inspectExpansionGlb} from '../../../lib/troo-world/verse-expansion';
 import {placementMatrix,type DistrictMaps} from './district-scene';
 import {findPlacement,placementRect,ROAD_RECTS,ROAD_SPECS,type VerseLayout} from '../../../lib/troo-world/verse-layout';
 import {buildingWalkway} from '../../../lib/troo-world/verse-navigation';
@@ -25,17 +25,82 @@ function resources(root:THREE.Object3D){
 function airportSign(root:THREE.Object3D,name:string,headline:string,detail:string,x:number,y:number,z:number,w:number,h:number,yaw=0){
  let map:THREE.CanvasTexture|undefined;
  if(typeof document!=='undefined'){
-  const canvas=document.createElement('canvas');canvas.width=512;canvas.height=128;
+  const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=256;
   const ctx=canvas.getContext('2d');
   if(ctx){
-   ctx.fillStyle='#0c2432';ctx.fillRect(0,0,512,128);ctx.strokeStyle='#75d9df';ctx.lineWidth=5;ctx.strokeRect(4,4,504,120);
+   ctx.scale(2,2);ctx.fillStyle='#0c2432';ctx.fillRect(0,0,512,128);ctx.strokeStyle='#75d9df';ctx.lineWidth=5;ctx.strokeRect(4,4,504,120);
    ctx.fillStyle='#f0fcff';ctx.font='bold 38px sans-serif';ctx.textAlign='center';ctx.fillText(headline,256,52,474);
    ctx.fillStyle='#9ae6e7';ctx.font='bold 25px sans-serif';ctx.fillText(detail,256,97,474);
-   map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;
+   map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=4;
   }
  }
  const board=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({color:map?'#ffffff':'#0c2432',map:map??null,side:THREE.DoubleSide,toneMapped:false}));
  board.name=name;board.position.set(x,y,z);board.rotation.y=yaw;root.add(board);
+}
+function airportInstances(root:THREE.Object3D,name:string,geometry:THREE.BufferGeometry,material:THREE.Material,points:readonly number[][]){
+ const mesh=new THREE.InstancedMesh(geometry,material,points.length),matrix=new THREE.Matrix4();
+ for(const [i,p] of points.entries())mesh.setMatrixAt(i,matrix.makeTranslation(p[0],p[1],p[2]));
+ mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();mesh.name=name;root.add(mesh);return mesh;
+}
+const glow=(color:string)=>new THREE.MeshBasicMaterial({color,toneMapped:false});
+function roundedPane(w:number,h:number,depth:number){
+ const r=Math.min(w,h)*.24,x=-w/2,y=-h/2,s=new THREE.Shape();
+ s.moveTo(x+r,y);s.lineTo(x+w-r,y);s.quadraticCurveTo(x+w,y,x+w,y+r);s.lineTo(x+w,y+h-r);s.quadraticCurveTo(x+w,y+h,x+w-r,y+h);s.lineTo(x+r,y+h);s.quadraticCurveTo(x,y+h,x,y+h-r);s.lineTo(x,y+r);s.quadraticCurveTo(x,y,x+r,y);
+ const g=new THREE.ExtrudeGeometry(s,{depth,bevelEnabled:false,curveSegments:4});g.translate(0,0,-depth/2);return g;
+}
+function airportDetail(model:THREE.Object3D,maps:DistrictMaps){
+ // Preserve the original airframe, livery and source normals. Reuse Meridian's
+ // physically repeated paving, stone and glass texture maps on airport surfaces.
+ model.traverse(o=>{
+  if(!(o instanceof THREE.Mesh)||!(o.material instanceof THREE.MeshStandardMaterial))return;
+  const m=o.material,name=m.name;
+  const map=name==='runway'||name==='taxi'?maps.asphalt:name==='apron'?maps.paving:name==='terminal'||name==='tower'?maps.limestone:name==='glass_dark'?maps['glass-blue']:null;
+  if(map){const pos=o.geometry.attributes.position,normal=o.geometry.attributes.normal,uv:number[]=[];
+   const period=name==='runway'||name==='taxi'?2.5:1.65;
+   for(let i=0;i<pos.count;i++){const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i),nx=Math.abs(normal.getX(i)),ny=Math.abs(normal.getY(i)),nz=Math.abs(normal.getZ(i));uv.push((nx>ny&&nx>nz?z:x)/period,(ny>=nx&&ny>=nz?-z:y)/period);}
+   o.geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));m.map=map;m.needsUpdate=true;
+  }
+  if(name==='plane_white'||name==='plane_blue'||name==='plane_gray'){m.roughness=.29;m.metalness=.16;}
+  if(name==='glass_dark'){m.emissive.set('#285677');m.emissiveIntensity=.45;}
+ });
+ const glazing=new THREE.MeshStandardMaterial({color:'#97bdd1',map:maps['glass-blue'],roughness:.24,metalness:.1,emissive:'#28516c',emissiveIntensity:.35});
+ const panes:number[][]=[],mullions:number[][]=[],lamps:number[][]=[];
+ for(let x=-40;x<=40;x+=4){panes.push([x,3.1,-125.91]);mullions.push([x-2,3.1,-125.85]);lamps.push([x,5.7,-125.83]);}
+ airportInstances(model,'Terminal glazed passenger facade',new THREE.BoxGeometry(3.80,3,.065),glazing,panes);
+ airportInstances(model,'Terminal aluminium mullions',new THREE.BoxGeometry(.12,3.1,.12),new THREE.MeshStandardMaterial({color:'#52626d',metalness:.55,roughness:.32}),mullions);
+ airportInstances(model,'Terminal canopy lights',new THREE.BoxGeometry(2.6,.08,.10),glow('#d8efff'),lamps);
+ const blue:number[][]=[],white:number[][]=[];
+ for(let x=-143;x<=143;x+=5){for(const edge of [-1,1]){blue.push([x,.14,-190.155+edge*5.75]);}if(Math.abs(x)<138)white.push([x,.145,-190.155]);}
+ airportInstances(model,'Runway blue edge lights',new THREE.SphereGeometry(.105,8,6),glow('#369aff'),blue);
+ airportInstances(model,'Runway white centre lights',new THREE.SphereGeometry(.065,8,6),glow('#e9f7ff'),white);
+ // Each pane has an individual metallic surround and tinted glass; the original
+ // blue stripe and cockpit/body geometry are left in their original materials.
+ const frames:number[][]=[],windows:number[][]=[],red:number[][]=[],green:number[][]=[],landing:number[][]=[];
+ for(const jet of [{x:0,z:-160.755,k:.49,y:2.108},{x:105,z:-160,k:.62,y:2.734}]){
+  for(let i=-9;i<=8;i++)for(const side of [-1,1]){
+   const x=jet.x+i*1.05*jet.k,y=jet.y+.65*jet.k,z=jet.z+side*2.56*jet.k;
+   frames.push([x,y,z]);windows.push([x,y,z+side*.035]);
+  }
+  red.push([jet.x+3*jet.k,jet.y-.25*jet.k,jet.z+17*jet.k]);green.push([jet.x+3*jet.k,jet.y-.25*jet.k,jet.z-17*jet.k]);
+  landing.push([jet.x-11*jet.k,jet.y-1.35*jet.k,jet.z-.55*jet.k],[jet.x-11*jet.k,jet.y-1.35*jet.k,jet.z+.55*jet.k]);
+ }
+ airportInstances(model,'Airliner window surrounds',roundedPane(.43,.40,.075),new THREE.MeshStandardMaterial({color:'#bdc6ca',roughness:.32,metalness:.55}),frames);
+ airportInstances(model,'Airliner individual cabin windows',roundedPane(.32,.29,.09),new THREE.MeshStandardMaterial({color:'#152d40',roughness:.18,metalness:.18,emissive:'#455b6b',emissiveIntensity:.25}),windows);
+ for(const [name,color,points] of [['Aircraft port nav lights','#ff283b',red],['Aircraft starboard nav lights','#59ff8a',green],['Aircraft landing lights','#fff6c4',landing]] as const)airportInstances(model,name,new THREE.SphereGeometry(.13,10,8),glow(color),points);
+ airportInstances(model,'Control tower obstruction beacon',new THREE.SphereGeometry(.21,10,8),glow('#ff3345'),[[68.6,17.8,-133.8]]);
+}
+function helipadSupport(group:THREE.Group,maps:DistrictMaps){
+ const b=HELIPAD_SUPPORT_BOUNDS,x=(b.minX+b.maxX)/2,z=(b.minZ+b.maxZ)/2;
+ const box=(name:string,w:number,h:number,d:number,y:number,px:number,pz:number,material:THREE.Material)=>{const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);mesh.name=name;mesh.position.set(px,y,pz);group.add(mesh);};
+ // Cloned map repeat keeps the shared street map unchanged.
+ const stone=maps.limestone.clone();stone.repeat.set(4,2);stone.needsUpdate=true;
+ box('Helipad operations pavilion',12,3.8,8,1.9,x,z,new THREE.MeshStandardMaterial({color:'#b8b8b0',map:stone,roughness:.8}));
+ box('Operations pavilion roof',12.4,.22,8.4,3.9,x,z,new THREE.MeshStandardMaterial({color:'#26343e',roughness:.55}));
+ box('Operations pavilion glazed front',10,2.5,.12,1.66,x,b.minZ-.07,new THREE.MeshStandardMaterial({color:'#305577',map:maps['glass-blue'],emissive:'#183a58',emissiveIntensity:.4,roughness:.22}));
+ box('Operations pavilion illuminated fascia',11,.08,.12,3.5,x,b.minZ-.12,glow('#75e6ff'));
+ airportSign(group,'Helipad operations sign','TROO FLIGHT OPERATIONS','MEMBER HELICOPTER ACCESS',x,3.12,b.minZ-.16,8,.85,Math.PI);
+ const markers:number[][]=[];for(let i=0;i<8;i++){const a=i*Math.PI/4;markers.push([AIRPORT_HELIPAD.x+9.25*Math.cos(a),.13,AIRPORT_HELIPAD.z+9.25*Math.sin(a)]);}
+ airportInstances(group,'Helipad perimeter lamps',new THREE.SphereGeometry(.12,8,6),glow('#7affbf'),markers);
 }
 function addExpansionTerrain(group:THREE.Group,maps:DistrictMaps,layout:VerseLayout){
  type Surface={x:number;z:number;w:number;d:number;y:number};
@@ -112,7 +177,7 @@ export async function attachPopulatedExpansion(scene:THREE.Scene,signal:AbortSig
    const data=await readAsset(asset.url,signal,Math.min(POPULATED_BUDGET.perFileBytes,POPULATED_BUDGET.bytes-bytes));check(signal);
    const info=inspectExpansionGlb(data);bytes+=data.byteLength;triangles+=info.triangles;draws+=info.draws;
    if(bytes>POPULATED_BUDGET.bytes||triangles>POPULATED_BUDGET.triangles||draws>POPULATED_BUDGET.draws)throw Error('Expansion exceeds geometry budget.');
-   const gltf=await loader.parseAsync(data,'');const model=gltf.scene;group.add(model);check(signal);
+   const gltf=await loader.parseAsync(data,'');const model=gltf.scene;model.userData.verseAssetId=asset.id;group.add(model);check(signal);
    for(const t of resources(model).textures){const img=t.image,w=img?.width,h=img?.height;if(!Number.isFinite(w)||!Number.isFinite(h)||w<1||h<1||w>512||h>512)throw Error('Expansion texture exceeds dimensions.');pixels+=w*h;}
    if(pixels>POPULATED_BUDGET.imagePixels)throw Error('Expansion exceeds texture budget.');
    if(gltf.animations.length)throw Error('Expansion must use static overview models.');
@@ -120,8 +185,9 @@ export async function attachPopulatedExpansion(scene:THREE.Scene,signal:AbortSig
    const box=new THREE.Box3().setFromObject(model);
    if(box.isEmpty()||![box.min.x,box.min.y,box.min.z,box.max.x,box.max.y,box.max.z].every(Number.isFinite)||box.min.x<parcel.x-parcel.w/2-1||box.max.x>parcel.x+parcel.w/2+1||box.min.z<parcel.z-parcel.d/2-1||box.max.z>parcel.z+parcel.d/2+1)throw Error('Original model outside its parcel: '+parcel.name);
    if(asset.id==='airport'){
+    airportDetail(model,maps);
     const a=AIRPORT_VIEWING_APRON;
-    const apron=new THREE.Mesh(new THREE.PlaneGeometry(a.w,a.d),new THREE.MeshStandardMaterial({color:'#53636a',roughness:.94}));
+    const apron=new THREE.Mesh(new THREE.PlaneGeometry(a.w,a.d),new THREE.MeshStandardMaterial({color:'#a2a8a9',map:maps.paving,roughness:.94}));
     apron.name='Airliner viewing apron';apron.rotation.x=-Math.PI/2;apron.position.set(a.x,.115,a.z);model.add(apron);
     airportSign(model,'Airliner viewing sign','AIRCRAFT VIEWING','WALK TO THE EAST APRON',125,2.6,-142,10,2.4);
     airportSign(model,'Airport apron directions','AIRCRAFT →','EAST VIEWING APRON',48,2.6,-125.8,8,2.4);
@@ -132,7 +198,7 @@ export async function attachPopulatedExpansion(scene:THREE.Scene,signal:AbortSig
    }
    const placement=findPlacement(layout,asset.id);model.applyMatrix4(placementMatrix(placement));models.push({model,bounds:placementRect(placement)});
   }
-  check(signal);addExpansionTerrain(group,maps,layout);scene.add(group);
+  check(signal);addExpansionTerrain(group,maps,layout);helipadSupport(group,maps);scene.add(group);
   const sky=scene.getObjectByName('Atmospheric sky');if(sky)sky.scale.setScalar(4);
   const overviewFog=new THREE.Fog('#dfcbb0',260,700),streetFog=new THREE.Fog('#dfcbb0',118,180);scene.fog=overviewFog;
   report(enabled.length+' original model placements loaded together.');

@@ -27,3 +27,5 @@ test('unapproved assets cannot save',()=>{const s=db();create(s);assert.throws((
 
 test('backup import restores a new browser and cannot replace drafts',()=>{const a=db(),b=db();create(a);const raw=a.getItem(CITY_LOCAL_KEY);assert.deepEqual(importLocalCatalog(b,keys,raw),readLocalCatalog(a,keys));assert.throws(()=>importLocalCatalog(b,keys,raw),/empty browser catalog/);assert.equal(b.getItem(CITY_LOCAL_KEY),raw)});
 test('malformed backup import does not write',()=>{const s=db();assert.throws(()=>importLocalCatalog(s,keys,'{}'));assert.equal(s.getItem(CITY_LOCAL_KEY),null)});
+
+test('airport review is allowlisted only for the exact isolated preview branch',()=>{const ref='fix/troo-verse-airport-interaction-20261230';assert.ok(cityBrowserDraftMode({VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:ref}));assert.ok(!cityBrowserDraftMode({VERCEL_ENV:'production',VERCEL_GIT_COMMIT_REF:ref}));assert.ok(!cityBrowserDraftMode({VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:ref+'-other'}));});

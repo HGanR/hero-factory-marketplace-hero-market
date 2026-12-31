@@ -1,5 +1,5 @@
 import {BLOCKS,buildingRect,entryWalls,furnishings,localRect,SHELTER,SOLIDS,PARKED_CARS,SPAWN,type Point,type Rect} from './district-layout';
-import {AIRPORT_DROPOFFS,AIRPORT_PEDESTRIAN_SOLIDS,TURN_CLEARANCES,AIRPORT_HELIPAD,EXPANSION_BOUNDS,EXPANSION_ROADS,PARCELS,POPULATED_ASSETS} from './verse-expansion';
+import {AIRPORT_DROPOFFS,AIRPORT_PEDESTRIAN_SOLIDS,TURN_CLEARANCES,AIRPORT_HELIPAD,HELIPAD_SUPPORT_BOUNDS,EXPANSION_BOUNDS,EXPANSION_ROADS,PARCELS,POPULATED_ASSETS} from './verse-expansion';
 
 export const CORE_ROADS=[{x:0,z:0,w:12.8,d:146},{x:0,z:-35,w:72,d:12.4}] as const;
 export const ROAD_SPECS=[...CORE_ROADS,...EXPANSION_ROADS];
@@ -42,7 +42,7 @@ const buildingSolidCount=BLOCKS.reduce((sum,b)=>sum+blockSolids(b).length,0);
 // Keep the shelter on the sidewalk rather than in the new cross street.
 export const VERSE_SHELTER={...SHELTER,minZ:SHELTER.minZ+14,maxZ:SHELTER.maxZ+14};
 export const HELIPAD_RESERVE={minX:AIRPORT_HELIPAD.x-11,maxX:AIRPORT_HELIPAD.x+11,minZ:AIRPORT_HELIPAD.z-11,maxZ:AIRPORT_HELIPAD.z+11};
-export const STREET_SOLIDS=[VERSE_SHELTER,...SOLIDS.slice(1+buildingSolidCount).filter(r=>!PARKED_CARS.some(p=>r.minX===p.x-1.04&&r.maxX===p.x+1.04&&r.minZ===p.z-2.35&&r.maxZ===p.z+2.35))];
+export const STREET_SOLIDS=[VERSE_SHELTER,HELIPAD_SUPPORT_BOUNDS,...SOLIDS.slice(1+buildingSolidCount).filter(r=>!PARKED_CARS.some(p=>r.minX===p.x-1.04&&r.maxX===p.x+1.04&&r.minZ===p.z-2.35&&r.maxZ===p.z+2.35))];
 export const intersects=(a:Rect,b:Rect,pad=0)=>a.minX<b.maxX+pad&&a.maxX>b.minX-pad&&a.minZ<b.maxZ+pad&&a.maxZ>b.minZ-pad;
 export const inside=(r:Rect,p:Point)=>p.x>=r.minX&&p.x<=r.maxX&&p.z>=r.minZ&&p.z<=r.maxZ;
 export function modelSolids(layout:VerseLayout){

@@ -16,12 +16,15 @@ export async function attachHelicopter(scene:THREE.Scene,signal:AbortSignal):Pro
  const dispose=()=>{model.removeFromParent();for(const m of materials)m.dispose();for(const g of geometries)g.dispose();for(const t of textures)t.dispose();};
  const main=model.getObjectByName('MainRotor'),tail=model.getObjectByName('TailRotor'),pivot=model.getObjectByName('DoorPivot');
  if(signal.aborted||!main||!tail||!pivot){dispose();throw Error('Helicopter model loading failed or was cancelled.');}
+ 
+ for(const m of materials)if(m instanceof THREE.MeshStandardMaterial&&/^(Headlight|NavRed|NavGreen|BrakeLight)$/.test(m.name)){m.emissiveIntensity=2.6;}
+ const lamp=new THREE.PointLight('#ffedca',5,8,2);lamp.name='Helicopter landing illumination';lamp.position.set(0,.8,2.48);model.add(lamp);
  const doorClip=gltf.animations.find(a=>a.name==='DoorOpen'),mixer=new THREE.AnimationMixer(model);
  if(!doorClip){dispose();throw Error('Missing helicopter door animation.');}
  // Drive the supplied rotor rig directly to avoid a quaternion short-path reversal.
  const door=mixer.clipAction(doorClip);door.play();door.paused=true;
  model.name='Airport luxury helicopter';scene.add(model);
- function pose(p:HelicopterState,dt:number,active:boolean){model.position.set(p.x,p.altitude+.01,p.z);model.rotation.y=p.yaw;if(active){main!.rotation.y=(main!.rotation.y+dt*28)%(2*Math.PI);tail!.rotation.x=(tail!.rotation.x+dt*52)%(2*Math.PI);} }
+ function pose(p:HelicopterState,dt:number,active:boolean){lamp.intensity=active?12:5;model.position.set(p.x,p.altitude+.01,p.z);model.rotation.y=p.yaw;if(active){main!.rotation.y=(main!.rotation.y+dt*28)%(2*Math.PI);tail!.rotation.x=(tail!.rotation.x+dt*52)%(2*Math.PI);} }
  pose(HELICOPTER_START,0,false);
  return {pose,door(open){door.time=open?doorClip!.duration:0;mixer.update(0);},dispose(){mixer.stopAllAction();mixer.uncacheRoot(model);dispose();}};
 }
