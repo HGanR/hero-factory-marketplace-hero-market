@@ -98,7 +98,7 @@ function LandingAuthQuery({
   return null;
 }
 
-function HomePageContent({verseAvailable=false}:{verseAvailable?:boolean}) {
+function HomePageContent({verseAvailable=false,versePreviewLogin=false}:{verseAvailable?:boolean;versePreviewLogin?:boolean}) {
   const router = useRouter();
   const [requestedAuth, setRequestedAuth] = useState<string | null>(null);
   const [returnToSafe, setReturnToSafe] = useState<string | null>(null);
@@ -184,7 +184,7 @@ function HomePageContent({verseAvailable=false}:{verseAvailable?:boolean}) {
 
   /** If AuthGate sent us here with `?returnTo=` but the user is already signed in (dashboard-style session), continue to the target. */
   useEffect(() => {
-    if (!returnToSafe || (verseAvailable && requestedAuth === "login")) return;
+    if (!returnToSafe || (versePreviewLogin && requestedAuth === "login")) return;
     try {
       const hasUser = !!localStorage.getItem("user");
       const hasAdmin = localStorage.getItem("adminLoggedIn") === "true";
@@ -194,7 +194,7 @@ function HomePageContent({verseAvailable=false}:{verseAvailable?:boolean}) {
     } catch {
       /* ignore */
     }
-  }, [returnToSafe, requestedAuth, verseAvailable]);
+  }, [returnToSafe, requestedAuth, versePreviewLogin]);
 
   useEffect(() => {
     if (!showNavigationMenu) return;
@@ -903,7 +903,7 @@ function HomePageContent({verseAvailable=false}:{verseAvailable?:boolean}) {
             </div>
           </div>
         </nav>
-        {verseAvailable&&<div aria-label="Explore virtual worlds" className="grid grid-cols-2 gap-2 px-4 py-3 md:hidden">
+        {verseAvailable&&<div aria-label="Explore virtual worlds" className="mx-auto grid max-w-lg grid-cols-2 gap-2 px-4 py-3">
           <Link href="/troo-town" className="rounded-xl border border-cyan-300/60 bg-slate-950/80 px-3 py-3 text-center font-bold text-cyan-100">TROO Town</Link>
           <Link href="/troo-verse" className="rounded-xl border border-violet-300/70 bg-violet-950/70 px-3 py-3 text-center font-bold text-violet-100">TROO-VERSE</Link>
         </div>}
@@ -1854,7 +1854,7 @@ className="v4-select">
   );
 }
 
-export default function HomePage({verseAvailable=false}:{verseAvailable?:boolean} = {}) {
+export default function HomePage({verseAvailable=false,versePreviewLogin=verseAvailable}:{verseAvailable?:boolean;versePreviewLogin?:boolean} = {}) {
   return (
     <Suspense
       fallback={
@@ -1863,7 +1863,7 @@ export default function HomePage({verseAvailable=false}:{verseAvailable?:boolean
         </div>
       }
     >
-      <HomePageContent verseAvailable={verseAvailable} />
+      <HomePageContent verseAvailable={verseAvailable} versePreviewLogin={versePreviewLogin} />
     </Suspense>
   );
 }
