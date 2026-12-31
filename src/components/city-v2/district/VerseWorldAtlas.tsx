@@ -1,0 +1,36 @@
+'use client';
+import {useEffect,useRef,useState} from 'react';
+import {DEFAULT_WORLD_ANCHOR,ATLAS_KEY,validGeo,projectGeo,unprojectGeo,localToGeo,visibleTiles,type GeoPoint} from '../../../lib/troo-world/verse-atlas';
+import {EXPANSION_BOUNDS} from '../../../lib/troo-world/verse-expansion';
+import type {Point} from '../../../lib/troo-world/district-layout';
+const button='rounded-lg border border-cyan-700/70 bg-slate-950/85 px-3 py-2 text-sm font-semibold text-cyan-50 hover:border-cyan-300 disabled:opacity-40';
+const tileTemplate=process.env.NEXT_PUBLIC_TROO_MAP_TILE_URL||'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+export default function VerseWorldAtlas({canEdit,storageKey,position}:{canEdit:boolean;storageKey?:string;position:Point}){
+ const [anchor,setAnchor]=useState(DEFAULT_WORLD_ANCHOR),[center,setCenter]=useState(DEFAULT_WORLD_ANCHOR),[zoom,setZoom]=useState(7),[size,setSize]=useState({width:640,height:350});
+ const [placing,setPlacing]=useState(false),[draft,setDraft]=useState<GeoPoint|null>(null),[notice,setNotice]=useState(''),[tileError,setTileError]=useState(false);
+ const container=useRef<HTMLDivElement>(null),gesture=useRef<{x:number;y:number;pointer:number}|null>(null);
+ const key=storageKey?ATLAS_KEY+':'+storageKey:undefined;
+ useEffect(()=>{if(!key)return;try{const value=JSON.parse(localStorage.getItem(key)??'null');if(validGeo(value)){setAnchor(value);setCenter(value);}}catch{}},[key]);
+ useEffect(()=>{if(!container.current)return;const observer=new ResizeObserver(([entry])=>setSize({width:Math.min(1400,Math.round(entry.contentRect.width)),height:Math.min(650,Math.round(entry.contentRect.height))}));observer.observe(container.current);return()=>observer.disconnect();},[]);
+ const cp=projectGeo(center,zoom),pixel=(p:GeoPoint)=>{const v=projectGeo(p,zoom),world=256*2**zoom,dx=((v.x-cp.x+world/2)%world+world)%world-world/2;return{x:dx+size.width/2,y:v.y-cp.y+size.height/2};};
+ const marker=pixel(anchor),visitor=pixel(localToGeo(anchor,position)),nw=pixel(localToGeo(anchor,{x:EXPANSION_BOUNDS.minX,z:EXPANSION_BOUNDS.minZ})),se=pixel(localToGeo(anchor,{x:EXPANSION_BOUNDS.maxX,z:EXPANSION_BOUNDS.maxZ}));
+ function pan(x:number,y:number){setTileError(false);setCenter(unprojectGeo(cp.x+x,cp.y+y,zoom));}
+ function changeZoom(delta:number){setTileError(false);setZoom(z=>Math.max(3,Math.min(17,z+delta)));}
+ function save(){if(!canEdit||!draft||!validGeo(draft)||!key)return;try{localStorage.setItem(key,JSON.stringify(draft));setAnchor(draft);setCenter(draft);setDraft(null);setPlacing(false);setNotice('Virtual city location saved in this browser.');}catch{setNotice('Location could not be saved.');}}
+ const proposed=draft&&pixel(draft);
+ return <section className="space-y-3">
+  <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold text-cyan-100">World atlas</h3><p className="text-xs text-slate-300">TROO-VERSE is a fictional city overlay. Real roads are geographic context, not drivable 3D terrain yet.</p></div><button className={button} onClick={()=>{setCenter(anchor);setZoom(15);setTileError(false);}}>Locate TROO-VERSE</button></div>
+  <div ref={container} className="relative h-[min(46svh,420px)] min-h-[245px] touch-none overflow-hidden rounded-xl border border-cyan-900 bg-[#172735] cursor-grab active:cursor-grabbing" aria-label="Interactive geographic world map" onPointerDown={e=>{if(e.button!==0)return;gesture.current={x:e.clientX,y:e.clientY,pointer:e.pointerId};e.currentTarget.setPointerCapture(e.pointerId);}} onPointerCancel={()=>gesture.current=null} onPointerUp={e=>{const g=gesture.current;gesture.current=null;if(!g||g.pointer!==e.pointerId)return;const dx=e.clientX-g.x,dy=e.clientY-g.y;if(Math.hypot(dx,dy)>5){pan(-dx,-dy);return;}if(placing&&canEdit){const r=e.currentTarget.getBoundingClientRect();setDraft(unprojectGeo(cp.x+e.clientX-r.left-size.width/2,cp.y+e.clientY-r.top-size.height/2,zoom));}}}>
+   {visibleTiles(center,zoom,size.width,size.height).map(t=><img key={t.key} draggable={false} alt="" className="pointer-events-none absolute max-w-none select-none" style={{left:t.x,top:t.y,width:256,height:256,filter:'brightness(.76) saturate(.8)'}} src={tileTemplate.replace('{z}',String(zoom)).replace('{x}',String(t.tileX)).replace('{y}',String(t.tileY))} referrerPolicy="strict-origin-when-cross-origin" onError={()=>setTileError(true)}/>)}
+   <div className="pointer-events-none absolute border-2 border-cyan-200 bg-cyan-400/25" style={{left:nw.x,top:nw.y,width:Math.max(2,se.x-nw.x),height:Math.max(2,se.y-nw.y)}}/>
+   <div className="pointer-events-none absolute -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-xl border border-cyan-300 bg-[#071b2d]/95 px-2 py-1 text-xs font-bold text-cyan-100 shadow-lg" style={{left:marker.x,top:marker.y}}>◆ TROO-VERSE</div>
+   <span className="pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-300 ring-1 ring-white" style={{left:visitor.x,top:visitor.y}}/>
+   {proposed&&<span className="pointer-events-none absolute -translate-x-1/2 -translate-y-full rounded-lg bg-violet-800 px-2 py-1 text-xs text-white" style={{left:proposed.x,top:proposed.y}}>New anchor</span>}
+   <div className="absolute right-2 top-2 flex flex-col gap-1" onPointerDown={e=>e.stopPropagation()} onPointerUp={e=>e.stopPropagation()}><button className={button} aria-label="Zoom in" onClick={()=>changeZoom(1)}>+</button><button className={button} aria-label="Zoom out" onClick={()=>changeZoom(-1)}>−</button><button className={button} aria-label="Pan north" onClick={()=>pan(0,-130)}>↑</button><button className={button} aria-label="Pan south" onClick={()=>pan(0,130)}>↓</button><button className={button} aria-label="Pan west" onClick={()=>pan(-130,0)}>←</button><button className={button} aria-label="Pan east" onClick={()=>pan(130,0)}>→</button></div>
+   <div className="absolute bottom-1 right-1 rounded bg-white/90 px-1.5 py-0.5 text-[10px] text-slate-900" onPointerDown={e=>e.stopPropagation()}><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline">© OpenStreetMap contributors</a></div>
+  </div>
+  <p className="text-xs text-slate-300">Anchor: {anchor.lat.toFixed(5)}°, {anchor.lon.toFixed(5)}° · {anchor.lat===DEFAULT_WORLD_ANCHOR.lat&&anchor.lon===DEFAULT_WORLD_ANCHOR.lon?'Provisional Georgia location':'Virtual map placement'} · <a className="underline" href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noreferrer">Report map issue</a></p>
+  {tileError&&<p role="status" className="text-xs text-amber-200">Map imagery is temporarily unavailable. The local navigation map continues to work.</p>}
+  {canEdit&&key&&<div className="flex flex-wrap items-center gap-2"><button className={button} aria-pressed={placing} onClick={()=>{setPlacing(!placing);setDraft(null);}}>{placing?'Cancel placement':'Choose city location'}</button>{placing&&<><span className="text-xs text-slate-200">Pan/zoom and select a geographic point.</span>{draft&&<button className="rounded-lg bg-cyan-300 px-3 py-2 text-sm font-bold text-slate-950" onClick={save}>Save location</button>}</>}{notice&&<p role="status" className="text-xs text-cyan-200">{notice}</p>}</div>}
+ </section>;
+}

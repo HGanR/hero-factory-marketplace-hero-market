@@ -4,11 +4,11 @@ import {ROAD_RECTS,placementRect,baseAsset,intersects,findPlacement,transformPoi
 import type {Point} from '../../../lib/troo-world/district-layout';
 import type {BuildingNames} from '../../../lib/troo-world/district-plan';
 const B=EXPANSION_BOUNDS, W=B.maxX-B.minX,H=B.maxZ-B.minZ;
-export default function VerseLayoutMap({layout,selected,names,position,heading=0,onSelect,onPlace,route}:{layout:VerseLayout;selected:string;names?:BuildingNames;position?:Point;heading?:number;onSelect:(id:string)=>void;onPlace?:(p:Point)=>void;route?:readonly Point[]}){
+export default function VerseLayoutMap({layout,selected,names,position,heading=0,onSelect,onPlace,onPin,pin,route}:{layout:VerseLayout;selected:string;names?:BuildingNames;position?:Point;heading?:number;onSelect:(id:string)=>void;onPlace?:(p:Point)=>void;onPin?:(p:Point)=>void;pin?:Point;route?:readonly Point[]}){
  const airport=findPlacement(layout,'airport'),aircraft=transformPoint(AIRPORT_VIEWING_APRON,airport);
  return <svg viewBox={`${B.minX-7} ${B.minZ-7} ${W+14} ${H+14}`} className="w-full max-h-[760px] rounded-xl bg-[#101e29]" aria-label="North-up TROO-VERSE layout" role="group" onClick={e=>{
-  if(!onPlace)return;const svg=e.currentTarget,matrix=svg.getScreenCTM();if(!matrix)return;
-  const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse());onPlace({x:Math.round(p.x*2)/2,z:Math.round(p.y*2)/2});
+  if(!onPlace&&!onPin)return;const svg=e.currentTarget,matrix=svg.getScreenCTM();if(!matrix)return;
+  const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse());(onPlace??onPin)?.({x:Math.round(p.x*2)/2,z:Math.round(p.y*2)/2});
  }}>
   <rect x={B.minX} y={B.minZ} width={W} height={H} rx="2" fill="#344740"/>
   {PARCELS.map(p=><rect key={p.id} x={p.x-p.w/2} y={p.z-p.d/2} width={p.w} height={p.d} rx="1" fill={p.model?'#566960':p.kind==='member'?'#806f4a':'#526572'} stroke="#8aaca1" strokeWidth=".4" strokeDasharray={p.model?undefined:'2 2'}/>)}
@@ -25,6 +25,7 @@ export default function VerseLayoutMap({layout,selected,names,position,heading=0
   <g pointerEvents="none">{Object.entries(AIRPORT_DROPOFFS).map(([id,b])=><g key={id}><rect x={b.x-b.w/2} y={b.z-b.d/2} width={b.w} height={b.d} rx=".8" fill="#30515b" stroke="#9ce8e1" strokeWidth=".8"/><text x={b.stop.x} y={b.stop.z+1.7} textAnchor="middle" fontSize="4.5" fontWeight="700" fill="#f0ffff">P</text><title>{id==='terminal'?'Airport terminal drop-off':'Helicopter drop-off'}</title></g>)}</g>
   {route&&route.length>0&&<polyline points={route.map(p=>p.x+','+p.z).join(' ')} fill="none" stroke="#40f5cf" strokeWidth="2.1" strokeLinejoin="round" pointerEvents="none"/>}
   <text x="0" y={B.minZ+5} fill="#edf7f8" fontSize="5" textAnchor="middle">NORTH ↑</text>
+  {pin&&<g pointerEvents="none"><circle cx={pin.x} cy={pin.z} r="4.5" fill="#e54da9" stroke="#fff" strokeWidth="1"/><path d={`M${pin.x} ${pin.z+3}v5`} stroke="#ff9dd5" strokeWidth="2"/><title>Selected road pin</title></g>}
   {position&&<g pointerEvents="none"><circle cx={position.x} cy={position.z} r="2.7" fill="#ffce7b" stroke="#fff" strokeWidth=".7"/><path d={`M${position.x} ${position.z}l${-Math.sin(heading)*5} ${-Math.cos(heading)*5}`} stroke="#fff" strokeWidth="1"/></g>}
  </svg>
 }

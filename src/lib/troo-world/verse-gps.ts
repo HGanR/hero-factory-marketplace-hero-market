@@ -1,5 +1,5 @@
 import type {Point} from './district-layout';
-import {ROAD_SPECS,VERSE_ASSETS,baseAsset,findPlacement,type VerseLayout} from './verse-layout';
+import {ROAD_SPECS,VERSE_ASSETS,baseAsset,findPlacement,streetDefinitions,streetName,type VerseLayout} from './verse-layout';
 import {assetArrival,canWalkVerse,verseSolids} from './verse-navigation';
 import {canDriveAt,vehicleExit,type VehicleState} from './verse-vehicle';
 import {AIRPORT_DROPOFFS,AIRPORT_HELIPAD} from './verse-expansion';
@@ -123,3 +123,20 @@ export function routeToBuilding(car:VehicleState,id:string,layout:VerseLayout,na
  }
  return null;
 }
+
+export const MAP_PIN_DESTINATION='map-pin';
+/** Map clicks are projected onto the actual drivable graph, never onto a building
+ * or a remote geographic road. Stop must have a collision-free pedestrian exit. */
+export function routeToPin(car:VehicleState,pin:Point,layout:VerseLayout):GPSRoute|null{
+ if(!canDriveAt(car)||!Number.isFinite(pin.x)||!Number.isFinite(pin.z))return null;
+ const score=(a:{s:Street;p:Point})=>dist(car,a.p)+8*Math.abs(Math.sin(car.yaw-(a.s.axis==='x'?Math.PI/2:0)));
+ const starts=axes.map(s=>({s,p:projection(s,car)})).filter(a=>safeOn(a.s,a.p)&&dist(car,a.p)<=8).sort((a,b)=>score(a)-score(b));
+ const ends=axes.map(s=>({s,p:projection(s,pin)})).filter(a=>dist(pin,a.p)<=20&&safeOn(a.s,a.p)&&vehicleExit({...a.p,yaw:a.s.axis==='x'?Math.PI/2:0,speed:0,steer:0},layout)).sort((a,b)=>dist(pin,a.p)-dist(pin,b.p));
+ for(const end of ends.slice(0,3))for(const start of starts.slice(0,3)){
+  const points=path(start,end);if(!points)continue;const stop=end.p,arrival=vehicleExit({...stop,yaw:end.s.axis==='x'?Math.PI/2:0,speed:0,steer:0},layout)!;
+  const distance=points.reduce((sum,p,i)=>sum+(i?dist(points[i-1],p):0),dist(car,start.p));
+  return{id:MAP_PIN_DESTINATION,name:'Map pin · '+streetLabel(layout,end.s),points,distance,arrival,stop,instruction:dist(car,stop)<5?'Arrived · stop and exit':'Follow the highlighted route · '+Math.round(distance)+' m'};
+ }
+ return null;
+}
+function streetLabel(layout:VerseLayout,s:Street){const id=s.axis+':'+s.fixed;return streetName(layout,streetDefinitions().find(a=>a.id===id)??{...s,id,name:'Road '+s.fixed});}
