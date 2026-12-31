@@ -4,7 +4,7 @@ import {AIRPORT_VIEWING_APRON,AIRPORT_DROPOFFS,AIRPORT_HELIPAD,HELIPAD_SUPPORT_B
 import {placementMatrix,type DistrictMaps} from './district-scene';
 import {findPlacement,placementRect,LANDMARK_IDS,ROAD_RECTS,ROAD_SPECS,streetDefinitions,streetName,STREET_SOLIDS,inside,type VerseLayout} from '../../../lib/troo-world/verse-layout';
 import {buildingWalkway} from '../../../lib/troo-world/verse-navigation';
-export type PreviewSession={dispose:()=>void;updateView:(x:number,z:number,overview:boolean)=>boolean};
+export type PreviewSession={dispose:()=>void;updateView:(x:number,z:number,overview:boolean)=>boolean;updateCoast:(day:number,sky:THREE.Color,time:number)=>void};
 const check=(signal:AbortSignal)=>{if(signal.aborted)throw Error('Review cancelled.');};
 async function readAsset(url:string,signal:AbortSignal,budget:number){
  const response=await fetch(url,{signal,redirect:'error'});
@@ -33,16 +33,15 @@ export function enhanceBuildingLighting(model:THREE.Object3D){
    seen.add(m);
    const name=m.name.toLowerCase();
    if(/glass|glazing/.test(name)&&!m.transparent&&m.emissive.getHex()===0){
-    m.emissive.set('#254b62');m.emissiveIntensity=.24;m.emissiveMap=m.map;m.userData.trooArchitecturalGlazing=true;continue;
+    m.emissive.set('#254b62');m.emissiveIntensity=.18;m.emissiveMap=m.map;m.userData.trooArchitecturalGlazing=true;continue;
    }
    if(m.emissive.getHex()===0)continue;
-   if(/sign|letter|display|emblem|glass|glazing|water/.test(name))continue;
-   const recessed=/warm|ceiling luminaires|ivory light|lobby amber|lobby violet/.test(name);
-   const piping=/neon|(^|[ _])led(\.|$)|(^|[ _])cyan(\.|$)|(^|[ _])pink(\.|$)|electric cyan|royal violet|cyan spectrum|champagne spectrum|luminous|violet light|pink light|v4 trace|v4 lavender/.test(name);
-   if(!recessed&&!piping)continue;
-   // Keep each asset's existing gold, cyan, magenta or violet identity.
-   // Already-bright original fixtures are never dimmed.
-   m.emissiveIntensity=Math.max(m.emissiveIntensity,recessed?1.6:2.7);
+   // Preserve authored hues and maps; cap potentially overexposed signs and trims.
+   const sign=/sign|letter|display|emblem|logo|text/.test(name);
+   const glass=/glass|glazing/.test(name);
+   m.emissiveIntensity=Math.min(m.emissiveIntensity,sign?.48:glass?.55:1.05);
+   m.userData.trooArchitecturalCap=sign?.60:glass?.85:1.25;
+
   }
  });
 }
@@ -281,28 +280,13 @@ export function addStreetFurniture(group:THREE.Group,layout:VerseLayout){
  // Baked radial pools provide illuminated roadway and pavement with no dynamic
  // point lights or costly realtime shadow pass. Runtime opacity follows local time.
  const size=64,pixels=new Uint8Array(size*size*4);for(let y=0;y<size;y++)for(let x=0;x<size;x++){const i=(y*size+x)*4,r=Math.hypot((x+.5)/size*2-1,(y+.5)/size*2-1);pixels.set([255,224,162,Math.round(255*Math.max(0,1-r)**1.4)],i);}
- const tex=new THREE.DataTexture(pixels,size,size);tex.needsUpdate=true;tex.colorSpace=THREE.SRGBColorSpace;tex.minFilter=THREE.LinearFilter;tex.magFilter=THREE.LinearFilter;
- const poolPoints=[...lampPosts.map(([x,,z])=>[x,.031,z]),...[-1,1].flatMap(side=>[-65,-45,-24,-1,20,43,65].map(z=>[side*5.6,.031,z]))];
+ const tex=new THREE.DataTexture(pixels,size,size);tex.needsUpdate=true;tex.colorSpace=THREE.SRGBColorSpace;tex.generateMipmaps=true;tex.minFilter=THREE.LinearMipmapLinearFilter;tex.magFilter=THREE.LinearFilter;
+ const poolPoints=[...lampPosts.map(([x,,z])=>[x,.055,z]),...[-1,1].flatMap(side=>[-65,-45,-24,-1,20,43,65].map(z=>[side*5.6,.055,z]))];
  const poolGeo=new THREE.PlaneGeometry(15,18);poolGeo.rotateX(-Math.PI/2);
- const pools=airportInstances(group,'TROO street light pools',poolGeo,new THREE.MeshBasicMaterial({map:tex,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,polygonOffset:true,polygonOffsetFactor:-2}),poolPoints);pools.visible=false;pools.renderOrder=3;
- // A fixed-size light pool follows the nearest existing fixtures rather than allocating
- // one realtime light per lamp. Actual lights illuminate vertical surfaces as well as roads.
- const lamps=poolPoints.map(([x,,z])=>({x,z}));
- const airport=findPlacement(layout,'airport');if(airport.enabled){lamps.push({x:airport.x,z:airport.z+34},{x:airport.x+12,z:airport.z+34});}lamps.push({x:AIRPORT_HELIPAD.x,z:AIRPORT_HELIPAD.z+9});const lights=Array.from({length:3},(_,i)=>{
-  const l=new THREE.PointLight('#ffe4bd',0,23,2);l.name='TROO local street illumination '+i;l.userData.nightIntensity=170;group.add(l);return l;
- });
- // Keep shader light count fixed. A slot fades to zero before moving to another fixture.
- const slots=lights.map(()=>({index:-1,weight:0}));let previous=performance.now();
- return (x:number,z:number,overview:boolean)=>{
-  const now=performance.now(),dt=Math.min(.1,Math.max(.016,(now-previous)/1000));previous=now;
-  const nearest=lamps.map((p,index)=>({...p,index,d:Math.hypot(p.x-x,p.z-z)})).sort((a,b)=>a.d-b.d);
-  const desired=new Set(overview?[]:nearest.slice(0,3).filter(p=>p.d<44).map(p=>p.index));
-  for(const slot of slots){if(slot.index>=0&&!desired.has(slot.index))slot.weight=Math.max(0,slot.weight-dt*3);if(slot.weight===0&&!desired.has(slot.index))slot.index=-1;}
-  for(const p of nearest){if(!desired.has(p.index)||slots.some(s=>s.index===p.index))continue;const slot=slots.find(s=>s.index<0);if(slot)slot.index=p.index;}
-  lights.forEach((l,i)=>{const slot=slots[i];if(slot.index>=0){const p=lamps[slot.index];l.position.set(p.x,5.35,p.z);if(desired.has(slot.index))slot.weight=Math.min(1,slot.weight+dt*3);const d=Math.hypot(p.x-x,p.z-z);l.userData.streetWeight=slot.weight*Math.max(0,Math.min(1,(44-d)/12));}else l.userData.streetWeight=0;
-   l.intensity=(l.userData.streetNight??0)*l.userData.streetWeight;l.visible=true;});
-  return slots.some(s=>s.index>=0&&(desired.has(s.index)?s.weight<1:s.weight>0));
- };
+ const pools=airportInstances(group,'TROO street light pools',poolGeo,new THREE.MeshBasicMaterial({map:tex,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,polygonOffset:false}),poolPoints);pools.visible=false;pools.renderOrder=3;
+ // Stable baked pools remain at the actual lamp positions, in every camera mode.
+ // Do not recycle point lights or change shader light counts as the camera moves.
+ return (_x:number,_z:number,_overview:boolean)=>false;
 
 }
 /** Landmark exteriors: school and LLC reproduce the existing procedural facade dimensions
@@ -325,12 +309,122 @@ export async function landmarkExterior(id:string,signal:AbortSignal,loader=new G
   airportSign(model,'Veritas school sign','VERITAS EDUCATION','SCHOOL OF VERITAS',0,12.9,11.1,13,2.2);
   model.scale.setScalar(.74);
  }else if(id==='troothhurtz'){
-  const frame=mat('#1a1a2a',.38,.5),glass=mat('#387992',.19,.5),accent=light('#66c9ff');
-  box('LLC foundation',0,.18,0,15.5,.36,12.5,frame);box('LLC recessed glazing',0,4.25,0,13.85,8.5,10.85,glass);
-  for(const y of [.4,4.2,8.4]){box('LLC floor band',0,y,0,14.5,.28,11.5,frame);for(const sign of [-1,1]){box('LLC cyan edge',0,y+.19,sign*5.78,14.5,.10,.09,accent);box('LLC cyan edge',sign*7.28,y+.19,0,.09,.10,11.5,accent);}}
-  for(const side of [-1,1])for(const y of [2.2,6.3]){for(const x of [-7,-3.5,0,3.5,7])box('LLC facade mullion',x,y,side*5.55,.16,3.9,.16,frame);for(const z of [-5.5,-2.75,0,2.75,5.5])box('LLC side mullion',side*7.05,y,z,.16,3.9,.16,frame);}
-  box('LLC roof',0,8.55,0,14.5,.3,11.5,frame);
-  airportSign(model,'TROOTHHERTZ LLC sign','TROOTHHERTZ LLC','EXECUTIVE OFFICES',0,4.85,5.84,12,1.15);
+  // Exact box transforms and material colours extracted from the existing
+  // TroothhertzTower ExteriorShell (W=14, D=11, FH=4.2); keep transparent facade.
+  const parts:[number[],number[],number,number][]=[
+ [[0,-0.25,0],[16,0.5,13],1710618,1],
+ [[-6.85,2.1,-5.5],[0.15,4.2,0.15],1710634,1],
+ [[-3.5,2.1,-5.5],[0.15,4.2,0.15],1710634,1],
+ [[0,2.1,-5.5],[0.15,4.2,0.15],1710634,1],
+ [[3.5,2.1,-5.5],[0.15,4.2,0.15],1710634,1],
+ [[6.85,2.1,-5.5],[0.15,4.2,0.15],1710634,1],
+ [[0,4.1000000000000005,-5.5],[14,0.12,0.15],1710634,1],
+ [[0,0.1,-5.5],[14,0.12,0.15],1710634,1],
+ [[-5.25,2.1,-5.48],[3.3,3.9000000000000004,0.06],8969727,0.2],
+ [[-1.75,2.1,-5.48],[3.3,3.9000000000000004,0.06],8969727,0.2],
+ [[1.75,2.1,-5.48],[3.3,3.9000000000000004,0.06],8969727,0.2],
+ [[5.25,2.1,-5.48],[3.3,3.9000000000000004,0.06],8969727,0.2],
+ [[-7,2.1,-5.35],[0.15,4.2,0.15],1710634,1],
+ [[-7,2.1,-2.75],[0.15,4.2,0.15],1710634,1],
+ [[-7,2.1,0],[0.15,4.2,0.15],1710634,1],
+ [[-7,2.1,2.75],[0.15,4.2,0.15],1710634,1],
+ [[-7,2.1,5.35],[0.15,4.2,0.15],1710634,1],
+ [[-7,4.1000000000000005,0],[0.15,0.12,11],1710634,1],
+ [[-7,0.1,0],[0.15,0.12,11],1710634,1],
+ [[-6.98,2.1,-4.125],[0.06,3.9000000000000004,2.55],8969727,0.2],
+ [[-6.98,2.1,-1.375],[0.06,3.9000000000000004,2.55],8969727,0.2],
+ [[-6.98,2.1,1.375],[0.06,3.9000000000000004,2.55],8969727,0.2],
+ [[-6.98,2.1,4.125],[0.06,3.9000000000000004,2.55],8969727,0.2],
+ [[7,0.5,0],[0.25,1,11],1710634,1],
+ [[7,3.9000000000000004,0],[0.25,0.6,11],1710634,1],
+ [[7,2.1,-2.5],[0.12,2.6,1.8],1710634,1],
+ [[7,2.1,-2.5],[0.08,2.4000000000000004,1.6],8969727,0.35],
+ [[7,2.1,0],[0.12,2.6,1.8],1710634,1],
+ [[7,2.1,0],[0.08,2.4000000000000004,1.6],8969727,0.35],
+ [[7,2.1,2.5],[0.12,2.6,1.8],1710634,1],
+ [[7,2.1,2.5],[0.08,2.4000000000000004,1.6],8969727,0.35],
+ [[7,2.1,-3.75],[0.25,4.2,0.5],1710634,1],
+ [[7,2.1,-1.25],[0.25,4.2,0.5],1710634,1],
+ [[7,2.1,1.25],[0.25,4.2,0.5],1710634,1],
+ [[7,2.1,3.75],[0.25,4.2,0.5],1710634,1],
+ [[-4.5,2.1,5.5],[4,4.2,0.12],8969727,0.35],
+ [[4.5,2.1,5.5],[4,4.2,0.12],8969727,0.35],
+ [[0,3.9000000000000004,5.5],[3,0.6,0.14],1710634,1],
+ [[-1.4,1.6800000000000002,5.5],[0.15,3.3600000000000003,0.14],1710634,1],
+ [[1.4,1.6800000000000002,5.5],[0.15,3.3600000000000003,0.14],1710634,1],
+ [[-0.65,1.596,5.5],[1.1,3.192,0.08],4491468,0.6],
+ [[0.65,1.596,5.5],[1.1,3.192,0.08],4491468,0.6],
+ [[-7.05,0.6,4],[0.3,0.08,2.2],4491468,1],
+ [[-7.05,1.15,4],[0.3,0.08,2.2],4491468,1],
+ [[-7.05,1.7000000000000002,4],[0.3,0.08,2.2],4491468,1],
+ [[-7.05,2.25,4],[0.3,0.08,2.2],4491468,1],
+ [[-7.05,2.8000000000000003,4],[0.3,0.08,2.2],4491468,1],
+ [[-7.05,3.35,4],[0.3,0.08,2.2],4491468,1],
+ [[-6.85,6.300000000000001,-5.5],[0.15,4.2,0.15],1710634,1],
+ [[-3.5,6.300000000000001,-5.5],[0.15,4.2,0.15],1710634,1],
+ [[0,6.300000000000001,-5.5],[0.15,4.2,0.15],1710634,1],
+ [[3.5,6.300000000000001,-5.5],[0.15,4.2,0.15],1710634,1],
+ [[6.85,6.300000000000001,-5.5],[0.15,4.2,0.15],1710634,1],
+ [[0,8.3,-5.5],[14,0.12,0.15],1710634,1],
+ [[0,4.3,-5.5],[14,0.12,0.15],1710634,1],
+ [[-5.25,6.300000000000001,-5.48],[3.3,3.9000000000000004,0.06],8969727,0.2],
+ [[-1.75,6.300000000000001,-5.48],[3.3,3.9000000000000004,0.06],8969727,0.2],
+ [[1.75,6.300000000000001,-5.48],[3.3,3.9000000000000004,0.06],8969727,0.2],
+ [[5.25,6.300000000000001,-5.48],[3.3,3.9000000000000004,0.06],8969727,0.2],
+ [[-7,6.300000000000001,-5.35],[0.15,4.2,0.15],1710634,1],
+ [[-7,6.300000000000001,-2.75],[0.15,4.2,0.15],1710634,1],
+ [[-7,6.300000000000001,0],[0.15,4.2,0.15],1710634,1],
+ [[-7,6.300000000000001,2.75],[0.15,4.2,0.15],1710634,1],
+ [[-7,6.300000000000001,5.35],[0.15,4.2,0.15],1710634,1],
+ [[-7,8.3,0],[0.15,0.12,11],1710634,1],
+ [[-7,4.3,0],[0.15,0.12,11],1710634,1],
+ [[-6.98,6.300000000000001,-4.125],[0.06,3.9000000000000004,2.55],8969727,0.2],
+ [[-6.98,6.300000000000001,-1.375],[0.06,3.9000000000000004,2.55],8969727,0.2],
+ [[-6.98,6.300000000000001,1.375],[0.06,3.9000000000000004,2.55],8969727,0.2],
+ [[-6.98,6.300000000000001,4.125],[0.06,3.9000000000000004,2.55],8969727,0.2],
+ [[7,4.7,0],[0.25,1,11],1710634,1],
+ [[7,8.1,0],[0.25,0.6,11],1710634,1],
+ [[7,6.300000000000001,-2.5],[0.12,2.6,1.8],1710634,1],
+ [[7,6.300000000000001,-2.5],[0.08,2.4000000000000004,1.6],8969727,0.35],
+ [[7,6.300000000000001,0],[0.12,2.6,1.8],1710634,1],
+ [[7,6.300000000000001,0],[0.08,2.4000000000000004,1.6],8969727,0.35],
+ [[7,6.300000000000001,2.5],[0.12,2.6,1.8],1710634,1],
+ [[7,6.300000000000001,2.5],[0.08,2.4000000000000004,1.6],8969727,0.35],
+ [[7,6.300000000000001,-3.75],[0.25,4.2,0.5],1710634,1],
+ [[7,6.300000000000001,-1.25],[0.25,4.2,0.5],1710634,1],
+ [[7,6.300000000000001,1.25],[0.25,4.2,0.5],1710634,1],
+ [[7,6.300000000000001,3.75],[0.25,4.2,0.5],1710634,1],
+ [[-4,6.300000000000001,5.5],[3.6,3.9000000000000004,0.12],8969727,0.35],
+ [[0,6.300000000000001,5.5],[3.6,3.9000000000000004,0.12],8969727,0.35],
+ [[4,6.300000000000001,5.5],[3.6,3.9000000000000004,0.12],8969727,0.35],
+ [[0,5.46,5.5],[14,0.1,0.14],1710634,1],
+ [[0,6.930000000000001,5.5],[14,0.1,0.14],1710634,1],
+ [[-3.4,6.300000000000001,5.5],[0.12,4.2,0.14],1710634,1],
+ [[0.20000000000000018,6.300000000000001,5.5],[0.12,4.2,0.14],1710634,1],
+ [[3.4,6.300000000000001,5.5],[0.12,4.2,0.14],1710634,1],
+ [[0,8.55,0],[14.5,0.3,11.5],1710634,1],
+ [[0,8.9,-5.5],[14.5,0.7,0.3],1710634,1],
+ [[0,8.9,5.5],[14.5,0.7,0.3],1710634,1],
+ [[-7,8.9,0],[0.3,0.7,11.5],1710634,1],
+ [[7,8.9,0],[0.3,0.7,11.5],1710634,1],
+ [[-3,8.950000000000001,0],[1.2,0.6,1.2],1710618,1],
+ [[3,8.950000000000001,0],[1.2,0.6,1.2],1710618,1],
+ [[0,4.2,0],[14,0.2,11],1118481,1],
+ [[-7,4.2,-5.5],[0.4,8.700000000000001,0.4],526344,1],
+ [[-7,4.2,5.5],[0.4,8.700000000000001,0.4],526344,1],
+ [[7,4.2,-5.5],[0.4,8.700000000000001,0.4],526344,1],
+ [[7,4.2,5.5],[0.4,8.700000000000001,0.4],526344,1]
+  ];
+  const officeMats=new Map<string,THREE.Material>();
+  for(const [pos,size,color,opacity] of parts){
+   const key=color+':'+opacity;let material=officeMats.get(key);
+   if(!material){material=new THREE.MeshStandardMaterial({color,roughness:opacity<1?.22:.48,metalness:opacity<1?.15:.12,transparent:opacity<1,opacity,depthWrite:opacity===1,side:THREE.FrontSide});officeMats.set(key,material);}
+   box('Original LLC '+(opacity<1?'glazing':'shell'),pos[0],pos[1],pos[2],size[0],size[1],size[2],material);
+  }
+  // Visible interior floors and recessed lobbies behind the authored glazing.
+  const interior=mat('#252833'),warm=light('#ffe3b2');warm.emissiveIntensity=.45;
+  for(const y of [2.1,6.3]){box('Office interior core',0,y,-2,8,3.9,5,interior);box('Office recessed ceiling',0,y+1.75,0,10,.08,.18,warm);}
+  airportSign(model,'TROOTHHERTZ LLC sign','TROOTHHERTZ LLC','EXECUTIVE OFFICES',0,4.65,5.64,5.5,.7);
   model.scale.setScalar(1.95);
  }else{
   const data=await readAsset('/models/world-assets/stadium-elyseum.glb',signal,500000);check(signal);
@@ -341,15 +435,44 @@ export async function landmarkExterior(id:string,signal:AbortSignal,loader=new G
   const selected:THREE.Mesh[]=[];source.traverse(o=>{if((o as THREE.Mesh).isMesh&&/^(Bowl_Wall|Roof_Ring|TunnelArch_|Tunnel_|Floor$|Seating_Tier)/.test(o.name))selected.push(o as THREE.Mesh);});
   if(!selected.some(o=>o.name==='Bowl_Wall')||!selected.some(o=>o.name==='Roof_Ring')){resources(source).dispose();throw Error('Stadium exterior missing.');}
   let radius=0,wallTop=0;
-  for(const o of selected){const mesh=new THREE.Mesh(o.geometry.clone(),(o.material as THREE.Material).clone());mesh.name=o.name;mesh.applyMatrix4(o.matrixWorld);mesh.material.side=THREE.DoubleSide;model.add(mesh);
+  for(const o of selected){const mesh=new THREE.Mesh(o.geometry.clone(),(o.material as THREE.Material).clone());mesh.name=o.name;mesh.applyMatrix4(o.matrixWorld);mesh.material.side=THREE.DoubleSide;
+   if(o.name==='Bowl_Wall'||o.name==='Roof_Ring'){
+    // Same original shell has outward normals but reversed source index winding.
+    const geo=mesh.geometry,p=geo.getAttribute('position'),n=geo.getAttribute('normal'),idx=geo.index;
+    if(idx&&n){const a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3(),normal=new THREE.Vector3();for(let i=0;i<idx.count;i+=3){a.fromBufferAttribute(p,idx.getX(i));b.fromBufferAttribute(p,idx.getX(i+1));c.fromBufferAttribute(p,idx.getX(i+2));normal.fromBufferAttribute(n,idx.getX(i));const orientation=b.sub(a).cross(c.sub(a)).dot(normal);if(Math.abs(orientation)<1e-8)continue;if(orientation<0){for(let j=0;j<idx.count;j+=3){const v=idx.getX(j+1);idx.setX(j+1,idx.getX(j+2));idx.setX(j+2,v);}idx.needsUpdate=true;}break;}}
+    if(o.name==='Bowl_Wall'){const m=mesh.material as THREE.MeshStandardMaterial;m.color.set('#1746a5');m.emissive.set('#123dc4');m.emissiveIntensity=.32;mesh.material.side=THREE.FrontSide;}
+    else mesh.visible=false;
+   }
+   if(/^Tunnel|^Seating_Tier/.test(o.name))mesh.visible=false;
+   if(o.name==='Floor')(mesh.material as THREE.MeshStandardMaterial).color.set('#15212e');
+   model.add(mesh);
    if(o.name==='Bowl_Wall'||o.name==='Roof_Ring'){const p=o.geometry.getAttribute('position'),v=new THREE.Vector3();for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld);radius=Math.max(radius,Math.hypot(v.x,v.z));if(o.name==='Bowl_Wall')wallTop=Math.max(wallTop,v.y);}}}
   resources(source).dispose();
-  const ticker=new THREE.Mesh(new THREE.CylinderGeometry(radius+1.5,radius+1.5,4,96,1,true),new THREE.MeshBasicMaterial({color:'#10384f',toneMapped:false,side:THREE.DoubleSide}));ticker.name='Stadium exterior ticker';
-  if(typeof document!=='undefined'){const c=document.createElement('canvas');c.width=2048;c.height=128;const ctx=c.getContext('2d');if(ctx){ctx.fillStyle='#06182b';ctx.fillRect(0,0,c.width,c.height);ctx.font='bold 64px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#9df7ff';for(let i=0;i<4;i++)ctx.fillText('TROOTHHERTZ STADIUM',256+i*512,64,480);const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;tex.wrapS=THREE.RepeatWrapping;ticker.material.map=tex;ticker.material.color.set('#ffffff');}}
+  // Match current True Town renovation: navy oculus canopy, blue bowl,
+  // purple roof ring, alternating vertical facade lighting and four glass entrances.
+  const navy=mat('#102b40'),gold=mat('#c49e62',.38,.35),cyan=light('#54d9ff'),violet=light('#a66cff'),glazing=new THREE.MeshStandardMaterial({color:'#76b4bf',transparent:true,opacity:.55,depthWrite:false,roughness:.16});
+  cyan.emissiveIntensity=.65;violet.emissiveIntensity=.65;
+  const ring=(name:string,r:number,y:number,tube:number,m:THREE.Material)=>{const o=new THREE.Mesh(new THREE.TorusGeometry(r,tube,6,128),m);o.name=name;o.rotation.x=Math.PI/2;o.position.y=y;model.add(o);};
+  const canopy=new THREE.Mesh(new THREE.RingGeometry(32,72,128),navy);canopy.name='Stadium_Seating_Canopy';canopy.rotation.x=-Math.PI/2;canopy.position.y=36;navy.side=THREE.DoubleSide;model.add(canopy);
+  ring('Venue_Roof_Outer_Neon',72.25,36.12,.32,violet);ring('Venue_Blue_Band_Upper',72.24,wallTop-.18,.28,cyan);ring('Venue_Blue_Band_Lower',72.24,.18,.28,violet);ring('Venue_Oculus_Trim',32,35.8,.12,cyan);
+  for(let i=0;i<48;i++){const a=(i+.5)*Math.PI/24;const fin=box('Venue facade light',72.05*Math.sin(a),23,72.05*Math.cos(a),.42,16,.32,i%2?violet:cyan);fin.rotation.y=a;}
+  for(let q=0;q<4;q++){const door=new THREE.Group();door.name='Venue_Exterior_Doors_'+q;const a=q*Math.PI/2;door.rotation.y=a;door.position.set(Math.sin(a)*76,0,Math.cos(a)*76);model.add(door);
+   const part=(name:string,p:number[],size:number[],m:THREE.Material)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(...size as [number,number,number]),m);o.name=name;o.position.fromArray(p);door.add(o);};
+   part('Door header',[0,4.8,0],[8.8,.5,.8],gold);part('Door left jamb',[-4.15,2.4,0],[.4,4.8,.8],gold);part('Door right jamb',[4.15,2.4,0],[.4,4.8,.8],gold);
+   for(const side of [-1,1]){part('Glass door',[side*2,2.35,0],[3.85,4.5,.18],glazing);part('Exterior hall wall',[side*4.6,2.6,-4],[.3,5.2,8],navy);}
+   part('Hall canopy',[0,5.3,-4],[9.4,.3,8],navy);part('Door welcome trim',[0,5,.45],[7,.12,.1],cyan);
+  }
+  const arena=new THREE.Mesh(new THREE.CircleGeometry(28,96),mat('#263443'));arena.rotation.x=-Math.PI/2;arena.position.y=.25;arena.name='Venue arena floor';model.add(arena);
+  const stage=new THREE.Mesh(new THREE.CylinderGeometry(9,9,.9,96),mat('#19232f'));stage.position.y=.7;stage.name='Venue stage';model.add(stage);
+  // Outside-facing cylinder exactly follows the measured original shell, with
+  // 4096 px text, two repeats and an opaque readable dark-blue background.
+  const ticker=new THREE.Mesh(new THREE.CylinderGeometry(radius+1.5,radius+1.5,4,128,1,true),new THREE.MeshBasicMaterial({color:'#10384f',toneMapped:false,side:THREE.FrontSide,depthWrite:true}));ticker.name='Stadium exterior ticker';
+  if(typeof document!=='undefined'){const c=document.createElement('canvas');c.width=4096;c.height=64;const ctx=c.getContext('2d');if(ctx){ctx.fillStyle='#0a1628';ctx.fillRect(0,0,c.width,c.height);ctx.font='900 44px Arial Black, Arial, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#e6f6ff';for(let i=0;i<4;i++)ctx.fillText('TROOTHHERTZ STADIUM',512+i*1024,32,924);const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;tex.wrapS=THREE.RepeatWrapping;tex.repeat.set(2,1);tex.anisotropy=8;ticker.material.map=tex;ticker.material.color.set('#ffffff');}}
   ticker.position.y=wallTop-2;model.add(ticker);model.scale.setScalar(20.5/(radius+1.5));
+
  }
  if(id!=='stadium'){
-  const batches=new Map<string,THREE.Mesh[]>();for(const o of model.children){if(!(o instanceof THREE.Mesh)||!(o.geometry instanceof THREE.BoxGeometry))continue;const p=o.geometry.parameters,key=[o.name,(o.material as THREE.Material).uuid,p.width,p.height,p.depth].join(':');const batch=batches.get(key)??[];batch.push(o);batches.set(key,batch);}
+  const batches=new Map<string,THREE.Mesh[]>();for(const o of model.children){if(!(o instanceof THREE.Mesh)||!(o.geometry instanceof THREE.BoxGeometry)||(o.material as THREE.Material).transparent)continue;const p=o.geometry.parameters,key=[o.name,(o.material as THREE.Material).uuid,p.width,p.height,p.depth].join(':');const batch=batches.get(key)??[];batch.push(o);batches.set(key,batch);}
   for(const batch of batches.values()){if(batch.length<2)continue;const first=batch[0],mesh=new THREE.InstancedMesh(first.geometry,first.material,batch.length);mesh.name=first.name+' batch';batch.forEach((o,i)=>{o.updateMatrix();mesh.setMatrixAt(i,o.matrix);o.removeFromParent();if(o!==first)o.geometry.dispose();});mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();model.add(mesh);}
  }
  // Keep the exact parcel center and collision envelope in the same coordinate frame.
@@ -415,6 +538,52 @@ function addExpansionTerrain(group:THREE.Group,maps:DistrictMaps,layout:VerseLay
   const mesh=new THREE.Mesh(g,m);mesh.name=asphalt?'Unified Meridian asphalt':paving?'Unified Meridian paving':'City surface';group.add(mesh);
  }
 }
+/** Eastern waterfront, intentionally outside the current playable road boundary.
+ * One animated surface, procedural multi-scale waves/Fresnel, no reflection camera
+ * or third-party texture. A reserved causeway remains closed until the next district. */
+export function addCoastalFrontage(group:THREE.Group,maps:DistrictMaps){
+ const geometry=new THREE.PlaneGeometry(660,1120,100,160);geometry.rotateX(-Math.PI/2);
+ const material=new THREE.ShaderMaterial({
+  uniforms:{waveTime:{value:0},day:{value:0},skyColor:{value:new THREE.Color('#142749')}},
+  vertexShader:`uniform float waveTime; varying vec3 vWorld;
+   void main(){vec3 p=position;vec2 q=(modelMatrix*vec4(p,1.)).xz;
+    p.y+=.17*sin(q.x*.42+q.y*.13-waveTime*1.2)+.11*sin(q.x*.15-q.y*.53-waveTime*.9)+.055*sin(q.x*.92+q.y*.74-waveTime*1.6);
+    vWorld=(modelMatrix*vec4(p,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(vWorld,1.);}`,
+  fragmentShader:`uniform float waveTime,day;uniform vec3 skyColor;varying vec3 vWorld;
+   void main(){vec2 q=vWorld.xz;float a=q.x*.42+q.y*.13-waveTime*1.2,b=q.x*.15-q.y*.53-waveTime*.9,c=q.x*.92+q.y*.74-waveTime*1.6;
+    vec2 slope=vec2(.0714,.0221)*cos(a)+vec2(.0165,-.0583)*cos(b)+vec2(.0506,.0407)*cos(c);
+    slope+=vec2(.021,.013)*cos(q.x*3.1+q.y*2.3-waveTime*2.);
+    vec3 n=normalize(vec3(-slope.x,1.,-slope.y)),v=normalize(cameraPosition-vWorld);
+    float fresnel=.04+.70*pow(1.-clamp(dot(n,v),0.,1.),3.);
+    vec3 body=mix(vec3(.012,.055,.084),vec3(.032,.23,.25),day);
+    vec3 reflected=skyColor*(.8+.2*n.y);
+    float glint=pow(max(dot(reflect(-normalize(vec3(-.45,.5,.32)),n),v),0.),72.);
+    float shore=1.-smoothstep(0.,3.7,abs(q.x-213.+.58*sin(q.y*.31-waveTime*.65)));
+    float foam=shore*smoothstep(.28,.74,sin(q.y*1.6-waveTime*.9)*.5+.5);
+    vec3 col=mix(body,reflected,fresnel)+glint*mix(vec3(.13,.20,.34),vec3(.85,.74,.51),day)*.6+foam*mix(vec3(.13,.20,.24),vec3(.34,.49,.47),day)*.65;
+    gl_FragColor=vec4(col,1.);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+   }`
+ });
+ const water=new THREE.Mesh(geometry,material);water.name='TROO Atlantic animated waterfront';water.position.set(538,-.76,3);group.add(water);
+ const concrete=new THREE.MeshStandardMaterial({color:'#75828a',roughness:.9,map:maps.paving}),asphalt=new THREE.MeshStandardMaterial({color:'#62676a',roughness:.78,map:maps.asphalt}),metal=new THREE.MeshStandardMaterial({color:'#40525e',roughness:.5,metalness:.4}),paint=new THREE.MeshStandardMaterial({color:'#d9b556'});
+ const add=(name:string,w:number,h:number,d:number,x:number,y:number,z:number,m:THREE.Material)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.name=name;o.position.set(x,y,z);group.add(o);return o;};
+ add('Waterfront seawall',5,1.1,450,210,-.35,3,concrete);
+ add('Waterfront promenade',4,.15,450,208,.08,3,concrete);
+ // Future crossing at the existing South Avenue alignment. The barricade is beyond
+ // the existing playable road end; the city road graph remains unchanged.
+ add('Reserved Atlantic causeway deck',124,.7,12,266,-.34,98,concrete);
+ add('Reserved highway asphalt',124,.08,10,266,.045,98,asphalt);
+ for(const side of [-1,1]){add('Causeway safety parapet',124,.8,.35,266,.49,98+side*5.5,metal);add('Causeway edge line',124,.018,.09,266,.10,98+side*4.6,paint);}
+ for(let x=212;x<326;x+=9)add('Causeway center stripe',4,.016,.12,x,.10,98,paint);
+ for(let x=224;x<326;x+=20)add('Causeway structural pier',2.5,4,9,x,-2.4,98,concrete);
+ add('Future district construction closure',.42,1.2,12,205.2,.65,98,metal);
+ airportSign(group,'Future district road sign','ATLANTIC GATEWAY','FUTURE DISTRICT · ROAD CLOSED',204.7,2.65,98,7,1.45,-Math.PI/2);
+ // Opposite shore is only a reserved topographic silhouette, not navigable land.
+ add('Future district waterfront land',180,1.4,315,418,-.65,98,concrete);
+ return (day:number,sky:THREE.Color,time:number)=>{material.uniforms.waveTime.value=time;material.uniforms.day.value=day;material.uniforms.skyColor.value.copy(sky);};
+}
 /** Load the complete prepared expansion into the same scene BEFORE rendering.
  * Never start a second renderer or silently fall back to an empty district. */
 export async function attachPopulatedExpansion(scene:THREE.Scene,signal:AbortSignal,report:(message:string)=>void,maps:DistrictMaps,layout:VerseLayout):Promise<PreviewSession>{
@@ -453,10 +622,10 @@ export async function attachPopulatedExpansion(scene:THREE.Scene,signal:AbortSig
    const placement=findPlacement(layout,asset.id);model.applyMatrix4(placementMatrix(placement));models.push({model,bounds:placementRect(placement)});
   }
   for(const id of LANDMARK_IDS){const placement=findPlacement(layout,id);if(!placement.enabled)continue;report('Loading landmark · '+id);const model=await landmarkExterior(id,signal,loader);group.add(model);model.applyMatrix4(placementMatrix(placement));models.push({model,bounds:placementRect(placement)});}
-  check(signal);addExpansionTerrain(group,maps,layout);const updateStreetLightView=addStreetFurniture(group,layout);helipadSupport(group,maps);scene.add(group);
+  check(signal);addExpansionTerrain(group,maps,layout);const updateCoast=addCoastalFrontage(group,maps);const updateStreetLightView=addStreetFurniture(group,layout);helipadSupport(group,maps);scene.add(group);
   const sky=scene.getObjectByName('Atmospheric sky');if(sky)sky.scale.setScalar(4);
   const overviewFog=new THREE.Fog('#dfcbb0',260,700),streetFog=new THREE.Fog('#dfcbb0',118,180);scene.fog=overviewFog;
   report(enabled.length+' original model placements loaded together.');
-  return {dispose,updateView(x,z,overview){const transitioning=updateStreetLightView(x,z,overview);const ticker=group.getObjectByName('Stadium exterior ticker') as THREE.Mesh|undefined;const tickerMap=(ticker?.material as THREE.MeshBasicMaterial|undefined)?.map;if(tickerMap)tickerMap.offset.x=(performance.now()/30000)%1;for(const {model,bounds} of models){const dx=Math.max(0,bounds.minX-x,x-bounds.maxX),dz=Math.max(0,bounds.minZ-z,z-bounds.maxZ);model.visible=overview||Math.hypot(dx,dz)<180;}scene.fog=overview?overviewFog:streetFog;return transitioning;}};
+  return {dispose,updateCoast,updateView(x,z,overview){const transitioning=updateStreetLightView(x,z,overview);const ticker=group.getObjectByName('Stadium exterior ticker') as THREE.Mesh|undefined;const tickerMap=(ticker?.material as THREE.MeshBasicMaterial|undefined)?.map;if(tickerMap)tickerMap.offset.x=(performance.now()/30000)%1;for(const {model} of models)model.visible=true;scene.fog=overview?overviewFog:streetFog;return transitioning;}};
  }catch(e){dispose();throw e;}
 }

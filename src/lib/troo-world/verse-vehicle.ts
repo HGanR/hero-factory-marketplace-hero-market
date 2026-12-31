@@ -17,7 +17,7 @@ export function driverCameraPose(p:VehicleState){
  const x=p.x+eye.x*c+eye.z*s,z=p.z-eye.x*s+eye.z*c,y=eye.y+.02;
  return {x,y,z,targetX:x+8*s,targetY:y+8*eye.pitch,targetZ:z+8*c};
 }
-export const MAX_DRIVE_SPEED=10,MAX_TURN_SPEED=2.5;
+export const MAX_DRIVE_SPEED=10,MAX_BOOST_SPEED=17,MAX_TURN_SPEED=2.5;
 const body=(p:VehicleState)=>({...p,halfWidth:1.27,halfLength:3.02});
 export function vehicleFootprint(p:VehicleState){return bodyBounds(body(p));}
 const parkedRects=VERSE_PARKED_CARS.filter((_,i)=>i!==VEHICLE_START_INDEX).map(p=>vehicleFootprint({...p,yaw:0,speed:0,steer:0}));
@@ -33,10 +33,11 @@ export function canDriveAt(p:VehicleState,pedestrians:readonly Point[]=[],obstac
  });
 }
 const clamp=(v:number,a:number,b:number)=>Math.max(a,Math.min(b,v));
-export function stepVehicle(p:VehicleState,throttle:number,turn:number,dt:number,pedestrians:readonly Point[]=[],obstacles:readonly Rect[]=[]):VehicleState{
+export function stepVehicle(p:VehicleState,throttle:number,turn:number,dt:number,pedestrians:readonly Point[]=[],obstacles:readonly Rect[]=[],boost=false):VehicleState{
  if(!Number.isFinite(dt)||dt<=0||dt>.1||!Number.isFinite(throttle)||!Number.isFinite(turn)||!canDriveAt(p,pedestrians,obstacles))return {...p,speed:0};
  const force=clamp(throttle,-1,1),input=clamp(turn,-1,1),turning=Math.abs(input)>.15;
- let speed=force?clamp(p.speed+force*dt*(force<0?6:4),-3,MAX_DRIVE_SPEED):Math.sign(p.speed)*Math.max(0,Math.abs(p.speed)-2.4*dt);
+ const limit=boost&&!turning&&force>0?MAX_BOOST_SPEED:MAX_DRIVE_SPEED;
+ let speed=force?clamp(p.speed+force*dt*(force<0?6:boost&&!turning?7:4),-3,Math.max(limit,p.speed-5*dt)):Math.sign(p.speed)*Math.max(0,Math.abs(p.speed)-2.4*dt);
  // Keep regular road speed on straight segments; active steering smoothly brakes to
  // a walking-speed turn instead of fighting the collision boundary at 22 mph.
  if(turning){
@@ -45,7 +46,7 @@ export function stepVehicle(p:VehicleState,throttle:number,turn:number,dt:number
  }
  const steer=input*(.42+.38*Math.max(0,1-Math.abs(speed)/8));
  // Integrate in short substeps to avoid crossing obstacles or concave curb corners.
- const count=Math.max(1,Math.ceil(dt/.025));let current={...p,speed,steer};
+ const count=Math.max(1,Math.ceil(Math.max(dt/.025,Math.abs(speed)*dt/.25)));let current={...p,speed,steer};
  for(let i=0;i<count;i++){
   const ds=speed*dt/count,yaw=current.yaw+Math.tan(steer)*ds/3.2;
   const next={x:current.x+Math.sin(yaw)*ds,z:current.z+Math.cos(yaw)*ds,yaw,speed,steer};

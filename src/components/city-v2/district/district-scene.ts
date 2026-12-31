@@ -46,11 +46,11 @@ export function applyLocalLighting(scene:THREE.Scene,date:Date){
  if(scene.fog)scene.fog.color.copy(horizon);
  scene.traverse(o=>{
   if(o instanceof THREE.AmbientLight&&o.name==='TROO night bounce')o.intensity=.40*(1-day);
-  if(o instanceof THREE.Light&&typeof o.userData.nightIntensity==='number'){const intensity=o.userData.nightIntensity*(1-day);if(o.name.startsWith('TROO local street illumination')){o.userData.streetNight=intensity;o.intensity=intensity*(o.userData.streetWeight??0);}else o.intensity=intensity;}
+  if(o instanceof THREE.Light&&typeof o.userData.nightIntensity==='number'){const intensity=o.userData.nightIntensity*(1-day);o.intensity=intensity;}
   if(o instanceof THREE.HemisphereLight){o.intensity=.85+day*.43;o.color.set('#b6ccf0').lerp(new THREE.Color('#d7e5f5'),day);o.groundColor.set('#777e91').lerp(new THREE.Color('#a08b70'),day);}
   if(o instanceof THREE.DirectionalLight){if(o.name==='TROO sun'){o.intensity=.13+day*1.92;o.color.set('#96b8ff').lerp(new THREE.Color('#ffe0ac'),day);o.position.set(-35,Math.max(6,27*day),19);}else o.intensity=.32-day*.04;}
   const mesh=o as THREE.Mesh;if(!mesh.isMesh)return;
-  if(mesh.name==='TROO street light pools'){(mesh.material as THREE.MeshBasicMaterial).opacity=.85*(1-day);mesh.visible=day<.99;}
+  if(mesh.name==='TROO street light pools'){(mesh.material as THREE.MeshBasicMaterial).opacity=.68*(1-day);mesh.visible=day<.99;}
   for(const c of Array.isArray(mesh.material)?mesh.material:[mesh.material]){
    const m=c as THREE.MeshStandardMaterial;if(!m.isMeshStandardMaterial)continue;
    if(!m.envMap)m.envMapIntensity=.68+.22*day;
@@ -61,7 +61,8 @@ export function applyLocalLighting(scene:THREE.Scene,date:Date){
    else if(/^(NavRed|NavGreen)$/.test(m.name))m.emissiveIntensity=1.7+2.3*(1-day);
    else if(m.userData.trooArchitecturalGlazing)m.emissiveIntensity=m.userData.trooDayIntensity*(.55+2.8*(1-day));
    else if(/TROO illuminated office glazing|TROO warm recessed floor lights|Warm luminous glass/i.test(m.name))m.emissiveIntensity=m.userData.trooDayIntensity*(.65+1.9*(1-day));
-   else if(/TROO (cyan|violet)|neon|ceiling luminaires|warm recessed|lobby amber|lobby violet|electric cyan|royal violet|led(\.|$)/i.test(m.name))m.emissiveIntensity=m.userData.trooDayIntensity*(1+.42*(1-day));
+   else if(/TROO (cyan|violet)|neon|ceiling luminaires|warm recessed|lobby amber|lobby violet|electric cyan|royal violet|led(\.|$)/i.test(m.name))m.emissiveIntensity=m.userData.trooDayIntensity*(1+.12*(1-day));
+   if(typeof m.userData.trooArchitecturalCap==='number')m.emissiveIntensity=Math.min(m.emissiveIntensity,m.userData.trooArchitecturalCap);
   }
  });
  return {horizon,phase,day};
@@ -95,8 +96,8 @@ export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly
  // Physical recessed channels, luminous diffusers and warm internal floor reveals.
  // These four shared batches keep the effect independent of dynamic lights/bloom.
  const neonChannel=material('TROO recessed graphite light channels','#182732',.38,.52);
- const neonCyan=material('TROO cyan edge piping','#65e7ff',.27,.12);neonCyan.emissive.set('#13cbff');neonCyan.emissiveIntensity=2.3;
- const neonViolet=material('TROO violet floor piping','#c0a0ff',.29,.1);neonViolet.emissive.set('#9353ff');neonViolet.emissiveIntensity=2.1;
+ const neonCyan=material('TROO cyan edge piping','#65e7ff',.27,.12);neonCyan.emissive.set('#13cbff');neonCyan.emissiveIntensity=1.15;
+ const neonViolet=material('TROO violet floor piping','#c0a0ff',.29,.1);neonViolet.emissive.set('#9353ff');neonViolet.emissiveIntensity=1.08;
  const floorGlow=material('TROO warm recessed floor lights','#fff1d6',.42);floorGlow.emissive.set('#ffd2a2');floorGlow.emissiveIntensity=1.25;
  const litGlass=material('TROO illuminated office glazing','#b8a992',.35,.07,'glass-blue',[1,1]);litGlass.emissive.set('#e8b273');litGlass.emissiveMap=maps['glass-blue'];litGlass.emissiveIntensity=.68;
  const windowGlass=material('Clear shop glazing','#b5cad1',.18,.02);windowGlass.transparent=true;windowGlass.opacity=.10;windowGlass.depthWrite=false;

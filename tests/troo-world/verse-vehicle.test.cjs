@@ -143,8 +143,9 @@ test('actual expansion renderer uses saved placements and the same asphalt and p
   for(const name of ['Control tower panoramic observation windows','Tower side observation windows','Tower structural shaft collars','Operations recessed entry portal','Operations double glass doors','Operations canopy warm light','Terminal structural exterior columns','TROO expansion street lamp poles','TROO street light pools'])assert.ok(scene.getObjectByName(name),name);
   for(const s of placed.streetDefinitions())assert.ok(scene.getObjectByName('Street sign · '+placed.streetName(draft,s)),s.id);
   const full=new THREE.Group();const updateLights=addStreetFurniture(full,placed.defaultVerseLayout());for(const s of placed.streetDefinitions())assert.ok(full.getObjectByName('Street sign · '+s.name),s.id);
-  assert.ok(full.children.length<=24);const localLights=full.children.filter(o=>o.isPointLight);assert.equal(localLights.length,3);updateLights(0,0,false);assert.ok(localLights.every(l=>l.visible&&l.position.y>5));for(let i=0;i<100;i++)updateLights(0,0,true);assert.ok(localLights.every(l=>l.visible&&l.intensity===0&&l.userData.streetWeight===0));assert.ok(full.getObjectByName('TROO expansion street lamp poles').count>35);
+  assert.ok(full.children.length<=24);const localLights=full.children.filter(o=>o.isPointLight);assert.equal(localLights.length,0);const poolMesh=full.getObjectByName('TROO street light pools'),before=Array.from(poolMesh.instanceMatrix.array);for(let i=0;i<100;i++){assert.equal(updateLights(i*4,100-i*3,i%2===0),false);}assert.deepEqual(Array.from(poolMesh.instanceMatrix.array),before);assert.ok(full.getObjectByName('TROO expansion street lamp poles').count>35);
   full.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.map?.dispose();o.material.dispose();}});
+  const water=scene.getObjectByName('TROO Atlantic animated waterfront');assert.ok(water?.material.isShaderMaterial);assert.ok(water.geometry.getAttribute('position').count>10000);session.updateCoast(.2,new THREE.Color('#123456'),15);assert.equal(water.material.uniforms.waveTime.value,15);assert.equal(water.material.uniforms.day.value,.2);assert.ok(water.material.uniforms.skyColor.value.equals(new THREE.Color('#123456')));assert.ok(scene.getObjectByName('Future district construction closure'));assert.equal(v.canDriveAt({...v.DRIVE_START,x:260,z:98,yaw:Math.PI/2}),false);
   const pool=scene.getObjectByName('TROO street light pools');sceneDep.applyLocalLighting(scene,new Date(2026,11,31,23,0));assert.ok(pool.visible&&pool.material.opacity>.5);
   sceneDep.applyLocalLighting(scene,new Date(2026,11,31,12,0));assert.ok(!pool.visible&&pool.material.opacity===0);
 
@@ -154,15 +155,15 @@ test('actual expansion renderer uses saved placements and the same asphalt and p
   const smart=root.children.find(o=>o.isGroup&&new THREE.Box3().setFromObject(o).min.x>100);
   assert.ok(smart);
   const mats=[];smart.traverse(o=>{if(o.isMesh)mats.push(...(Array.isArray(o.material)?o.material:[o.material]));});
-  assert.ok(mats.some(m=>m.name==='neon'&&m.emissiveIntensity>=2.7));
-  assert.ok(mats.some(m=>m.name==='warm'&&m.emissiveIntensity>=1.6));
+  assert.ok(mats.some(m=>m.name==='neon'&&m.emissiveIntensity<=1.05&&m.emissiveIntensity>0));
+  assert.ok(mats.some(m=>m.name==='warm'&&m.emissiveIntensity<=1.05&&m.emissiveIntensity>0));
   // Across all actual source GLBs, validate the name policy against authored material metadata.
   for(const asset of expansion.POPULATED_ASSETS.filter(a=>!['airport','forest'].includes(a.id))){
    const file=fs.readFileSync('public'+asset.url),g=JSON.parse(file.subarray(20,20+file.readUInt32LE(12)));
    const group=new THREE.Group(),records=g.materials.map(m=>{const mat=new THREE.MeshStandardMaterial({name:m.name,emissive:new THREE.Color(...(m.emissiveFactor??[0,0,0])),emissiveIntensity:m.extensions?.KHR_materials_emissive_strength?.emissiveStrength??1});const mesh=new THREE.Mesh(new THREE.BoxGeometry(),mat);group.add(mesh);return {mat,mesh,old:mat.emissiveIntensity,color:mat.emissive.clone(),geometry:mesh.geometry};});
    enhanceBuildingLighting(group);
-   assert.ok(records.some(r=>r.mat.emissiveIntensity>=1.6&&r.color.getHex()!==0),asset.id);
-   for(const r of records){if(!r.mat.userData.trooArchitecturalGlazing)assert.ok(r.mat.emissive.equals(r.color));else assert.match(r.mat.name,/glass|glazing/i);assert.equal(r.mesh.geometry,r.geometry);if(!r.mat.userData.trooArchitecturalGlazing){assert.ok(r.mat.emissiveIntensity>=r.old);if(/sign|letter|display|emblem|glass|glazing|water/i.test(r.mat.name)||r.color.getHex()===0)assert.equal(r.mat.emissiveIntensity,r.old);}r.mat.dispose();r.geometry.dispose();}
+   assert.ok(records.some(r=>r.mat.emissiveIntensity>0&&r.color.getHex()!==0),asset.id);
+   for(const r of records){if(!r.mat.userData.trooArchitecturalGlazing)assert.ok(r.mat.emissive.equals(r.color));else assert.match(r.mat.name,/glass|glazing/i);assert.equal(r.mesh.geometry,r.geometry);if(!r.mat.userData.trooArchitecturalGlazing){assert.ok(r.mat.emissiveIntensity<=r.old);if(r.color.getHex()===0)assert.equal(r.mat.emissiveIntensity,r.old);else assert.ok(r.mat.emissiveIntensity<=1.05);}r.mat.dispose();r.geometry.dispose();}
   }
   const b=new THREE.Box3().setFromObject(smart),r=placed.placementRect(placed.findPlacement(draft,'smart-trust'));
   assert.ok(Math.abs(b.min.x-r.minX)<.03&&Math.abs(b.max.z-r.maxZ)<.03);
@@ -183,6 +184,9 @@ test('landmark exterior geometry fits each placed envelope and stadium uses the 
  const original=global.fetch;global.fetch=async url=>new Response(fs.readFileSync('public'+url));
  try{for(const id of placed.LANDMARK_IDS){const model=await landmarkExterior(id,new AbortController().signal),b=new THREE.Box3().setFromObject(model),r=placed.placementRect(placed.findPlacement(placed.defaultVerseLayout(),id));console.log(id,b.min.toArray(),b.max.toArray(),r);
  assert.ok(b.min.x>=r.minX-.01&&b.max.x<=r.maxX+.01&&b.min.z>=r.minZ-.01&&b.max.z<=r.maxZ+.01,id);
- if(id==='stadium'){assert.ok(model.getObjectByName('Bowl_Wall'));assert.ok(model.getObjectByName('Roof_Ring'));assert.ok(model.getObjectByName('Stadium exterior ticker'));assert.ok(!model.getObjectByName('SPAWN_AUDIENCE_001'));}
+ if(id==='troothhurtz'){assert.ok(model.getObjectByName('Original LLC glazing'));assert.ok(model.getObjectByName('Original LLC shell'));}
+ if(id==='stadium'){assert.ok(model.getObjectByName('Bowl_Wall'));assert.ok(model.getObjectByName('Roof_Ring'));assert.ok(model.getObjectByName('Stadium exterior ticker'));assert.ok(model.getObjectByName('Stadium_Seating_Canopy'));assert.ok(model.getObjectByName('Venue_Roof_Outer_Neon'));assert.ok(model.getObjectByName('Venue_Exterior_Doors_0'));assert.ok(!model.getObjectByName('SPAWN_AUDIENCE_001'));}
  }}finally{global.fetch=original;}
 });
+
+test('manual boost is bounded, requires forward straight input, and preserves road collision checks',()=>{let p=v.DRIVE_START;let max=0;for(let i=0;i<200;i++){p=v.stepVehicle(p,1,0,.05,[],[],true);assert.ok(v.canDriveAt(p));max=Math.max(max,p.speed);}assert.ok(max>10);assert.ok(max<=v.MAX_BOOST_SPEED);const obstacle={minX:p.x-3,maxX:p.x+3,minZ:p.z-5,maxZ:p.z+5};assert.equal(v.stepVehicle(p,1,0,.05,[],[obstacle],true).speed,0);});

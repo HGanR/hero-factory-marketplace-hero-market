@@ -1,7 +1,7 @@
 import type {Point} from './district-layout';
 export type GeoPoint={lat:number;lon:number};
-export const DEFAULT_WORLD_ANCHOR:GeoPoint={lat:32.7,lon:-83.4}; // provisional fictional Georgia placement, not an actual parcel.
-export const ATLAS_KEY='troo-verse:atlas-anchor:v1';
+export const DEFAULT_WORLD_ANCHOR:GeoPoint={lat:35,lon:-40}; // fictional island in the North Atlantic, outside the continental United States.
+export const ATLAS_KEY='troo-verse:atlas-anchor:v2';
 export const MAX_MAP_LAT=85.05112878;
 export const clampLat=(lat:number)=>Math.max(-MAX_MAP_LAT,Math.min(MAX_MAP_LAT,lat));
 export const wrapLon=(lon:number)=>((lon+180)%360+360)%360-180;

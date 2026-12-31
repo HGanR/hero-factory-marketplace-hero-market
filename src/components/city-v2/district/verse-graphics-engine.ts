@@ -100,7 +100,7 @@ export function createVerseGraphics(renderer:THREE.WebGLRenderer,scene:THREE.Sce
   }
   contact!.enabled=next.contact>0||next.haze>0&&GRAPHICS_BUDGETS[next.profile].advanced;
   contact!.uniforms.contact.value=next.contact/100;contact!.uniforms.haze.value=next.haze/100;
-  bloom!.enabled=next.bloom>0;bloom!.strength=next.bloom/100*1.05;bloom!.radius=.32;bloom!.threshold=1.05;
+  bloom!.enabled=next.bloom>0;bloom!.strength=next.bloom/100*.50;bloom!.radius=.24;bloom!.threshold=1.35;
  }
  function setupMirror(next:GraphicsSettings){
   const size=hdr&&!failedEffects&&next.reflections>0?GRAPHICS_BUDGETS[next.profile].mirrorSize:0;
@@ -111,8 +111,8 @@ export function createVerseGraphics(renderer:THREE.WebGLRenderer,scene:THREE.Sce
    // Clone only the existing asphalt footprint. No water plane or new road covering the buildings.
    const g=road.geometry.clone();g.translate(0,-.005,0);g.rotateX(Math.PI/2);
    mirror=new Reflector(g,{textureWidth:size,textureHeight:size,multisample:0,clipBias:.003,shader:mirrorShader});
-   mirror.name='TROO asphalt reflection layer';mirror.rotation.x=-Math.PI/2;mirror.position.y=.012;
-   const mat=mirror.material as THREE.ShaderMaterial;mat.transparent=true;mat.depthWrite=false;mirror.renderOrder=1;mirror.raycast=()=>{};
+   mirror.name='TROO asphalt reflection layer';mirror.rotation.x=-Math.PI/2;mirror.position.y=.027;
+   const mat=mirror.material as THREE.ShaderMaterial;mat.transparent=true;mat.depthWrite=false;mat.polygonOffset=true;mat.polygonOffsetFactor=-1;mat.polygonOffsetUnits=-1;mirror.renderOrder=1;mirror.raycast=()=>{};
    scene.add(mirror);mirrorSize=size;
   }
   (mirror.material as THREE.ShaderMaterial).uniforms.strength.value=next.reflections/100;
@@ -129,10 +129,10 @@ export function createVerseGraphics(renderer:THREE.WebGLRenderer,scene:THREE.Sce
  function render(next:GraphicsSettings,day:number,anchor:{x:number;z:number},overview:boolean){
   if(disposed)return;
   if(settings!==next)configure(next,day);
-  const b=GRAPHICS_BUDGETS[next.profile],shadow=Boolean(!failedEffects&&sun&&b.shadowSize&&next.shadows>0&&!overview);
+  const b=GRAPHICS_BUDGETS[next.profile],shadow=Boolean(!failedEffects&&sun&&b.shadowSize&&next.shadows>0&&day>.18&&!overview);
   if(renderer.shadowMap.enabled!==shadow){renderer.shadowMap.enabled=shadow;renderer.shadowMap.needsUpdate=true;}
   if(sun){
-   sun.castShadow=shadow;if(!shadow&&sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null;}sun.target.position.set(shadow?anchor.x:0,0,shadow?anchor.z:0);
+   sun.castShadow=shadow;if(!shadow&&sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null;}const texel=72/Math.max(1,b.shadowSize);sun.target.position.set(shadow?Math.round(anchor.x/texel)*texel:0,0,shadow?Math.round(anchor.z/texel)*texel:0);
    sun.position.set(sun.target.position.x-35,Math.max(6,27*day),sun.target.position.z+19);
    if(shadow){
     const sc=sun.shadow.camera;sc.left=sc.bottom=-36;sc.right=sc.top=36;sc.near=.2;sc.far=115;sc.updateProjectionMatrix();
