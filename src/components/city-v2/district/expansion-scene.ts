@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import {renovateStadium} from '../../../lib/troo-world/stadium-renovation';
+import {cloneStadiumExterior,stadiumSignagePlacement,STADIUM_TICKER_TEXT} from '../../../lib/troo-world/stadium-signage';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {AIRPORT_VIEWING_APRON,AIRPORT_DROPOFFS,AIRPORT_HELIPAD,HELIPAD_SUPPORT_BOUNDS,EXPANSION_ROADS,PARCELS,POPULATED_ASSETS,POPULATED_BUDGET,inspectExpansionGlb} from '../../../lib/troo-world/verse-expansion';
 import {placementMatrix,type DistrictMaps} from './district-scene';
@@ -428,47 +430,42 @@ export async function landmarkExterior(id:string,signal:AbortSignal,loader=new G
   model.scale.setScalar(1.95);
  }else{
   const data=await readAsset('/models/world-assets/stadium-elyseum.glb',signal,500000);check(signal);
-  // Only original exterior shell, tunnel arches and roof structure are attached.
   const raw=new Uint8Array(data),dv=new DataView(data),len=dv.getUint32(12,true),meta=JSON.parse(new TextDecoder().decode(raw.subarray(20,20+len)));
   if(meta.extensionsUsed?.length||meta.images?.some((i:{uri?:string})=>i.uri)||meta.buffers?.some((i:{uri?:string})=>i.uri))throw Error('Unexpected stadium asset encoding.');
-  const gltf=await loader.parseAsync(data,'');check(signal);const source=gltf.scene;source.updateMatrixWorld(true);
-  const selected:THREE.Mesh[]=[];source.traverse(o=>{if((o as THREE.Mesh).isMesh&&/^(Bowl_Wall|Roof_Ring|TunnelArch_|Tunnel_|Floor$|Seating_Tier)/.test(o.name))selected.push(o as THREE.Mesh);});
-  if(!selected.some(o=>o.name==='Bowl_Wall')||!selected.some(o=>o.name==='Roof_Ring')){resources(source).dispose();throw Error('Stadium exterior missing.');}
-  let radius=0,wallTop=0;
-  for(const o of selected){const mesh=new THREE.Mesh(o.geometry.clone(),(o.material as THREE.Material).clone());mesh.name=o.name;mesh.applyMatrix4(o.matrixWorld);mesh.material.side=THREE.DoubleSide;
-   if(o.name==='Bowl_Wall'||o.name==='Roof_Ring'){
-    // Same original shell has outward normals but reversed source index winding.
-    const geo=mesh.geometry,p=geo.getAttribute('position'),n=geo.getAttribute('normal'),idx=geo.index;
-    if(idx&&n){const a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3(),normal=new THREE.Vector3();for(let i=0;i<idx.count;i+=3){a.fromBufferAttribute(p,idx.getX(i));b.fromBufferAttribute(p,idx.getX(i+1));c.fromBufferAttribute(p,idx.getX(i+2));normal.fromBufferAttribute(n,idx.getX(i));const orientation=b.sub(a).cross(c.sub(a)).dot(normal);if(Math.abs(orientation)<1e-8)continue;if(orientation<0){for(let j=0;j<idx.count;j+=3){const v=idx.getX(j+1);idx.setX(j+1,idx.getX(j+2));idx.setX(j+2,v);}idx.needsUpdate=true;}break;}}
-    if(o.name==='Bowl_Wall'){const m=mesh.material as THREE.MeshStandardMaterial;m.color.set('#1746a5');m.emissive.set('#123dc4');m.emissiveIntensity=.32;mesh.material.side=THREE.FrontSide;}
-    else mesh.visible=false;
+  const gltf=await loader.parseAsync(data,'');check(signal);
+  // Use the very same asset, winding repair, renovations, seat layout, canopy,
+  // doors and ticker placement as Green Terrain's StadiumElyseum.
+  const source=gltf.scene,venue=cloneStadiumExterior(source);
+  const renovation=renovateStadium(venue);
+  const signage=stadiumSignagePlacement(venue);
+  // Stadium event lighting must not change the entire city light count; event
+  // media and stage admission stay in the existing True Town venue.
+  const remove:THREE.Object3D[]=[];
+  venue.traverse(o=>{if((o as THREE.Light).isLight||/^SPAWN_|^Retired_SPAWN_|^Venue_Host_Light_Beam/.test(o.name))remove.push(o);});
+  for(const o of remove)o.removeFromParent();
+  // Retired hidden source geometry is not part of the visible venue envelope.
+  // Flatten visible authored meshes into the parcel group, retaining instancing.
+  venue.updateMatrixWorld(true);
+  venue.traverseVisible(o=>{
+   const original=o as THREE.Mesh;if(!original.isMesh)return;
+   const mesh=(original as THREE.InstancedMesh).isInstancedMesh?original.clone(false):new THREE.Mesh(original.geometry,original.material);
+   mesh.name=o.name;mesh.geometry=original.geometry.clone();mesh.material=Array.isArray(original.material)?original.material.map(m=>m.clone()):original.material.clone();
+   mesh.matrix.copy(o.matrixWorld);mesh.matrix.decompose(mesh.position,mesh.quaternion,mesh.scale);model.add(mesh);
+  });
+  renovation.dispose();resources(venue).dispose();resources(source).dispose();
+  const ticker=new THREE.Mesh(new THREE.CylinderGeometry(signage.radius,signage.radius,signage.height,128,1,true),new THREE.MeshBasicMaterial({color:'#10384f',toneMapped:false,side:THREE.FrontSide,depthWrite:true}));ticker.name='Stadium exterior ticker';
+  if(typeof document!=='undefined'){
+   const c=document.createElement('canvas');c.width=4096;c.height=64;const ctx=c.getContext('2d');
+   if(ctx){ctx.fillStyle='#0a1628';ctx.fillRect(0,0,c.width,c.height);ctx.font='900 44px Arial Black, Arial, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    for(let i=0;i<4;i++){const x=512+i*1024;ctx.shadowColor='#a0d8ff';ctx.shadowBlur=8;ctx.fillStyle='rgba(255,255,255,.98)';ctx.fillText(STADIUM_TICKER_TEXT,x,32,924);ctx.shadowBlur=0;ctx.fillStyle='#fff';ctx.fillText(STADIUM_TICKER_TEXT,x,32,924);}
+    const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;tex.wrapS=THREE.RepeatWrapping;tex.repeat.set(2,1);tex.anisotropy=8;ticker.material.map=tex;ticker.material.color.set('#ffffff');
    }
-   if(/^Tunnel|^Seating_Tier/.test(o.name))mesh.visible=false;
-   if(o.name==='Floor')(mesh.material as THREE.MeshStandardMaterial).color.set('#15212e');
-   model.add(mesh);
-   if(o.name==='Bowl_Wall'||o.name==='Roof_Ring'){const p=o.geometry.getAttribute('position'),v=new THREE.Vector3();for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld);radius=Math.max(radius,Math.hypot(v.x,v.z));if(o.name==='Bowl_Wall')wallTop=Math.max(wallTop,v.y);}}}
-  resources(source).dispose();
-  // Match current True Town renovation: navy oculus canopy, blue bowl,
-  // purple roof ring, alternating vertical facade lighting and four glass entrances.
-  const navy=mat('#102b40'),gold=mat('#c49e62',.38,.35),cyan=light('#54d9ff'),violet=light('#a66cff'),glazing=new THREE.MeshStandardMaterial({color:'#76b4bf',transparent:true,opacity:.55,depthWrite:false,roughness:.16});
-  cyan.emissiveIntensity=.65;violet.emissiveIntensity=.65;
-  const ring=(name:string,r:number,y:number,tube:number,m:THREE.Material)=>{const o=new THREE.Mesh(new THREE.TorusGeometry(r,tube,6,128),m);o.name=name;o.rotation.x=Math.PI/2;o.position.y=y;model.add(o);};
-  const canopy=new THREE.Mesh(new THREE.RingGeometry(32,72,128),navy);canopy.name='Stadium_Seating_Canopy';canopy.rotation.x=-Math.PI/2;canopy.position.y=36;navy.side=THREE.DoubleSide;model.add(canopy);
-  ring('Venue_Roof_Outer_Neon',72.25,36.12,.32,violet);ring('Venue_Blue_Band_Upper',72.24,wallTop-.18,.28,cyan);ring('Venue_Blue_Band_Lower',72.24,.18,.28,violet);ring('Venue_Oculus_Trim',32,35.8,.12,cyan);
-  for(let i=0;i<48;i++){const a=(i+.5)*Math.PI/24;const fin=box('Venue facade light',72.05*Math.sin(a),23,72.05*Math.cos(a),.42,16,.32,i%2?violet:cyan);fin.rotation.y=a;}
-  for(let q=0;q<4;q++){const door=new THREE.Group();door.name='Venue_Exterior_Doors_'+q;const a=q*Math.PI/2;door.rotation.y=a;door.position.set(Math.sin(a)*76,0,Math.cos(a)*76);model.add(door);
-   const part=(name:string,p:number[],size:number[],m:THREE.Material)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(...size as [number,number,number]),m);o.name=name;o.position.fromArray(p);door.add(o);};
-   part('Door header',[0,4.8,0],[8.8,.5,.8],gold);part('Door left jamb',[-4.15,2.4,0],[.4,4.8,.8],gold);part('Door right jamb',[4.15,2.4,0],[.4,4.8,.8],gold);
-   for(const side of [-1,1]){part('Glass door',[side*2,2.35,0],[3.85,4.5,.18],glazing);part('Exterior hall wall',[side*4.6,2.6,-4],[.3,5.2,8],navy);}
-   part('Hall canopy',[0,5.3,-4],[9.4,.3,8],navy);part('Door welcome trim',[0,5,.45],[7,.12,.1],cyan);
   }
-  const arena=new THREE.Mesh(new THREE.CircleGeometry(28,96),mat('#263443'));arena.rotation.x=-Math.PI/2;arena.position.y=.25;arena.name='Venue arena floor';model.add(arena);
-  const stage=new THREE.Mesh(new THREE.CylinderGeometry(9,9,.9,96),mat('#19232f'));stage.position.y=.7;stage.name='Venue stage';model.add(stage);
-  // Outside-facing cylinder exactly follows the measured original shell, with
-  // 4096 px text, two repeats and an opaque readable dark-blue background.
-  const ticker=new THREE.Mesh(new THREE.CylinderGeometry(radius+1.5,radius+1.5,4,128,1,true),new THREE.MeshBasicMaterial({color:'#10384f',toneMapped:false,side:THREE.FrontSide,depthWrite:true}));ticker.name='Stadium exterior ticker';
-  if(typeof document!=='undefined'){const c=document.createElement('canvas');c.width=4096;c.height=64;const ctx=c.getContext('2d');if(ctx){ctx.fillStyle='#0a1628';ctx.fillRect(0,0,c.width,c.height);ctx.font='900 44px Arial Black, Arial, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#e6f6ff';for(let i=0;i<4;i++)ctx.fillText('TROOTHHERTZ STADIUM',512+i*1024,32,924);const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;tex.wrapS=THREE.RepeatWrapping;tex.repeat.set(2,1);tex.anisotropy=8;ticker.material.map=tex;ticker.material.color.set('#ffffff');}}
-  ticker.position.y=wallTop-2;model.add(ticker);model.scale.setScalar(20.5/(radius+1.5));
+  ticker.position.y=signage.y;model.add(ticker);
+  model.updateMatrixWorld(true);const bounds=new THREE.Box3().setFromObject(model);
+  // Fit the complete original renovated venue into the existing collision parcel.
+  const radius=Math.max(Math.abs(bounds.min.x),Math.abs(bounds.max.x),Math.abs(bounds.min.z),Math.abs(bounds.max.z));
+  model.scale.setScalar(Math.min(20.5/signage.radius,22.5/radius));
 
  }
  if(id!=='stadium'){
@@ -510,9 +507,9 @@ function addExpansionTerrain(group:THREE.Group,maps:DistrictMaps,layout:VerseLay
  plane(b.x-b.w/2+.22,b.z,.22,b.d-.8,.019,'#f0ddae');
  for(const z of [b.z-b.d/2+.3,b.z+b.d/2-.3])plane(b.x-1,z,b.w-3,.18,.019,'#f0ddae');
  const airport=findPlacement(layout,'airport');
- if(airport.enabled&&airport.x===0&&airport.z===-161&&airport.rotation===0)airportSign(group,'Terminal drop-off sign','TERMINAL DROP-OFF','STOP HERE · WALK TO TERMINAL',18,2.65,-125.05,9,2);
- airportSign(group,'Airport helipad identification','TROO HELIPAD','MEMBERS · FLIGHT ACCESS',172,2.4,-172,9,2);
- airportSign(group,'Helipad drop-off sign','HELICOPTER HELIPAD','DROP-OFF · WALK TO H',184.8,2.65,-160,9,2,Math.PI/2);
+ if(airport.enabled&&airport.x===0&&airport.z===-161&&airport.rotation===0)airportSign(group,'Terminal drop-off sign','TERMINAL DROP-OFF','STOP HERE · WALK TO TERMINAL',18,4.6,-126.8,6,1.1);
+ airportSign(group,'Airport helipad identification','TROO HELIPAD','MEMBERS · FLIGHT ACCESS',172,3.2,-172,6,1.15);
+ airportSign(group,'Helipad drop-off sign','HELICOPTER HELIPAD','DROP-OFF · WALK TO H',181.1,3.85,-173.2,5.2,1.15,Math.PI/2);
  // Airport apron, physical helipad marking and pedestrian connection to the east avenue.
  const pad=AIRPORT_HELIPAD;
  plane(184.5,pad.z,20,3.6,-.014,'paving');

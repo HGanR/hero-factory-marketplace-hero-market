@@ -117,7 +117,9 @@ test('prepared Smart Trust GLB geometry stays intact when a saved transform move
 test('actual expansion renderer uses saved placements and the same asphalt and paving textures as Meridian',async()=>{
  const THREE=require('three'),sceneDep=load('src/components/city-v2/district/district-scene.ts',{'../../../lib/troo-world/district-layout':layout,'../../../lib/troo-world/verse-layout':placed});
  const {GLTFLoader}=await import('three/examples/jsm/loaders/GLTFLoader.js');
- const {attachPopulatedExpansion,enhanceBuildingLighting,addStreetFurniture}=load('src/components/city-v2/district/expansion-scene.ts',{'../../../lib/troo-world/verse-expansion':expansion,'../../../lib/troo-world/verse-layout':placed,'./district-scene':sceneDep,'../../../lib/troo-world/verse-navigation':nav,'three/examples/jsm/loaders/GLTFLoader.js':{GLTFLoader}});
+ const stadiumNav=load('src/lib/troo-world/stadium-navigation.ts'),seatLayout=load('src/lib/troo-world/stadium-seat-layout.ts',{'./stadium-navigation':stadiumNav}),rounded=await import('three/examples/jsm/geometries/RoundedBoxGeometry.js');
+ const renovation=load('src/lib/troo-world/stadium-renovation.ts',{'./stadium-navigation':stadiumNav,'./stadium-seat-layout':seatLayout,'three/examples/jsm/geometries/RoundedBoxGeometry.js':rounded}),signage=load('src/lib/troo-world/stadium-signage.ts');
+ const {attachPopulatedExpansion,enhanceBuildingLighting,addStreetFurniture}=load('src/components/city-v2/district/expansion-scene.ts',{'../../../lib/troo-world/verse-expansion':expansion,'../../../lib/troo-world/verse-layout':placed,'./district-scene':sceneDep,'../../../lib/troo-world/verse-navigation':nav,'three/examples/jsm/loaders/GLTFLoader.js':{GLTFLoader},'../../../lib/troo-world/stadium-renovation':renovation,'../../../lib/troo-world/stadium-signage':signage});
  const city=placed.updatePlacement(placed.defaultVerseLayout(),'smart-trust',{x:157,z:65,rotation:90});
  const draft=placed.updateStreetName(placed.validateVerseLayout({...city,placements:city.placements.map(p=>placed.baseAsset(p.id).kind==='model'&&!['smart-trust','airport'].includes(p.id)?{...p,enabled:false}:p)}),'z:0','TROO Meridian Boulevard');
  const originalFetch=global.fetch,originalDocument=global.document,requested=[],drawn=[];
@@ -134,7 +136,7 @@ test('actual expansion renderer uses saved placements and the same asphalt and p
    const sign=scene.getObjectByName(name);assert.ok(sign&&sign.material.map?.isCanvasTexture,name);assert.equal(sign.material.toneMapped,false);
   }
   for(const title of ['TROO AIRPORT','PASSENGER TERMINAL','CONTROL TOWER','TERMINAL DROP-OFF','HELICOPTER HELIPAD'])assert.ok(drawn.includes(title),title);
-  assert.equal(scene.getObjectByName('Helipad drop-off sign').position.x,184.8);
+  const sign=scene.getObjectByName('Helipad drop-off sign');assert.ok(Math.abs(sign.position.z-expansion.AIRPORT_DROPOFFS.helipad.stop.z)>10);assert.ok(sign.position.y-sign.geometry.parameters.height/2>3);
   for(const name of ['Terminal glazed passenger facade','Terminal canopy lights','Runway blue edge lights','Airliner individual cabin windows','Aircraft port nav lights','Aircraft starboard nav lights','Control tower obstruction beacon','Helipad operations pavilion','Helipad perimeter lamps'])assert.ok(scene.getObjectByName(name),name);
   const windows=scene.getObjectByName('Airliner individual cabin windows');assert.equal(windows.count,36);const fuselage=scene.getObjectByName('Original airliner refined fuselage');assert.ok(fuselage.geometry.getAttribute('position').count>4000);
   assert.equal(scene.getObjectByName('Airliner cockpit glazing').count,4);assert.equal(scene.getObjectByName('Airliner passenger door seals').count,4);
@@ -180,12 +182,14 @@ test('legacy saved layouts retain existing placements and gain the three landmar
 test('landmark exterior geometry fits each placed envelope and stadium uses the original exterior shell',async()=>{
  const THREE=require('three'),sceneDep=load('src/components/city-v2/district/district-scene.ts',{'../../../lib/troo-world/district-layout':layout,'../../../lib/troo-world/verse-layout':placed});
  const {GLTFLoader}=await import('three/examples/jsm/loaders/GLTFLoader.js');
- const {landmarkExterior}=load('src/components/city-v2/district/expansion-scene.ts',{'../../../lib/troo-world/verse-expansion':expansion,'../../../lib/troo-world/verse-layout':placed,'./district-scene':sceneDep,'../../../lib/troo-world/verse-navigation':nav,'three/examples/jsm/loaders/GLTFLoader.js':{GLTFLoader}});
+ const stadiumNav=load('src/lib/troo-world/stadium-navigation.ts'),seatLayout=load('src/lib/troo-world/stadium-seat-layout.ts',{'./stadium-navigation':stadiumNav}),rounded=await import('three/examples/jsm/geometries/RoundedBoxGeometry.js');
+ const renovation=load('src/lib/troo-world/stadium-renovation.ts',{'./stadium-navigation':stadiumNav,'./stadium-seat-layout':seatLayout,'three/examples/jsm/geometries/RoundedBoxGeometry.js':rounded}),signage=load('src/lib/troo-world/stadium-signage.ts');
+ const {landmarkExterior}=load('src/components/city-v2/district/expansion-scene.ts',{'../../../lib/troo-world/verse-expansion':expansion,'../../../lib/troo-world/verse-layout':placed,'./district-scene':sceneDep,'../../../lib/troo-world/verse-navigation':nav,'three/examples/jsm/loaders/GLTFLoader.js':{GLTFLoader},'../../../lib/troo-world/stadium-renovation':renovation,'../../../lib/troo-world/stadium-signage':signage});
  const original=global.fetch;global.fetch=async url=>new Response(fs.readFileSync('public'+url));
  try{for(const id of placed.LANDMARK_IDS){const model=await landmarkExterior(id,new AbortController().signal),b=new THREE.Box3().setFromObject(model),r=placed.placementRect(placed.findPlacement(placed.defaultVerseLayout(),id));console.log(id,b.min.toArray(),b.max.toArray(),r);
  assert.ok(b.min.x>=r.minX-.01&&b.max.x<=r.maxX+.01&&b.min.z>=r.minZ-.01&&b.max.z<=r.maxZ+.01,id);
  if(id==='troothhurtz'){assert.ok(model.getObjectByName('Original LLC glazing'));assert.ok(model.getObjectByName('Original LLC shell'));}
- if(id==='stadium'){assert.ok(model.getObjectByName('Bowl_Wall'));assert.ok(model.getObjectByName('Roof_Ring'));assert.ok(model.getObjectByName('Stadium exterior ticker'));assert.ok(model.getObjectByName('Stadium_Seating_Canopy'));assert.ok(model.getObjectByName('Venue_Roof_Outer_Neon'));assert.ok(model.getObjectByName('Venue_Exterior_Doors_0'));assert.ok(!model.getObjectByName('SPAWN_AUDIENCE_001'));}
+ if(id==='stadium'){assert.ok(model.getObjectByName('Bowl_Wall'));assert.ok(model.getObjectByName('Venue_Seat_Cushions'));assert.ok(model.getObjectByName('Venue_Clear_Stairs'));assert.ok(model.getObjectByName('Stadium exterior ticker'));assert.ok(model.getObjectByName('Stadium_Seating_Canopy'));assert.ok(model.getObjectByName('Venue_Roof_Outer_Neon'));assert.ok(model.getObjectByName('Door_Header'));assert.ok(!model.getObjectByName('SPAWN_AUDIENCE_001'));}
  }}finally{global.fetch=original;}
 });
 
