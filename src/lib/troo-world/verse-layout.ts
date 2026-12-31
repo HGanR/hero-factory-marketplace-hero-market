@@ -21,7 +21,19 @@ export const EXPANSION_MODEL_BOUNDS:Readonly<Record<string,Rect>>={
 };
 
 export type Placement=Point&{id:string;rotation:0|90|180|270;enabled:boolean};
-export type VerseLayout={version:1;revision:number;placements:Placement[]};
+export type StreetDefinition={id:string;axis:'x'|'z';fixed:number;min:number;max:number;name:string};
+const streetDefaults:Record<string,string>={'z:0':'Meridian Boulevard','x:-35':'Meridian Cross Street','x:-116':'Airport Avenue','x:-98':'North Gateway','x:-208':'Runway Road','x:33':'Central Cross Street','x:98':'South Avenue','x:162':'Horizon Avenue','x:220':'South Gateway','z:-197':'West Perimeter Road','z:197':'East Perimeter Road','z:-117':'West Avenue','z:-42':'West Meridian Avenue','z:42':'East Meridian Avenue','z:117':'East Avenue'};
+/** Stable IDs follow each continuous named alignment, independent of layout placements. */
+export function streetDefinitions():StreetDefinition[]{
+ const merged=new Map<string,StreetDefinition>();
+ for(const r of ROAD_SPECS){const axis=r.w>r.d?'x':'z',fixed=axis==='x'?r.z:r.x,center=axis==='x'?r.x:r.z,length=axis==='x'?r.w:r.d,id=axis+':'+fixed;
+  const prev=merged.get(id);if(prev){prev.min=Math.min(prev.min,center-length/2);prev.max=Math.max(prev.max,center+length/2);}
+  else merged.set(id,{id,axis,fixed,min:center-length/2,max:center+length/2,name:streetDefaults[id]??'Street '+fixed});
+ }
+ return [...merged.values()].sort((a,b)=>a.id.localeCompare(b.id));
+}
+export const streetName=(layout:VerseLayout,s:StreetDefinition)=>layout.streetNames?.[s.id]??s.name;
+export type VerseLayout={version:1;revision:number;placements:Placement[];streetNames?:Record<string,string>};
 export const layoutKey=(userId:number|string)=>'troo-verse:layout:v1:'+userId;
 export const CORE_ASSETS=BLOCKS.map(b=>{const bounds=buildingRect(b);return {id:b.id,name:b.name,x:(bounds.minX+bounds.maxX)/2,z:b.z,bounds,kind:'core' as const}});
 export const VERSE_ASSETS=[...CORE_ASSETS,...POPULATED_ASSETS.map(a=>{const p=PARCELS.find(p=>p.id===a.id)!;return {id:p.id,name:p.name,x:p.x,z:p.z,bounds:EXPANSION_MODEL_BOUNDS[p.id],kind:'model' as const};})];
@@ -68,7 +80,12 @@ export function validateVerseLayout(value:unknown):VerseLayout{
   if(inside({minX:bounds.minX-1,maxX:bounds.maxX+1,minZ:bounds.minZ-1,maxZ:bounds.maxZ+1},SPAWN))throw Error(a.name+' blocks the visitor arrival.');
   occupied.push(bounds);
  }
- return {version:1,revision:v.revision!,placements};
+ const streetNames:Record<string,string>={};
+ if(v.streetNames!==undefined){if(!v.streetNames||typeof v.streetNames!=='object'||Array.isArray(v.streetNames))throw Error('Invalid street names.');
+  const allowed=new Set(streetDefinitions().map(s=>s.id));
+  for(const [id,name] of Object.entries(v.streetNames)){if(!allowed.has(id)||typeof name!=='string'||name.trim().length<1||name.trim().length>36||/[\u0000-\u001f\u007f]/.test(name))throw Error('Street names must contain 1–36 printable characters.');streetNames[id]=name.trim();}
+ }
+ return {version:1,revision:v.revision!,placements,...(Object.keys(streetNames).length?{streetNames}:{})};
 }
 type StorageLike=Pick<Storage,'getItem'|'setItem'>;
 export function readVerseLayout(storage:Pick<Storage,'getItem'>,key:string){const raw=storage.getItem(key);return raw===null?defaultVerseLayout():parseVerseLayout(raw);}
@@ -78,3 +95,5 @@ export function saveVerseLayout(storage:StorageLike,key:string,layout:VerseLayou
  const next=validateVerseLayout({...layout,revision:expectedRevision+1}),raw=JSON.stringify(next);storage.setItem(key,raw);if(storage.getItem(key)!==raw)throw Error('Layout save could not be confirmed.');return next;
 }
 export function updatePlacement(layout:VerseLayout,id:string,patch:Partial<Omit<Placement,'id'>>):VerseLayout{return validateVerseLayout({...layout,placements:layout.placements.map(p=>p.id===id?{...p,...patch}:p)});}
+
+export function updateStreetName(layout:VerseLayout,id:string,name:string){return validateVerseLayout({...layout,streetNames:{...layout.streetNames,[id]:name}});}

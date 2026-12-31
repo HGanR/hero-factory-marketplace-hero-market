@@ -38,7 +38,6 @@ export const AIRPORT_PEDESTRIAN_SOLIDS=[
  {minX:66.2,maxX:71.6,minZ:-135.8,maxZ:-131.2}, // control tower
  {minX:-4.8,maxX:-3.1,minZ:-159.5,maxZ:-141.1}, // jet bridge
  {minX:10.9,maxX:14.5,minZ:-148.8,maxZ:-147.2}, // ground service truck
- {minX:-9.4,maxX:10.1,minZ:-169.2,maxZ:-152.3}, // gate aircraft
  {minX:93.1,maxX:117.8,minZ:-170.7,maxZ:-149.3}, // viewing apron aircraft
 ] as const;
 export const HELIPAD_SUPPORT_BOUNDS={minX:166,maxX:178,minZ:-145,maxZ:-137} as const;

@@ -26,6 +26,42 @@ type Batch={p:number[];n:number[];uv:number[];c:number[]};
 type Mat=THREE.MeshStandardMaterial;
 const V=(x:number,y:number,z:number)=>new THREE.Vector3(x,y,z);
 const PI=Math.PI;
+/** Local browser clock (DST and timezone are supplied by the device, no geolocation). */
+export function localDaylight(date:Date){
+ const hour=date.getHours()+date.getMinutes()/60+date.getSeconds()/3600;
+ // Smooth sunrise 05:30–07:30 and sunset 17:30–19:30 in each visitor's local time.
+ const smooth=(v:number)=>{const t=Math.max(0,Math.min(1,v));return t*t*(3-2*t);};
+ const day=smooth((hour-5.5)/2)*smooth((19.5-hour)/2);
+ const twilight=4*day*(1-day);
+ return {hour,day,twilight,phase:day>=.9?'Day':day<=.1?'Night':hour<12?'Dawn':'Dusk'};
+}
+/** Update the actual scene lighting without rebuilding geometry or starting a second renderer. */
+export function applyLocalLighting(scene:THREE.Scene,date:Date){
+ const {day,twilight,phase}=localDaylight(date);
+ const sky=scene.getObjectByName('Atmospheric sky') as THREE.Mesh<THREE.BufferGeometry,THREE.MeshBasicMaterial>|undefined;
+ const tint=new THREE.Color('#142749').lerp(new THREE.Color('#ffffff'),day).lerp(new THREE.Color('#f6b7a0'),twilight*.24);
+ if(sky)sky.material.color.copy(tint);
+ const horizon=new THREE.Color('#10203b').lerp(new THREE.Color('#dfcbb0'),day).lerp(new THREE.Color('#a87982'),twilight*.38);
+ if(scene.background instanceof THREE.Color)scene.background.copy(horizon);
+ if(scene.fog)scene.fog.color.copy(horizon);
+ scene.traverse(o=>{
+  if(o instanceof THREE.HemisphereLight){o.intensity=.38+day*.9;o.color.set('#91b8ed').lerp(new THREE.Color('#d7e5f5'),day);o.groundColor.set('#3c455f').lerp(new THREE.Color('#a08b70'),day);}
+  if(o instanceof THREE.DirectionalLight){if(o.name==='TROO sun'){o.intensity=.13+day*1.92;o.color.set('#96b8ff').lerp(new THREE.Color('#ffe0ac'),day);o.position.set(-35,Math.max(6,27*day),19);}else o.intensity=.16+day*.12;}
+  const mesh=o as THREE.Mesh;if(!mesh.isMesh)return;
+  if(mesh.name==='TROO street light pools'){(mesh.material as THREE.MeshBasicMaterial).opacity=.7*(1-day);mesh.visible=day<.99;}
+  for(const c of Array.isArray(mesh.material)?mesh.material:[mesh.material]){
+   const m=c as THREE.MeshStandardMaterial;if(!m.isMeshStandardMaterial)continue;
+   // Store authored intensity exactly once, keep original hues, signage and maps.
+   if(m.emissive.getHex()===0)continue;
+   if(m.userData.trooDayIntensity===undefined)m.userData.trooDayIntensity=m.emissiveIntensity;
+   if(m.userData.trooArchitecturalGlazing)m.emissiveIntensity=m.userData.trooDayIntensity*(.55+2.8*(1-day));
+   else if(/TROO illuminated office glazing|TROO warm recessed floor lights|Warm luminous glass/i.test(m.name))m.emissiveIntensity=m.userData.trooDayIntensity*(.65+1.9*(1-day));
+   else if(/TROO (cyan|violet)|neon|ceiling luminaires|warm recessed|lobby amber|lobby violet|electric cyan|royal violet|led(\.|$)/i.test(m.name))m.emissiveIntensity=m.userData.trooDayIntensity*(1+.42*(1-day));
+  }
+ });
+ return {horizon,phase};
+}
+
 /** Original street geometry. All positions in meters; no terrain/catalog writes. */
 export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly<Record<string,string>>={},includeBackdrop=true,includeLegacyCars=true,layout?:VerseLayout){
  const materials=new Set<THREE.Material>(), geometries=new Set<THREE.BufferGeometry>(), textures=new Set<THREE.Texture>(Object.values(maps));
@@ -57,6 +93,7 @@ export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly
  const neonCyan=material('TROO cyan edge piping','#65e7ff',.27,.12);neonCyan.emissive.set('#13cbff');neonCyan.emissiveIntensity=2.3;
  const neonViolet=material('TROO violet floor piping','#c0a0ff',.29,.1);neonViolet.emissive.set('#9353ff');neonViolet.emissiveIntensity=2.1;
  const floorGlow=material('TROO warm recessed floor lights','#fff1d6',.42);floorGlow.emissive.set('#ffd2a2');floorGlow.emissiveIntensity=1.25;
+ const litGlass=material('TROO illuminated office glazing','#b8a992',.35,.07,'glass-blue',[1,1]);litGlass.emissive.set('#e8b273');litGlass.emissiveMap=maps['glass-blue'];litGlass.emissiveIntensity=.68;
  const windowGlass=material('Clear shop glazing','#b5cad1',.18,.02);windowGlass.transparent=true;windowGlass.opacity=.10;windowGlass.depthWrite=false;
  const trafficRed=material('Traffic red','#d44d37');trafficRed.emissive.set('#fa5c36');trafficRed.emissiveIntensity=.8;
  const trafficAmber=material('Traffic amber','#c9a74c'),trafficGreen=material('Traffic green','#3c8d71');
@@ -240,7 +277,7 @@ export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly
    for(let j=0;j<n;j++){
     const x=-n*bay/2+(j+.5)*bay,center=y+.43+height/2;
     F(dark,x,center,z+.025,opening+.1,height+.15,.31);
-    const m=(j+f+(b.side===1?1:0))%3===0?glass2:glass;
+    const occupied=(j+f+(b.side===1?1:0))%4===0;const m=occupied?litGlass:(j+f+(b.side===1?1:0))%3===0?glass2:glass;
     const tint=rand()>.82?'#a6aaa1':'#ffffff';F(m,x,center,z-.15,opening,height,.065,tint);
     for(const s of [-1,1])F(trim,x+s*(opening/2+.025),center,z-.23,mull,height+.17,.16);
     F(trim,x,center-height/2-.03,z-.24,opening+.2,.13,.23);F(trim,x,center+height/2+.03,z-.24,opening+.16,.11,.15);
@@ -410,7 +447,7 @@ export function buildDistrict(scene:THREE.Scene,maps:DistrictMaps,names:Readonly
  skyG.setAttribute('color',new THREE.Float32BufferAttribute(skyColors,3));geometries.add(skyG);
  const skyMat=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.BackSide,fog:false,depthWrite:false,toneMapped:false});materials.add(skyMat);const sky=new THREE.Mesh(skyG,skyMat);sky.name='Atmospheric sky';sky.renderOrder=-100;scene.add(sky);
  scene.background=new THREE.Color('#dfcbb0');scene.fog=new THREE.Fog('#dfcbb0',82,175);
- scene.add(new THREE.HemisphereLight('#d7e5f5','#a08b70',1.28));const sun=new THREE.DirectionalLight('#ffe0ac',2.05);sun.position.set(sunX,sunY,sunZ);scene.add(sun);
+ scene.add(new THREE.HemisphereLight('#d7e5f5','#a08b70',1.28));const sun=new THREE.DirectionalLight('#ffe0ac',2.05);sun.name='TROO sun';sun.position.set(sunX,sunY,sunZ);scene.add(sun);
  const fill=new THREE.DirectionalLight('#c5d9ed',.28);fill.position.set(12,16,-20);scene.add(fill);
  return {dispose(){for(const m of materials)m.dispose();for(const g of geometries)g.dispose();for(const t of textures)t.dispose();scene.clear();}};
 }

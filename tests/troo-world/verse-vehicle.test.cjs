@@ -31,7 +31,7 @@ test('new geometry retains original exact rig pivots, animation targets and symm
  assert.deepEqual(vertices('DoorPanel',1),vertices('DoorR1',-1));assert.deepEqual(vertices('RearDoorPanel',1),vertices('DoorR2',-1));
 });
 test('every placed expansion building has reachable exterior arrival and a protected model envelope',()=>{
- for(const item of expansion.POPULATED_ASSETS){const parcel=expansion.PARCELS.find(p=>p.id===item.id),bounds=nav.EXPANSION_MODEL_BOUNDS[item.id];assert.ok(bounds,item.id);const dest=nav.parcelArrival(parcel);assert.ok(dest,item.id);assert.ok(nav.canWalkVerse(dest));assert.ok(!nav.canWalkVerse({x:(bounds.minX+bounds.maxX)/2,z:(bounds.minZ+bounds.maxZ)/2}),item.id);}
+ for(const item of expansion.POPULATED_ASSETS){const parcel=expansion.PARCELS.find(p=>p.id===item.id),bounds=nav.EXPANSION_MODEL_BOUNDS[item.id];assert.ok(bounds,item.id);const dest=nav.parcelArrival(parcel);assert.ok(dest,item.id);assert.ok(nav.canWalkVerse(dest));assert.ok(!nav.canWalkVerse(item.id==='airport'?{x:0,z:-135}:{x:(bounds.minX+bounds.maxX)/2,z:(bounds.minZ+bounds.maxZ)/2}),item.id);}
  let p={x:0,z:-35};const solids=v.walkingSolidsWithVehicle(v.DRIVE_START);
  for(let i=0;i<100;i++)p=nav.moveVerseWalker(p,1,0,solids);assert.ok(p.x>95,'walk beyond former district boundary');
  // At x42 the eastern avenue provides continuous walking access to Smart Trust's street.
@@ -117,9 +117,9 @@ test('prepared Smart Trust GLB geometry stays intact when a saved transform move
 test('actual expansion renderer uses saved placements and the same asphalt and paving textures as Meridian',async()=>{
  const THREE=require('three'),sceneDep=load('src/components/city-v2/district/district-scene.ts',{'../../../lib/troo-world/district-layout':layout,'../../../lib/troo-world/verse-layout':placed});
  const {GLTFLoader}=await import('three/examples/jsm/loaders/GLTFLoader.js');
- const {attachPopulatedExpansion,enhanceBuildingLighting}=load('src/components/city-v2/district/expansion-scene.ts',{'../../../lib/troo-world/verse-expansion':expansion,'../../../lib/troo-world/verse-layout':placed,'./district-scene':sceneDep,'../../../lib/troo-world/verse-navigation':nav,'three/examples/jsm/loaders/GLTFLoader.js':{GLTFLoader}});
+ const {attachPopulatedExpansion,enhanceBuildingLighting,addStreetFurniture}=load('src/components/city-v2/district/expansion-scene.ts',{'../../../lib/troo-world/verse-expansion':expansion,'../../../lib/troo-world/verse-layout':placed,'./district-scene':sceneDep,'../../../lib/troo-world/verse-navigation':nav,'three/examples/jsm/loaders/GLTFLoader.js':{GLTFLoader}});
  const city=placed.updatePlacement(placed.defaultVerseLayout(),'smart-trust',{x:157,z:65,rotation:90});
- const draft=placed.validateVerseLayout({...city,placements:city.placements.map(p=>placed.baseAsset(p.id).kind==='model'&&!['smart-trust','airport'].includes(p.id)?{...p,enabled:false}:p)});
+ const draft=placed.updateStreetName(placed.validateVerseLayout({...city,placements:city.placements.map(p=>placed.baseAsset(p.id).kind==='model'&&!['smart-trust','airport'].includes(p.id)?{...p,enabled:false}:p)}),'z:0','TROO Meridian Boulevard');
  const originalFetch=global.fetch,originalDocument=global.document,requested=[],drawn=[];
  global.document={createElement(){return {width:0,height:0,getContext(){return new Proxy({}, {get:(target,key)=>key==='fillText'?(value)=>drawn.push(value):target[key]??(()=>{})});}};}};
  global.fetch=async url=>{requested.push(url);return new Response(fs.readFileSync('public'+url));};
@@ -136,7 +136,18 @@ test('actual expansion renderer uses saved placements and the same asphalt and p
   for(const title of ['TROO AIRPORT','PASSENGER TERMINAL','CONTROL TOWER','TERMINAL DROP-OFF','HELICOPTER HELIPAD'])assert.ok(drawn.includes(title),title);
   assert.equal(scene.getObjectByName('Helipad drop-off sign').position.x,184.8);
   for(const name of ['Terminal glazed passenger facade','Terminal canopy lights','Runway blue edge lights','Airliner individual cabin windows','Aircraft port nav lights','Aircraft starboard nav lights','Control tower obstruction beacon','Helipad operations pavilion','Helipad perimeter lamps'])assert.ok(scene.getObjectByName(name),name);
-  const windows=scene.getObjectByName('Airliner individual cabin windows');assert.equal(windows.count,72);
+  const windows=scene.getObjectByName('Airliner individual cabin windows');assert.equal(windows.count,36);const fuselage=scene.getObjectByName('Original airliner refined fuselage');assert.ok(fuselage.geometry.getAttribute('position').count>4000);
+  assert.equal(scene.getObjectByName('Airliner cockpit glazing').count,4);assert.equal(scene.getObjectByName('Airliner passenger door seals').count,4);
+  const airport=root.children.find(o=>o.userData.verseAssetId==='airport');assert.ok(airport);
+  let eastTriangles=0;airport.traverse(o=>{if(!o.isMesh||!/^plane_|^strut$|^tire$/.test(o.material.name))return;const p=o.geometry.getAttribute('position'),i=o.geometry.index;for(let j=0;j<i.count;j+=3){const x=(p.getX(i.getX(j))+p.getX(i.getX(j+1))+p.getX(i.getX(j+2)))/3;assert.ok(x>85||o.material.name==='tire'&&x>10,'no gate aircraft triangle');eastTriangles++;}});assert.ok(eastTriangles>500);
+  for(const name of ['Control tower panoramic observation windows','Tower side observation windows','Tower structural shaft collars','Operations recessed entry portal','Operations double glass doors','Operations canopy warm light','Terminal structural exterior columns','TROO expansion street lamp poles','TROO street light pools'])assert.ok(scene.getObjectByName(name),name);
+  for(const s of placed.streetDefinitions())assert.ok(scene.getObjectByName('Street sign · '+placed.streetName(draft,s)),s.id);
+  const full=new THREE.Group();addStreetFurniture(full,placed.defaultVerseLayout());for(const s of placed.streetDefinitions())assert.ok(full.getObjectByName('Street sign · '+s.name),s.id);
+  assert.ok(full.children.length<=24);assert.ok(full.getObjectByName('TROO expansion street lamp poles').count>35);
+  full.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.map?.dispose();o.material.dispose();}});
+  const pool=scene.getObjectByName('TROO street light pools');sceneDep.applyLocalLighting(scene,new Date(2026,11,31,23,0));assert.ok(pool.visible&&pool.material.opacity>.5);
+  sceneDep.applyLocalLighting(scene,new Date(2026,11,31,12,0));assert.ok(!pool.visible&&pool.material.opacity===0);
+
   assert.equal(scene.getObjectByName('Terminal canopy lights').material.toneMapped,false);
 
   for(const name of ['Terminal recessed light channels','Terminal cyan fascia piping','Operations pavilion violet roof-edge piping'])assert.ok(scene.getObjectByName(name),name);
@@ -151,7 +162,7 @@ test('actual expansion renderer uses saved placements and the same asphalt and p
    const group=new THREE.Group(),records=g.materials.map(m=>{const mat=new THREE.MeshStandardMaterial({name:m.name,emissive:new THREE.Color(...(m.emissiveFactor??[0,0,0])),emissiveIntensity:m.extensions?.KHR_materials_emissive_strength?.emissiveStrength??1});const mesh=new THREE.Mesh(new THREE.BoxGeometry(),mat);group.add(mesh);return {mat,mesh,old:mat.emissiveIntensity,color:mat.emissive.clone(),geometry:mesh.geometry};});
    enhanceBuildingLighting(group);
    assert.ok(records.some(r=>r.mat.emissiveIntensity>=1.6&&r.color.getHex()!==0),asset.id);
-   for(const r of records){assert.ok(r.mat.emissive.equals(r.color));assert.equal(r.mesh.geometry,r.geometry);assert.ok(r.mat.emissiveIntensity>=r.old);if(/sign|letter|display|emblem|glass|glazing|water/i.test(r.mat.name)||r.color.getHex()===0)assert.equal(r.mat.emissiveIntensity,r.old);r.mat.dispose();r.geometry.dispose();}
+   for(const r of records){if(!r.mat.userData.trooArchitecturalGlazing)assert.ok(r.mat.emissive.equals(r.color));else assert.match(r.mat.name,/glass|glazing/i);assert.equal(r.mesh.geometry,r.geometry);if(!r.mat.userData.trooArchitecturalGlazing){assert.ok(r.mat.emissiveIntensity>=r.old);if(/sign|letter|display|emblem|glass|glazing|water/i.test(r.mat.name)||r.color.getHex()===0)assert.equal(r.mat.emissiveIntensity,r.old);}r.mat.dispose();r.geometry.dispose();}
   }
   const b=new THREE.Box3().setFromObject(smart),r=placed.placementRect(placed.findPlacement(draft,'smart-trust'));
   assert.ok(Math.abs(b.min.x-r.minX)<.03&&Math.abs(b.max.z-r.maxZ)<.03);

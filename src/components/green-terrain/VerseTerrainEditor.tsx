@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
-import {VERSE_ASSETS,baseAsset,defaultVerseLayout,findPlacement,layoutKey,parseVerseLayout,readVerseLayout,saveVerseLayout,updatePlacement,validateVerseLayout,type VerseLayout,type Placement} from '../../lib/troo-world/verse-layout';
+import {VERSE_ASSETS,baseAsset,defaultVerseLayout,findPlacement,layoutKey,parseVerseLayout,readVerseLayout,saveVerseLayout,updatePlacement,updateStreetName,streetDefinitions,streetName,validateVerseLayout,type VerseLayout,type Placement} from '../../lib/troo-world/verse-layout';
 import VerseLayoutMap from '../city-v2/district/VerseLayoutMap';
 import DistrictWalkthrough from '../city-v2/district/DistrictWalkthrough';
 const button='rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-slate-100 hover:border-cyan-300 disabled:opacity-40';
@@ -8,16 +8,19 @@ const field='mt-1 w-full rounded-lg border border-slate-600 bg-[#081622] px-3 py
 export default function VerseTerrainEditor({userId,canOperate=false,initialAssetId}:{userId:number;canOperate?:boolean;initialAssetId?:string}){
  const key=layoutKey(userId);
  const [saved,setSaved]=useState(defaultVerseLayout),[draft,setDraft]=useState(defaultVerseLayout),[ready,setReady]=useState(false),[id,setId]=useState(()=>initialAssetId&&baseAsset(initialAssetId)?initialAssetId:'airport'),[placing,setPlacing]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState(''),[review,setReview]=useState(false);
+ const [street,setStreet]=useState('z:0'),[streetText,setStreetText]=useState('Meridian Boulevard');
  const [x,setX]=useState('0'),[z,setZ]=useState('-161'),[rotation,setRotation]=useState<Placement['rotation']>(0);
  const selection=findPlacement(draft,id),dirty=JSON.stringify(saved)!==JSON.stringify(draft);
  function select(next:string,layout:VerseLayout=draft){const p=findPlacement(layout,next);setId(next);setX(String(p.x));setZ(String(p.z));setRotation(p.rotation);setPlacing(false);}
  function load(){try{const next=validateVerseLayout(readVerseLayout(localStorage,key));setSaved(next);setDraft(next);select(id,next);setError('');setNotice('Saved layout loaded.');setReady(true);}catch(e){setError(e instanceof Error?e.message:'Unable to read the saved layout.');setReady(false);}}
  useEffect(()=>{load();},[key]);
+ useEffect(()=>{const s=streetDefinitions().find(s=>s.id===street);if(s)setStreetText(streetName(draft,s));},[draft,street]);
  useEffect(()=>{if(!dirty)return;const before=(event:BeforeUnloadEvent)=>{event.preventDefault();};window.addEventListener('beforeunload',before);return()=>window.removeEventListener('beforeunload',before);},[dirty]);
  function change(patch:Partial<Omit<Placement,'id'>>){
   try{const next=updatePlacement(draft,id,patch);setDraft(next);select(id,next);setError('');setNotice('Placement updated. Save World Layout to apply it to the city.');}
   catch(e){setError(e instanceof Error?e.message:'Placement rejected.');}
  }
+ function renameStreet(){try{const next=updateStreetName(draft,street,streetText);setDraft(next);setError('');setNotice('Street name updated. Save World Layout to apply the signs.');}catch(e){setError(e instanceof Error?e.message:'Invalid street name.');}}
  function save(){try{const next=saveVerseLayout(localStorage,key,draft,saved.revision);setSaved(next);setDraft(next);setError('');setNotice('World layout saved. The city will use revision '+next.revision+' on this browser.');}catch(e){setError(e instanceof Error?e.message:'Save failed.');}}
  function backup(){const url=URL.createObjectURL(new Blob([JSON.stringify(saved,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='troo-verse-layout.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
  async function restore(file:File){try{if(file.size>24000)throw Error('City backup is too large.');const next=parseVerseLayout(await file.text());if(!window.confirm('Replace the unsaved layout with this backup? The saved layout changes only when you save.'))return;const edit={...next,revision:saved.revision};setDraft(edit);select(id,edit);setError('');setNotice('Backup loaded into editor. Save World Layout to apply it.');}catch(e){setError(e instanceof Error?e.message:'Invalid backup.');}}
@@ -35,6 +38,7 @@ export default function VerseTerrainEditor({userId,canOperate=false,initialAsset
     <button className={button+' w-full'} disabled={!ready||review} aria-pressed={placing} onClick={()=>setPlacing(!placing)}>{placing?'Cancel map placement':'Place or move on map'}</button>
     <button className={button+' w-full'} disabled={!ready||review||!selection.enabled} onClick={()=>change({enabled:false})}>Return to library</button>
     </div>
+    <div className="space-y-2 border-t border-slate-700 pt-4"><h2 className="font-semibold">Street names &amp; signs</h2><label className="block text-sm">Street<select className={field} disabled={!ready||review} value={street} onChange={e=>{setStreet(e.target.value);const s=streetDefinitions().find(s=>s.id===e.target.value)!;setStreetText(streetName(draft,s));}}>{streetDefinitions().map(s=><option key={s.id} value={s.id}>{streetName(draft,s)}</option>)}</select></label><label className="block text-sm">Sign text<input className={field} maxLength={36} value={streetText} disabled={!ready||review} onChange={e=>setStreetText(e.target.value)}/></label><button className={button+' w-full'} disabled={!ready||review||!streetText.trim()} onClick={renameStreet}>Apply street name</button><p className="text-xs text-slate-300">Save World Layout to update both the map and 3D street signs.</p></div>
     <div className="space-y-2 border-t border-slate-700 pt-4"><h2 className="font-semibold">Airport departures</h2><a href="/green-terrain" onClick={leave} className={button+" block"}>Manage shared flight destinations</a><p className="text-xs text-slate-300">Use the original airport route editor and save its layout. Both cities read that saved schedule.</p><h2 className="font-semibold">Saved world</h2><p className="text-sm text-slate-300">Revision {saved.revision} · {dirty?'Unsaved changes':'Saved'} · {draft.placements.filter(p=>p.enabled).length} buildings placed</p>
     <button disabled={!ready||review||!dirty} className={button+' w-full'} onClick={()=>{setDraft(saved);select(id,saved);setNotice('Unsaved changes discarded.');setError('');}}>Undo unsaved changes</button><button disabled={!ready||review} className={button+' w-full'} onClick={()=>{if(!dirty||window.confirm('Discard unsaved changes and reload?'))load();}}>Reload saved layout</button>
     <div className="flex flex-wrap gap-2"><button className={button} disabled={!ready} onClick={backup}>Export backup</button><label className={button+' cursor-pointer'}>Import backup<input className="sr-only" type="file" accept=".json,application/json" disabled={!ready||review} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void restore(f);}}/></label></div>

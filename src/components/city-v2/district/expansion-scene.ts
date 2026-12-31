@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {AIRPORT_VIEWING_APRON,AIRPORT_DROPOFFS,AIRPORT_HELIPAD,HELIPAD_SUPPORT_BOUNDS,EXPANSION_ROADS,PARCELS,POPULATED_ASSETS,POPULATED_BUDGET,inspectExpansionGlb} from '../../../lib/troo-world/verse-expansion';
 import {placementMatrix,type DistrictMaps} from './district-scene';
-import {findPlacement,placementRect,ROAD_RECTS,ROAD_SPECS,type VerseLayout} from '../../../lib/troo-world/verse-layout';
+import {findPlacement,placementRect,ROAD_RECTS,ROAD_SPECS,streetDefinitions,streetName,STREET_SOLIDS,inside,type VerseLayout} from '../../../lib/troo-world/verse-layout';
 import {buildingWalkway} from '../../../lib/troo-world/verse-navigation';
 export type PreviewSession={dispose:()=>void;updateView:(x:number,z:number,overview:boolean)=>void};
 const check=(signal:AbortSignal)=>{if(signal.aborted)throw Error('Review cancelled.');};
@@ -31,8 +31,11 @@ export function enhanceBuildingLighting(model:THREE.Object3D){
   for(const candidate of Array.isArray(mesh.material)?mesh.material:[mesh.material]){
    const m=candidate as THREE.MeshStandardMaterial;if(!m.isMeshStandardMaterial||seen.has(m))continue;
    seen.add(m);
-   if(m.emissive.getHex()===0)continue;
    const name=m.name.toLowerCase();
+   if(/glass|glazing/.test(name)&&!m.transparent&&m.emissive.getHex()===0){
+    m.emissive.set('#254b62');m.emissiveIntensity=.24;m.emissiveMap=m.map;m.userData.trooArchitecturalGlazing=true;continue;
+   }
+   if(m.emissive.getHex()===0)continue;
    if(/sign|letter|display|emblem|glass|glazing|water/.test(name))continue;
    const recessed=/warm|ceiling luminaires|ivory light|lobby amber|lobby violet/.test(name);
    const piping=/neon|(^|[ _])led(\.|$)|(^|[ _])cyan(\.|$)|(^|[ _])pink(\.|$)|electric cyan|royal violet|cyan spectrum|champagne spectrum|luminous|violet light|pink light|v4 trace|v4 lavender/.test(name);
@@ -59,7 +62,7 @@ function airportSign(root:THREE.Object3D,name:string,headline:string,detail:stri
  const board=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({color:map?'#ffffff':'#0c2432',map:map??null,side:THREE.DoubleSide,toneMapped:false}));
  board.name=name;board.position.set(x,y,z);board.rotation.y=yaw;root.add(board);
 }
-function airportInstances(root:THREE.Object3D,name:string,geometry:THREE.BufferGeometry,material:THREE.Material,points:readonly number[][]){
+function airportInstances(root:THREE.Object3D,name:string,geometry:THREE.BufferGeometry,material:THREE.Material,points:readonly (readonly number[])[]){
  const mesh=new THREE.InstancedMesh(geometry,material,points.length),matrix=new THREE.Matrix4();
  for(const [i,p] of points.entries())mesh.setMatrixAt(i,matrix.makeTranslation(p[0],p[1],p[2]));
  mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();mesh.name=name;root.add(mesh);return mesh;
@@ -70,17 +73,55 @@ function roundedPane(w:number,h:number,depth:number){
  s.moveTo(x+r,y);s.lineTo(x+w-r,y);s.quadraticCurveTo(x+w,y,x+w,y+r);s.lineTo(x+w,y+h-r);s.quadraticCurveTo(x+w,y+h,x+w-r,y+h);s.lineTo(x+r,y+h);s.quadraticCurveTo(x,y+h,x,y+h-r);s.lineTo(x,y+r);s.quadraticCurveTo(x,y,x+r,y);
  const g=new THREE.ExtrudeGeometry(s,{depth,bevelEnabled:false,curveSegments:4});g.translate(0,0,-depth/2);return g;
 }
+/** The source preview contains two parked jets. Remove only the gate jet's
+ * indexed faces, retaining the larger east-apron original and service truck.
+ * The original GLB bytes, livery and source normals remain untouched. */
+export function removeDuplicateGateJet(model:THREE.Object3D){
+ model.traverse(o=>{
+  const mesh=o as THREE.Mesh;if(!mesh.isMesh||Array.isArray(mesh.material))return;
+  const name=mesh.material.name;
+  if(!/^plane_|^strut$|^tire$/.test(name))return;
+  const g=mesh.geometry,p=g.getAttribute('position'),idx=g.index;if(!idx)return;
+  const keep:number[]=[];
+  for(let i=0;i<idx.count;i+=3){const a=idx.getX(i),b=idx.getX(i+1),c=idx.getX(i+2),x=(p.getX(a)+p.getX(b)+p.getX(c))/3;
+   if(x>85||name==='tire'&&x>10)keep.push(a,b,c);
+  }
+  g.setIndex(keep);
+ });
+}
+/** Refine the retained airframe's original circular fuselage rings at runtime.
+ * All longitudinal stations and color/livery components stay at the supplied
+ * coordinates; only the angular tessellation and in-between profile improve. */
+export function refineAirlinerBody(mesh:THREE.Mesh){
+ const g=mesh.geometry,p=g.getAttribute('position'),rings=new Map<number,{x:number;loY:number;hiY:number;loZ:number;hiZ:number}>();
+ for(let i=0;i<p.count;i++){const x=p.getX(i);if(x<85)continue;const key=Math.round(x*1000),y=p.getY(i),z=p.getZ(i),r=rings.get(key);
+  if(r){r.loY=Math.min(r.loY,y);r.hiY=Math.max(r.hiY,y);r.loZ=Math.min(r.loZ,z);r.hiZ=Math.max(r.hiZ,z);}else rings.set(key,{x,loY:y,hiY:y,loZ:z,hiZ:z});
+ }
+ const source=[...rings.values()].sort((a,b)=>a.x-b.x);if(source.length<12)return;
+ const center=source.reduce((a,r)=>a.add(new THREE.Vector2((r.loY+r.hiY)/2,(r.loZ+r.hiZ)/2)),new THREE.Vector2()).divideScalar(source.length);
+ const profile=source.map(r=>({x:r.x,r:Math.max(0,(r.hiY-r.loY+r.hiZ-r.loZ)/4)}));
+ const points:THREE.Vector2[]=[];
+ for(let i=0;i<profile.length-1;i++){const a=profile[i],b=profile[i+1],d=b.x-a.x,slope=(b.r-a.r)/d;
+  const before=i?(a.r-profile[i-1].r)/(a.x-profile[i-1].x):slope,after=i+2<profile.length?(profile[i+2].r-b.r)/(profile[i+2].x-b.x):slope;
+  const tangent=(u:number,v:number)=>u*v<=0?0:2*u*v/(u+v),m0=tangent(before,slope),m1=tangent(slope,after);
+  const steps=Math.max(2,Math.ceil(d/.2));for(let j=0;j<steps;j++){const t=j/steps,t2=t*t,t3=t2*t,rad=(2*t3-3*t2+1)*a.r+(t3-2*t2+t)*d*m0+(-2*t3+3*t2)*b.r+(t3-t2)*d*m1;points.push(new THREE.Vector2(Math.max(0,rad),a.x+t*d));}
+ }
+ const end=profile.at(-1)!;points.push(new THREE.Vector2(end.r,end.x));if(end.r>.001)points.push(new THREE.Vector2(0,end.x));
+ const detailed=new THREE.LatheGeometry(points,64);detailed.rotateZ(-Math.PI/2);detailed.translate(0,center.x,center.y);detailed.computeBoundingSphere();
+ mesh.geometry=detailed;g.dispose();mesh.name='Original airliner refined fuselage';
+}
 function airportDetail(model:THREE.Object3D,maps:DistrictMaps){
+ removeDuplicateGateJet(model);
  // Preserve the original airframe, livery and source normals. Reuse Meridian's
  // physically repeated paving, stone and glass texture maps on airport surfaces.
  model.traverse(o=>{
-  if(!(o instanceof THREE.Mesh)||!(o.material instanceof THREE.MeshStandardMaterial))return;
-  const m=o.material,name=m.name;
+  const mesh=o as THREE.Mesh,m=mesh.material as THREE.MeshStandardMaterial;if(!mesh.isMesh||!m?.isMeshStandardMaterial)return;
+  const name=m.name;
   const map=name==='runway'||name==='taxi'?maps.asphalt:name==='apron'?maps.paving:name==='terminal'||name==='tower'?maps.limestone:name==='glass_dark'?maps['glass-blue']:null;
-  if(map){const pos=o.geometry.attributes.position,normal=o.geometry.attributes.normal,uv:number[]=[];
+  if(map){const pos=mesh.geometry.attributes.position,normal=mesh.geometry.attributes.normal,uv:number[]=[];
    const period=name==='runway'||name==='taxi'?2.5:1.65;
    for(let i=0;i<pos.count;i++){const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i),nx=Math.abs(normal.getX(i)),ny=Math.abs(normal.getY(i)),nz=Math.abs(normal.getZ(i));uv.push((nx>ny&&nx>nz?z:x)/period,(ny>=nx&&ny>=nz?-z:y)/period);}
-   o.geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));m.map=map;m.needsUpdate=true;
+   mesh.geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));m.map=map;m.needsUpdate=true;
   }
   if(name==='plane_white'||name==='plane_blue'||name==='plane_gray'){m.roughness=.29;m.metalness=.16;}
   if(name==='glass_dark'){m.emissive.set('#285677');m.emissiveIntensity=.45;}
@@ -95,25 +136,64 @@ function airportDetail(model:THREE.Object3D,maps:DistrictMaps){
  const fascia=lamps.map(([x])=>[x,5.42,-125.84]);
  airportInstances(model,'Terminal recessed light channels',new THREE.BoxGeometry(3.82,.16,.14),new THREE.MeshStandardMaterial({color:'#1d3340',metalness:.45,roughness:.38}),fascia);
  airportInstances(model,'Terminal cyan fascia piping',new THREE.BoxGeometry(3.72,.055,.035),glow('#6bdeff'),fascia.map(([x,y,z])=>[x,y,z+.081]));
+ const pillars:number[][]=[];for(let x=-42;x<=42;x+=6)pillars.push([x,2.86,-126.16]);
+ airportInstances(model,'Terminal structural exterior columns',new THREE.BoxGeometry(.24,5.6,.32),new THREE.MeshStandardMaterial({color:'#667682',metalness:.45,roughness:.4}),pillars);
+
 
  const blue:number[][]=[],white:number[][]=[];
  for(let x=-143;x<=143;x+=5){for(const edge of [-1,1]){blue.push([x,.14,-190.155+edge*5.75]);}if(Math.abs(x)<138)white.push([x,.145,-190.155]);}
  airportInstances(model,'Runway blue edge lights',new THREE.SphereGeometry(.105,8,6),glow('#369aff'),blue);
  airportInstances(model,'Runway white centre lights',new THREE.SphereGeometry(.065,8,6),glow('#e9f7ff'),white);
- // Each pane has an individual metallic surround and tinted glass; the original
- // blue stripe and cockpit/body geometry are left in their original materials.
- const frames:number[][]=[],windows:number[][]=[],red:number[][]=[],green:number[][]=[],landing:number[][]=[];
- for(const jet of [{x:0,z:-160.755,k:.49,y:2.108},{x:105,z:-160,k:.62,y:2.734}]){
-  for(let i=-9;i<=8;i++)for(const side of [-1,1]){
-   const x=jet.x+i*1.05*jet.k,y=jet.y+.65*jet.k,z=jet.z+side*2.56*jet.k;
-   frames.push([x,y,z]);windows.push([x,y,z+side*.035]);
-  }
-  red.push([jet.x+3*jet.k,jet.y-.25*jet.k,jet.z+17*jet.k]);green.push([jet.x+3*jet.k,jet.y-.25*jet.k,jet.z-17*jet.k]);
-  landing.push([jet.x-11*jet.k,jet.y-1.35*jet.k,jet.z-.55*jet.k],[jet.x-11*jet.k,jet.y-1.35*jet.k,jet.z+.55*jet.k]);
+ // Ray-cast each individual pane onto the retained aircraft, rather than
+ // placing a flat black bar or hidden windows inside the fuselage.
+ const fuselage:THREE.Mesh[]=[];
+ model.traverse(o=>{const m=o as THREE.Mesh;if(m.isMesh&&!Array.isArray(m.material)&&m.material.name==='plane_white'){refineAirlinerBody(m);fuselage.push(m);
+  // Smooth coincident body vertices only; preserve indexed geometry and livery.
+  const p=m.geometry.getAttribute('position'),n=m.geometry.getAttribute('normal'),sum=new Map<string,THREE.Vector3>(),v=new THREE.Vector3();
+  const key=(i:number)=>[p.getX(i),p.getY(i),p.getZ(i)].map(v=>Math.round(v*10000)).join(',');
+  for(let i=0;i<p.count;i++){v.fromBufferAttribute(n,i);const k=key(i),old=sum.get(k);if(old)old.add(v);else sum.set(k,v.clone());}
+  for(let i=0;i<p.count;i++){const a=sum.get(key(i))!.clone().normalize();n.setXYZ(i,a.x,a.y,a.z);}n.needsUpdate=true;
+ }});
+ model.updateMatrixWorld(true);
+ const frames:THREE.Matrix4[]=[],windows:THREE.Matrix4[]=[],cockpit:THREE.Matrix4[]=[],doors:THREE.Matrix4[]=[];
+ const ray=new THREE.Raycaster(),normal=new THREE.Vector3(),up=new THREE.Vector3(0,0,1);
+ const pane=(x:number,y:number,side:number,offset:number)=>{
+  ray.set(new THREE.Vector3(x,y,-160+side*5),new THREE.Vector3(0,0,-side));
+  const hit=ray.intersectObjects(fuselage,false)[0];if(!hit?.face)return null;
+  normal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);if(normal.z*side<0)normal.negate();
+  // Keep the pane upright relative to the cabin while wrapping it against the body.
+  const q=new THREE.Quaternion().setFromUnitVectors(up,normal);
+  return new THREE.Matrix4().compose(hit.point.clone().addScaledVector(normal,offset),q,new THREE.Vector3(1,1,1));
+ };
+ for(const side of [-1,1]){
+  for(let i=0;i<18;i++){const x=97.55+i*.76,y=3.14,a=pane(x,y,side,.047),b=pane(x,y,side,.085);if(a&&b){frames.push(a);windows.push(b);}}
+  for(const x of [94.8,95.63]){const p=pane(x,3.34,side,.075);if(p)cockpit.push(p);}
+  for(const x of [96.65,111.5]){const p=pane(x,2.83,side,.055);if(p)doors.push(p);}
  }
- airportInstances(model,'Airliner window surrounds',roundedPane(.43,.40,.075),new THREE.MeshStandardMaterial({color:'#bdc6ca',roughness:.32,metalness:.55}),frames);
- airportInstances(model,'Airliner individual cabin windows',roundedPane(.32,.29,.09),new THREE.MeshStandardMaterial({color:'#152d40',roughness:.18,metalness:.18,emissive:'#455b6b',emissiveIntensity:.25}),windows);
- for(const [name,color,points] of [['Aircraft port nav lights','#ff283b',red],['Aircraft starboard nav lights','#59ff8a',green],['Aircraft landing lights','#fff6c4',landing]] as const)airportInstances(model,name,new THREE.SphereGeometry(.13,10,8),glow(color),points);
+ const inst=(name:string,g:THREE.BufferGeometry,m:THREE.Material,matrices:THREE.Matrix4[])=>{const o=new THREE.InstancedMesh(g,m,matrices.length);matrices.forEach((a,i)=>o.setMatrixAt(i,a));o.instanceMatrix.needsUpdate=true;o.computeBoundingSphere();o.name=name;model.add(o);};
+ const frame=new THREE.MeshStandardMaterial({color:'#a6b7c3',roughness:.3,metalness:.55}),window=new THREE.MeshStandardMaterial({color:'#152d40',roughness:.13,metalness:.18,emissive:'#4c748c',emissiveIntensity:.55});
+ inst('Airliner window surrounds',roundedPane(.46,.42,.055),frame,frames);
+ inst('Airliner individual cabin windows',roundedPane(.36,.32,.045),window,windows);
+ inst('Airliner cockpit glazing',roundedPane(.64,.38,.07),new THREE.MeshStandardMaterial({color:'#122839',roughness:.12,metalness:.3,emissive:'#254b62',emissiveIntensity:.3}),cockpit);
+ const doorShape=new THREE.Shape();doorShape.moveTo(-.36,-.64);doorShape.lineTo(.36,-.64);doorShape.lineTo(.36,.64);doorShape.lineTo(-.36,.64);doorShape.closePath();
+ const hole=new THREE.Path();hole.moveTo(-.325,-.605);hole.lineTo(-.325,.605);hole.lineTo(.325,.605);hole.lineTo(.325,-.605);hole.closePath();doorShape.holes.push(hole);
+ inst('Airliner passenger door seals',new THREE.ShapeGeometry(doorShape),new THREE.MeshStandardMaterial({color:'#647888',side:THREE.DoubleSide,roughness:.5}),doors);
+ for(const [name,color,points] of [['Aircraft port nav lights','#ff283b',[[106.86,2.58,-149.46]]],['Aircraft starboard nav lights','#59ff8a',[[106.86,2.58,-170.54]]],['Aircraft landing lights','#fff6c4',[[98.18,1.90,-160.34],[98.18,1.90,-159.66]]]] as const)airportInstances(model,name,new THREE.SphereGeometry(.13,10,8),glow(color),points);
+ // Segmented tower glazing, substantial rails and architectural vertical fins.
+ const towerGlass=new THREE.MeshStandardMaterial({color:'#7aa5c3',map:maps['glass-blue'],roughness:.17,metalness:.28,emissive:'#496e95',emissiveIntensity:.65});
+ const towerMetal=new THREE.MeshStandardMaterial({color:'#354654',roughness:.35,metalness:.65});
+ const towerPanes:number[][]=[],towerMullions:number[][]=[];
+ for(let i=0;i<5;i++){const d=(i-2)*.88;for(const side of [-1,1]){towerPanes.push([68.60+d,15.89,-133.81+side*2.48]);towerMullions.push([68.60+d-.43,15.89,-133.81+side*2.53]);}}
+ airportInstances(model,'Control tower panoramic observation windows',new THREE.BoxGeometry(.80,1.83,.10),towerGlass,towerPanes);
+ airportInstances(model,'Control tower window mullions',new THREE.BoxGeometry(.095,2,.12),towerMetal,towerMullions);
+ const sidePanes:number[][]=[],sideMullions:number[][]=[];
+ for(let i=0;i<5;i++)for(const side of [-1,1]){sidePanes.push([68.60+side*2.48,15.89,-133.81+(i-2)*.88]);sideMullions.push([68.60+side*2.53,15.89,-133.81+(i-2)*.88-.43]);}
+ airportInstances(model,'Tower side observation windows',new THREE.BoxGeometry(.10,1.83,.80),towerGlass,sidePanes);
+ airportInstances(model,'Tower side mullions',new THREE.BoxGeometry(.12,2,.095),towerMetal,sideMullions);
+ const collars:number[][]=[];for(let y=1.2;y<14;y+=2.35)collars.push([68.60,y,-133.81]);
+ airportInstances(model,'Tower structural shaft collars',new THREE.CylinderGeometry(1.54,1.54,.10,32),towerMetal,collars);
+ const beams:number[][]=[];for(const y of [14.91,16.91])for(const side of [-1,1])beams.push([68.60,y,-133.81+side*2.52]);
+ airportInstances(model,'Tower observation fascia',new THREE.BoxGeometry(4.96,.14,.16),glow('#79d9f9'),beams);
  airportInstances(model,'Control tower obstruction beacon',new THREE.SphereGeometry(.21,10,8),glow('#ff3345'),[[68.6,17.8,-133.8]]);
 }
 function helipadSupport(group:THREE.Group,maps:DistrictMaps){
@@ -125,6 +205,21 @@ function helipadSupport(group:THREE.Group,maps:DistrictMaps){
  box('Operations pavilion roof',12.4,.22,8.4,3.9,x,z,new THREE.MeshStandardMaterial({color:'#26343e',roughness:.55}));
  box('Operations pavilion glazed front',10,2.5,.12,1.66,x,b.minZ-.07,new THREE.MeshStandardMaterial({color:'#305577',map:maps['glass-blue'],emissive:'#183a58',emissiveIntensity:.4,roughness:.22}));
  box('Operations pavilion illuminated fascia',11,.08,.12,3.5,x,b.minZ-.12,glow('#75e6ff'));
+ const structural=new THREE.MeshStandardMaterial({color:'#354955',metalness:.48,roughness:.35});
+ const glass=new THREE.MeshStandardMaterial({color:'#779eb9',map:maps['glass-blue'],metalness:.16,roughness:.21,emissive:'#305b75',emissiveIntensity:.65});
+ const facade= b.minZ-.16;
+ for(const side of [-1,1]){
+  box('Operations glazed lobby wing',4,2.30,.09,1.8,x+side*3.45,facade,glass);
+  for(let i=0;i<4;i++)box('Operations window mullion',.10,2.47,.18,1.8,x+side*(1.42+i*1.28),facade-.07,structural);
+  box('Operations stone plinth',4.1,.4,.23,.3,x+side*3.45,facade,structural);
+  for(let i=0;i<3;i++){box('Operations side glazing',.10,1.9,1.78,1.98,x+side*6.04,z-2.55+i*2.55,glass);box('Operations side mullion',.14,2.08,.10,1.98,x+side*6.08,z-3.45+i*2.55,structural);}
+ }
+ box('Operations recessed entry portal',2.35,2.65,.18,1.50,x,facade-.08,structural);
+ box('Operations double glass doors',2.0,2.38,.10,1.44,x,facade-.19,glass);
+ box('Operations door meeting stile',.07,2.4,.13,1.44,x,facade-.25,structural);
+ box('Operations entrance canopy',4.4,.17,1.2,3.16,x,b.minZ-.55,structural);
+ box('Operations canopy warm light',3.8,.04,.18,3.05,x,b.minZ-.78,glow('#ffe6bf'));
+
  const channel=new THREE.MeshStandardMaterial({color:'#253440',metalness:.4,roughness:.36}),violet=glow('#a886ff');
  for(const side of [-1,1]){
   box('Operations pavilion roof-edge channel',.15,.15,8.0,3.79,x+side*6.04,z,channel);
@@ -134,6 +229,62 @@ function helipadSupport(group:THREE.Group,maps:DistrictMaps){
  airportSign(group,'Helipad operations sign','TROO FLIGHT OPERATIONS','MEMBER HELICOPTER ACCESS',x,3.12,b.minZ-.16,8,.85,Math.PI);
  const markers:number[][]=[];for(let i=0;i<8;i++){const a=i*Math.PI/4;markers.push([AIRPORT_HELIPAD.x+9.25*Math.cos(a),.13,AIRPORT_HELIPAD.z+9.25*Math.sin(a)]);}
  airportInstances(group,'Helipad perimeter lamps',new THREE.SphereGeometry(.12,8,6),glow('#7affbf'),markers);
+}
+/** Street furniture is derived from the same road rectangles as the driving graph.
+ * Sign faces are instanced per name, with both sides correctly oriented. */
+export function addStreetFurniture(group:THREE.Group,layout:VerseLayout){
+ const streets=streetDefinitions(),occupied=layout.placements.filter(p=>p.enabled).map(placementRect);
+ const clear=(x:number,z:number)=>x>-204&&x<204&&z>-217&&z<224&&![...ROAD_RECTS,...occupied,...STREET_SOLIDS].some(r=>inside({minX:r.minX-.25,maxX:r.maxX+.25,minZ:r.minZ-.25,maxZ:r.maxZ+.25},{x,z}));
+ const posts:number[][]=[],lampPosts:number[][]=[],signs=new Map<string,{street:typeof streets[number];x:number;z:number}[]>();
+ const used=new Set<string>();
+ const signSpot=(s:typeof streets[number],t:number)=>{
+  // Avoid lane edges, building envelopes, and existing street furniture.
+  for(const offset of [7.6,8.5,9.3,10.4])for(const along of [7.6,-7.6,9.6,-9.6,0])for(const side of [1,-1]){
+   const x=s.axis==='x'?t+along:s.fixed+side*offset,z=s.axis==='x'?s.fixed+side*offset:t+along;
+   if(!clear(x,z)||used.has(x.toFixed(1)+','+z.toFixed(1)))continue;
+   used.add(x.toFixed(1)+','+z.toFixed(1));return {street:s,x,z};
+  }
+  return null;
+ };
+ for(const s of streets){
+  const crosses=streets.filter(o=>o.axis!==s.axis&&o.fixed>=s.min&&o.fixed<=s.max&&s.fixed>=o.min&&s.fixed<=o.max&&ROAD_SPECS.some(r=>Math.abs((s.axis==='x'?r.z:r.x)-s.fixed)<.01&&(s.axis==='x'?r.w>r.d:r.d>r.w)&&o.fixed>=(s.axis==='x'?r.x-r.w/2:r.z-r.d/2)&&o.fixed<=(s.axis==='x'?r.x+r.w/2:r.z+r.d/2)));
+  const entries=[];for(const cross of crosses){const p=signSpot(s,cross.fixed);if(p)entries.push(p);}
+  if(!entries.length)for(let t=s.min+12;t<s.max-6;t+=12){const p=signSpot(s,t);if(p){entries.push(p);break;}}
+  signs.set(s.id,entries);
+  for(const p of entries)posts.push([p.x,1.42,p.z]);
+  // Regular, restrained street lighting; core's actual poles are retained.
+  if(s.id==='z:0')continue;
+  for(let t=s.min+18;t<s.max-8;t+=38){
+   const x=s.axis==='x'?t:s.fixed+6.6,z=s.axis==='x'?s.fixed+6.6:t;
+   if(!ROAD_RECTS.some(r=>inside(r,s.axis==='x'?{x:t,z:s.fixed}:{x:s.fixed,z:t}))||!clear(x,z))continue;
+   if(lampPosts.some(p=>Math.hypot(p[0]-x,p[2]-z)<12)||posts.some(p=>Math.hypot(p[0]-x,p[2]-z)<1.0))continue;
+   lampPosts.push([x,2.7,z]);
+  }
+ }
+ const metal=new THREE.MeshStandardMaterial({color:'#334754',roughness:.4,metalness:.55});
+ airportInstances(group,'TROO street sign poles',new THREE.CylinderGeometry(.065,.09,2.84,10),metal,posts);
+ const matrix=new THREE.Matrix4(),panels:THREE.Matrix4[]=[];
+ for(const [id,entries] of signs){if(!entries.length)continue;const s=entries[0].street,name=streetName(layout,s);
+  let map:THREE.CanvasTexture|undefined;
+  if(typeof document!=='undefined'){const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=192;const c=canvas.getContext('2d');if(c){c.fillStyle='#103b51';c.fillRect(0,0,1024,192);c.strokeStyle='#6ce7ff';c.lineWidth=9;c.strokeRect(6,6,1012,180);c.fillStyle='#f1fbff';c.font='bold 77px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText(name,512,98,960);map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;}}
+  const face=new THREE.InstancedMesh(new THREE.PlaneGeometry(3.1,.59),new THREE.MeshBasicMaterial({color:map?'#ffffff':'#103b51',map:map??null,toneMapped:false}),entries.length*2);
+  face.name='Street sign · '+name;face.userData.streetId=id;
+  entries.forEach(({x,z},i)=>{const yaw=s.axis==='x'?0:Math.PI/2,dx=Math.sin(yaw)*.051,dz=Math.cos(yaw)*.051;
+   for(let j=0;j<2;j++){const k=j===0?1:-1;matrix.makeRotationY(yaw+j*Math.PI);matrix.setPosition(x+dx*k,2.78,z+dz*k);face.setMatrixAt(i*2+j,matrix);}
+   const backing=new THREE.Matrix4().makeRotationY(yaw);backing.setPosition(x,2.78,z);panels.push(backing);
+  });face.instanceMatrix.needsUpdate=true;face.computeBoundingSphere();group.add(face);
+ }
+ const back=new THREE.InstancedMesh(new THREE.BoxGeometry(3.17,.64,.095),metal,panels.length);panels.forEach((p,i)=>back.setMatrixAt(i,p));back.instanceMatrix.needsUpdate=true;back.computeBoundingSphere();back.name='TROO street sign housings';group.add(back);
+ airportInstances(group,'TROO expansion street lamp poles',new THREE.CylinderGeometry(.085,.12,5.4,10),metal,lampPosts);
+ airportInstances(group,'TROO expansion street lamp housings',new THREE.BoxGeometry(.66,.15,.37),metal,lampPosts.map(([x,,z])=>[x,5.44,z]));
+ airportInstances(group,'TROO expansion street lamp diffusers',new THREE.BoxGeometry(.54,.06,.29),glow('#fff0c3'),lampPosts.map(([x,,z])=>[x,5.36,z]));
+ // Baked radial pools provide illuminated roadway and pavement with no dynamic
+ // point lights or costly realtime shadow pass. Runtime opacity follows local time.
+ const size=64,pixels=new Uint8Array(size*size*4);for(let y=0;y<size;y++)for(let x=0;x<size;x++){const i=(y*size+x)*4,r=Math.hypot((x+.5)/size*2-1,(y+.5)/size*2-1);pixels.set([255,224,162,Math.round(255*Math.max(0,1-r)**2)],i);}
+ const tex=new THREE.DataTexture(pixels,size,size);tex.needsUpdate=true;tex.colorSpace=THREE.SRGBColorSpace;
+ const poolPoints=[...lampPosts.map(([x,,z])=>[x,.031,z]),...[-1,1].flatMap(side=>[-65,-45,-24,-1,20,43,65].map(z=>[side*5.6,.031,z]))];
+ const poolGeo=new THREE.PlaneGeometry(10,10);poolGeo.rotateX(-Math.PI/2);
+ const pools=airportInstances(group,'TROO street light pools',poolGeo,new THREE.MeshBasicMaterial({map:tex,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,polygonOffset:true,polygonOffsetFactor:-2}),poolPoints);pools.visible=false;pools.renderOrder=3;
 }
 function addExpansionTerrain(group:THREE.Group,maps:DistrictMaps,layout:VerseLayout){
  type Surface={x:number;z:number;w:number;d:number;y:number};
@@ -232,7 +383,7 @@ export async function attachPopulatedExpansion(scene:THREE.Scene,signal:AbortSig
    if(asset.id!=='airport'&&asset.id!=='forest')enhanceBuildingLighting(model);
    const placement=findPlacement(layout,asset.id);model.applyMatrix4(placementMatrix(placement));models.push({model,bounds:placementRect(placement)});
   }
-  check(signal);addExpansionTerrain(group,maps,layout);helipadSupport(group,maps);scene.add(group);
+  check(signal);addExpansionTerrain(group,maps,layout);addStreetFurniture(group,layout);helipadSupport(group,maps);scene.add(group);
   const sky=scene.getObjectByName('Atmospheric sky');if(sky)sky.scale.setScalar(4);
   const overviewFog=new THREE.Fog('#dfcbb0',260,700),streetFog=new THREE.Fog('#dfcbb0',118,180);scene.fog=overviewFog;
   report(enabled.length+' original model placements loaded together.');

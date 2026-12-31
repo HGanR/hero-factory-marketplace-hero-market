@@ -12,10 +12,10 @@ test('airport no longer treats runway and apron as solid; visitors walk continuo
  for(const stop of [{x:50,z:-124},{x:53,z:-145},{x:85,z:-145},viewing,{x:85,z:-145},{x:85,z:-180},{x:130,z:-190},{x:155,z:-180},{x:184,z:-180},{x:184,z:-160}])visitor=walk(visitor,stop);
  const pad=flight.helicopterExit(flight.HELICOPTER_START,vehicle.walkingSolidsWithVehicle(vehicle.DRIVE_START,city));
  assert.ok(pad);visitor=walk(visitor,pad);assert.ok(!flight.canEnterHelicopter(visitor,flight.HELICOPTER_START,false));assert.ok(flight.canEnterHelicopter(visitor,flight.HELICOPTER_START,true));
- for(const stop of [{x:0,z:-135},{x:68.5,z:-134},{x:0,z:-161},{x:105,z:-160}])assert.ok(!nav.canWalkVerse(stop,solids),JSON.stringify(stop));
- assert.ok(nav.canWalkVerse({x:40,z:-190},solids));assert.ok(!vehicle.canDriveAt({...vehicle.DRIVE_START,x:40,z:-190}));
+ for(const stop of [{x:0,z:-135},{x:68.5,z:-134},{x:105,z:-160}])assert.ok(!nav.canWalkVerse(stop,solids),JSON.stringify(stop));
+ assert.ok(nav.canWalkVerse({x:0,z:-161},solids),'removed duplicate gate aircraft no longer has an invisible collision');assert.ok(nav.canWalkVerse({x:40,z:-190},solids));assert.ok(!vehicle.canDriveAt({...vehicle.DRIVE_START,x:40,z:-190}));
 });
-test('original parked aircraft geometry is present twice and both are human-scale; helicopter fits marked pad and close view',async()=>{
+test('source retains both original exports for compatibility; retained east-apron jet and helicopter are human-scale',async()=>{
  const THREE=require('three'),{GLTFLoader}=await import('three/examples/jsm/loaders/GLTFLoader.js');
  const parse=async path=>{const b=fs.readFileSync(path);return (await new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.length),'')).scene;};
  const airport=await parse('public'+exp.POPULATED_ASSETS.find(a=>a.id==='airport').url);
@@ -55,10 +55,11 @@ test('arrow keys ascend, turn, and land without mapping arrow-up to forward moti
  const input=keys=>flight.helicopterInput(new Set(keys));
  assert.deepEqual(input(['arrowup']),{forward:0,turn:0,strafe:0,lift:1});
  assert.deepEqual(input(['arrowdown','arrowleft']),{forward:0,turn:1,strafe:0,lift:-1});
- assert.equal(input(['arrowright']).turn,-1);assert.equal(input(['w']).forward,1);
+ assert.equal(input(['arrowright']).turn,-1);assert.equal(input(['w']).forward,1);assert.equal(input([' ']).forward,1);assert.equal(input(['w',' ']).forward,1);assert.equal(input([' ','s']).forward,0);
  let p=flight.HELICOPTER_START;
  for(let i=0;i<240;i++)p=flight.stepHelicopter(p,input(['arrowup']),.05);
  assert.ok(p.altitude>=60);assert.equal(p.x,flight.HELICOPTER_START.x);assert.equal(p.z,flight.HELICOPTER_START.z);
+ const forward=flight.stepHelicopter(p,input([' ']),.05);assert.ok(forward.z>p.z);assert.ok(flight.validFlight(forward));
  const yaw=flight.stepHelicopter(p,input(['arrowright']),.05).yaw;assert.ok(yaw<p.yaw);
  for(let i=0;i<300;i++)p=flight.stepHelicopter(p,input(['arrowdown']),.05);
  assert.equal(p.altitude,0);assert.equal(p.speed,0);

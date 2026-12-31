@@ -15,7 +15,7 @@ export type FlightInput={forward:number;turn:number;strafe:number;lift:number};
 const clamp=(v:number,a:number,b:number)=>Math.max(a,Math.min(b,v));
 /** Arrows are the primary pilot controls; retain the earlier keyboard aliases. */
 export function helicopterInput(keys:ReadonlySet<string>):FlightInput{
- return {forward:Number(keys.has('w'))-Number(keys.has('s')),turn:Number(keys.has('a')||keys.has('arrowleft'))-Number(keys.has('d')||keys.has('arrowright')),strafe:Number(keys.has('e'))-Number(keys.has('q')),lift:Number(keys.has('r')||keys.has('arrowup'))-Number(keys.has('f')||keys.has('arrowdown'))};
+ return {forward:Number(keys.has('w')||keys.has(' ')||keys.has('space'))-Number(keys.has('s')),turn:Number(keys.has('a')||keys.has('arrowleft'))-Number(keys.has('d')||keys.has('arrowright')),strafe:Number(keys.has('e'))-Number(keys.has('q')),lift:Number(keys.has('r')||keys.has('arrowup'))-Number(keys.has('f')||keys.has('arrowdown'))};
 }
 export const overHelipad=(p:Point)=>Math.hypot(p.x-AIRPORT_HELIPAD.x,p.z-AIRPORT_HELIPAD.z)<=1.5;
 export function validFlight(p:HelicopterState){
@@ -53,7 +53,7 @@ export function helicopterExit(p:HelicopterState,solids:readonly Rect[]){
 }
 export function flightMessage(p:HelicopterState){
  if(p.altitude===0)return '↑ Lift off from the helipad';
- if(p.altitude<CRUISE_CLEARANCE)return 'Vertical departure / landing · ↑ / ↓ altitude';
- if(!overHelipad(p))return 'Cruise · helipad '+Math.round(Math.hypot(p.x-AIRPORT_HELIPAD.x,p.z-AIRPORT_HELIPAD.z))+' m away · land only at H';
- return 'Over helipad · hold ↓ for vertical landing';
+ if(p.altitude<CRUISE_CLEARANCE)return 'Ascend to 60 m for forward flight · ↑ / ↓ altitude';
+ if(!overHelipad(p))return 'Cruise · Space / W forward · helipad '+Math.round(Math.hypot(p.x-AIRPORT_HELIPAD.x,p.z-AIRPORT_HELIPAD.z))+' m away · land only at H';
+ return 'Space / W forward · ↓ vertical landing';
 }

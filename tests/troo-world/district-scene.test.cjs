@@ -1,6 +1,6 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const ts=require('typescript');const fs=require('node:fs');const THREE=require('three');
 function load(path,deps={}){const code=ts.transpileModule(fs.readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;const m={exports:{}};new Function('module','exports','require',code)(m,m.exports,k=>deps[k]??require(k));return m.exports;}
-const layout=load('src/lib/troo-world/district-layout.ts');const expansion=load('src/lib/troo-world/verse-expansion.ts');const placed=load('src/lib/troo-world/verse-layout.ts',{'./district-layout':layout,'./verse-expansion':expansion});const {buildDistrict,DISTRICT_MATERIALS,materialUrl,loadDistrictMaps}=load('src/components/city-v2/district/district-scene.ts',{'../../../lib/troo-world/district-layout':layout,'../../../lib/troo-world/verse-layout':placed});
+const layout=load('src/lib/troo-world/district-layout.ts');const expansion=load('src/lib/troo-world/verse-expansion.ts');const placed=load('src/lib/troo-world/verse-layout.ts',{'./district-layout':layout,'./verse-expansion':expansion});const {buildDistrict,localDaylight,applyLocalLighting,DISTRICT_MATERIALS,materialUrl,loadDistrictMaps}=load('src/components/city-v2/district/district-scene.ts',{'../../../lib/troo-world/district-layout':layout,'../../../lib/troo-world/verse-layout':placed});
 test('all eight local original texture assets are present and bounded',()=>{assert.equal(DISTRICT_MATERIALS.length,8);let total=0;for(const name of DISTRICT_MATERIALS){const file='public'+materialUrl(name);const data=fs.readFileSync(file);assert.equal(data.readUInt16BE(0),0xffd8);assert.ok(data.length<160000);total+=data.length;}assert.ok(total<800000);});
 test('district uses bounded batched geometry, individual leaf surfaces and curved car meshes, and releases resources',()=>{const original=global.document;let canvases=0;const drawn=[];const noop=()=>{};const c={fillRect:noop,clearRect:noop,strokeRect:noop,beginPath:noop,moveTo:noop,lineTo:noop,fill:noop,ellipse:noop,fillText:(value)=>drawn.push(value)};global.document={createElement(tag){assert.equal(tag,'canvas');canvases++;return {width:0,height:0,getContext:()=>c};}};try{
 const maps=Object.fromEntries(DISTRICT_MATERIALS.map(name=>{const t=new THREE.Texture({width:512,height:512});t.name=name;return [name,t];}));
@@ -52,4 +52,20 @@ test('a saved layout transforms actual rendered core building signs and interior
   for(let i=0;i<points.length;i++){const v=points[i],expected=placed.transformPoint(v,p);assert.ok(Math.hypot(actual[i].x-expected.x,actual[i].y-v.y,actual[i].z-expected.z)<.0001);}
   after.dispose();
  }finally{global.document=original;}
+});
+
+test('browser local time smoothly controls real scene sunlight, fog and illuminated office glazing',()=>{
+ const scene=new THREE.Scene();scene.background=new THREE.Color();scene.fog=new THREE.Fog('white',1,1000);const sun=new THREE.DirectionalLight();sun.name='TROO sun';scene.add(sun);
+ const m=new THREE.MeshStandardMaterial({name:'TROO illuminated office glazing',emissive:'#f2bc88',emissiveIntensity:.68});const mesh=new THREE.Mesh(new THREE.BoxGeometry(),m);scene.add(mesh);
+ const midnight=new Date(2026,11,31,0),noon=new Date(2026,11,31,12),dawn=new Date(2026,11,31,6,30);
+ assert.equal(localDaylight(midnight).phase,'Night');assert.equal(localDaylight(noon).phase,'Day');assert.equal(localDaylight(dawn).phase,'Dawn');
+ applyLocalLighting(scene,noon);const day=sun.intensity,dayWindow=m.emissiveIntensity,dayFog=scene.fog.color.clone();
+ applyLocalLighting(scene,midnight);assert.ok(sun.intensity<day*.1);assert.ok(m.emissiveIntensity>dayWindow*3);assert.ok(!scene.fog.color.equals(dayFog));
+ const nightWindow=m.emissiveIntensity;applyLocalLighting(scene,midnight);assert.equal(m.emissiveIntensity,nightWindow);applyLocalLighting(scene,noon);assert.equal(m.emissiveIntensity,dayWindow);
+});
+test('all street alignments have stable editable names and validated browser backups',()=>{
+ let city=placed.defaultVerseLayout();const streets=placed.streetDefinitions();assert.equal(streets.length,15);assert.equal(new Set(streets.map(s=>s.id)).size,15);assert.equal(placed.streetName(city,streets.find(s=>s.id==='z:0')),'Meridian Boulevard');
+ city=placed.updateStreetName(city,'z:0','TROO Meridian');assert.equal(placed.streetName(placed.parseVerseLayout(JSON.stringify(city)),streets.find(s=>s.id==='z:0')),'TROO Meridian');
+ assert.throws(()=>placed.updateStreetName(city,'invalid','Foo'),/Street names/);assert.throws(()=>placed.updateStreetName(city,'z:0',''),/Street names/);assert.throws(()=>placed.updateStreetName(city,'z:0','a'.repeat(37)),/Street names/);
+ const data=new Map(),storage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)};const saved=placed.saveVerseLayout(storage,'test',city,0);assert.deepEqual(placed.readVerseLayout(storage,'test'),saved);
 });
