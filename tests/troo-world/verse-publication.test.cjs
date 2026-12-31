@@ -71,7 +71,23 @@ test('one Green Terrain workspace scopes world switching and retains the origina
 });
 test('visitor HUD retains navigation, movement, entry restrictions and functional graphics callbacks inside the world',()=>{
  const source=fs.readFileSync('src/components/city-v2/district/DistrictWalkthrough.tsx','utf8');
- assert.match(source,/aria-label="World tools"/);assert.match(source,/travelOpen\?travelPanel:controlsOpen\?movementPanel/);assert.match(source,/h-\[100dvh\]/);
+ assert.match(source,/aria-label="Directional pad"/);assert.match(source,/travelOpen\?travelPanel:/);assert.doesNotMatch(source,/controlsOpen|movementPanel/);assert.match(source,/h-\[100dvh\]/);
  assert.match(source,/canEnterVehicle\(view,car,canDrive\)/);assert.match(source,/!boardable/);assert.match(source,/onStart=\{\(\)=>autoStart.current\(\)\}/);
  assert.match(source,/held.current.clear\(\);setTravelOpen\(false\)/);assert.match(source,/onPointerCancel/);assert.match(source,/onChange=\{setQuality\}/);
+});
+
+test('compact visitor pad keeps all four movement directions and mode-specific flight elevation',()=>{
+ const source=fs.readFileSync('src/components/city-v2/district/DistrictWalkthrough.tsx','utf8');
+ assert.match(source,/padUp=flying\?'f':padOrbit\?'r':'arrowup',padDown=flying\?'b':padOrbit\?'f':'arrowdown'/);
+ assert.match(source,/padButton\('arrowleft'/);assert.match(source,/padButton\('arrowright'/);
+ assert.match(source,/padButton\('arrowup','Ascend',Plus\)/);assert.match(source,/padButton\('arrowdown','Descend',Minus\)/);
+ assert.match(source,/onPointerCancel=\{release\}/);assert.match(source,/onLostPointerCapture=\{release\}/);
+ assert.match(source,/if\(driving\)autoStop.current\('Manual takeover/);
+ assert.match(source,/aria-label="Travel and vehicles"/);assert.match(source,/aria-label="Graphics settings" title="Settings"/);assert.match(source,/<Settings aria-hidden="true"/);
+ assert.doesNotMatch(source,/>Controls<|>⚙ Settings</);
+ const flight=cached(base+'verse-helicopter.ts');
+ assert.equal(flight.helicopterInput(new Set(['f'])).forward,1);
+ assert.equal(flight.helicopterInput(new Set(['b'])).forward,-1);
+ assert.equal(flight.helicopterInput(new Set(['arrowup'])).lift,1);
+ assert.equal(flight.helicopterInput(new Set(['arrowdown'])).lift,-1);
 });
