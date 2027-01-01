@@ -20,11 +20,11 @@ export function trooIdDoorway(layout:VerseLayout){
   const z=TROO_ID_TERMINAL.entrance.z;
 
   const threshold=transformPoint({
-    x:asset.bounds.minX-RADIUS-.08,z
+    x:asset.bounds.minX-RADIUS-.40,z
   },placement);
 
   const inwardPoint=transformPoint({
-    x:asset.bounds.minX-RADIUS+.92,z
+    x:asset.bounds.minX-RADIUS+.60,z
   },placement);
 
   const inward={
@@ -100,7 +100,7 @@ export function crossesTrooIdExit(
   if(!doorway||!placement)return false;
 
   const threshold=transformPoint({
-    x:TROO_ID_RECEPTION_CORRIDOR.minX+RADIUS+.08,
+    x:TROO_ID_RECEPTION_CORRIDOR.minX+RADIUS+.25,
     z:TROO_ID_TERMINAL.entrance.z
   },placement);
 

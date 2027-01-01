@@ -209,8 +209,8 @@ test('natural outward exit activates at reception threshold',()=>{
   const layout=defaultVerseLayout();
 
   assert.equal(crossesTrooIdExit(
-    {x:61.95,z:0},
-    {x:61.75,z:0},
+    {x:62.09,z:0},
+    {x:61.89,z:0},
     layout
   ),true);
 });
@@ -219,8 +219,8 @@ test('inward movement cannot activate exit',()=>{
   const layout=defaultVerseLayout();
 
   assert.equal(crossesTrooIdExit(
-    {x:61.75,z:0},
-    {x:61.95,z:0},
+    {x:61.89,z:0},
+    {x:62.09,z:0},
     layout
   ),false);
 });
@@ -229,8 +229,8 @@ test('walking parallel to exit does not activate',()=>{
   const layout=defaultVerseLayout();
 
   assert.equal(crossesTrooIdExit(
-    {x:61.95,z:-.1},
-    {x:61.95,z:.1},
+    {x:62.09,z:-.1},
+    {x:62.09,z:.1},
     layout
   ),false);
 });
@@ -239,15 +239,15 @@ test('outward movement outside exit width is rejected',()=>{
   const layout=defaultVerseLayout();
 
   assert.equal(crossesTrooIdExit(
-    {x:61.95,z:2},
-    {x:61.75,z:2},
+    {x:62.09,z:2},
+    {x:61.89,z:2},
     layout
   ),false);
 });
 
 test('stationary visitor cannot activate exit',()=>{
   const layout=defaultVerseLayout();
-  const p={x:61.82,z:0};
+  const p={x:61.99,z:0};
 
   assert.equal(
     crossesTrooIdExit(p,p,layout),false
@@ -259,13 +259,13 @@ test('invalid exit coordinates and teleport distances rejected',()=>{
 
   assert.equal(crossesTrooIdExit(
     {x:NaN,z:0},
-    {x:61.75,z:0},
+    {x:61.89,z:0},
     layout
   ),false);
 
   assert.equal(crossesTrooIdExit(
     {x:65,z:0},
-    {x:61.75,z:0},
+    {x:61.89,z:0},
     layout
   ),false);
 });
@@ -275,8 +275,8 @@ test('disabled building cannot activate exit transition',()=>{
   findPlacement(layout,'sovereign').enabled=false;
 
   assert.equal(crossesTrooIdExit(
-    {x:61.95,z:0},
-    {x:61.75,z:0},
+    {x:62.09,z:0},
+    {x:61.89,z:0},
     layout
   ),false);
 });
@@ -474,8 +474,8 @@ test('complete pedestrian entry and exit cycle',()=>{
 test('natural exit transition can be retried after obstruction',()=>{
   const layout=defaultVerseLayout();
 
-  const before={x:61.95,z:0};
-  const next={x:61.75,z:0};
+  const before={x:62.09,z:0};
+  const next={x:61.89,z:0};
 
   assert.ok(
     crossesTrooIdExit(before,next,layout)
@@ -509,8 +509,8 @@ test('rotated entrances support directional exit detection',()=>{
     const d=trooIdDoorway(layout);
 
     const threshold={
-      x:d.threshold.x-d.inward.x*.46,
-      z:d.threshold.z-d.inward.z*.46
+      x:d.threshold.x-d.inward.x*.03,
+      z:d.threshold.z-d.inward.z*.03
     };
 
     const before={

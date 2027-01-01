@@ -16,6 +16,12 @@ import {BLOCKS,EYE_HEIGHT,SPAWN,WALK_SPEED} from '../../../lib/troo-world/distri
 import VerseLayoutMap from './VerseLayoutMap';
 import VerseDepartures from './VerseDepartures';
 import VerseTrooIdInterior from './VerseTrooIdInterior';
+import VerseSmartTrustInterior from './VerseSmartTrustInterior';
+import {
+ crossesSmartTrustEntrance,
+ resolveSmartTrustReturn,
+ smartTrustDoorway
+} from '../../../lib/troo-world/verse-smart-trust-entrance';
 import {beginVerseEntry,finishVerseEntry,rememberVerseEntryFailure} from '../../../lib/troo-world/verse-entry';
 import {SERVICE_ENTRANCES,nearbyEntrance} from '../../../lib/troo-world/verse-interactions';
 import {assetDisplayName,VERSE_ASSETS,baseAsset,defaultVerseLayout,findPlacement,placementRect,readVerseLayout,validateVerseLayout,type VerseLayout} from '../../../lib/troo-world/verse-layout';
@@ -38,10 +44,17 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
 
  const [interiorOpen,setInteriorOpen]=useState(false);
  const interiorOpenRef=useRef(false);
+ const [interiorBuilding,setInteriorBuilding]=
+   useState<'sovereign'|'smart-trust'|null>(null);
+ const interiorBuildingRef=
+   useRef<'sovereign'|'smart-trust'|null>(null);
  const returnTrooIdRef=useRef<()=>boolean>(()=>false);
  const [interiorExitNotice,setInteriorExitNotice]=useState('');
 
- function openTrooIdInterior(){
+ function openBuildingInterior(
+   building:'sovereign'|'smart-trust'
+ ){
+   if(!findPlacement(layout,building)?.enabled)return;
    if(interiorOpenRef.current)return;
    setInteriorExitNotice('');
    held.current.clear();
@@ -50,8 +63,42 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    setSettingsOpen(false);
    navOpenRef.current=false;
    setNavOpen(false);
+   interiorBuildingRef.current=building;
+   setInteriorBuilding(building);
    interiorOpenRef.current=true;
    setInteriorOpen(true);
+ }
+
+ function openTrooIdInterior(){
+   openBuildingInterior('sovereign');
+ }
+
+ function canEnterSmartTrust(){
+   if(!running||loading||driving||flying||
+      vehicleBusy||mode==='orbit'||
+      interiorOpenRef.current||
+      view.interior?.startsWith('Rooftop'))
+     return false;
+
+   const door=smartTrustDoorway(layout);
+   if(!door)return false;
+
+   const dx=view.x-door.threshold.x;
+   const dz=view.z-door.threshold.z;
+
+   const forward=dx*door.inward.x+
+     dz*door.inward.z;
+
+   const lateral=-dx*door.inward.z+
+     dz*door.inward.x;
+
+   return forward>=-3&&forward<=.08&&
+     Math.abs(lateral)<=door.halfWidth;
+ }
+
+ function enterSmartTrust(){
+   if(!canEnterSmartTrust())return;
+   openBuildingInterior('smart-trust');
  }
 
  function enterTrooId(){
@@ -66,6 +113,11 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
  }
 
  function exitTrooId():boolean{
+   const building=interiorBuildingRef.current;
+
+   if(!building||!interiorOpenRef.current)
+     return false;
+
    held.current.clear();
 
    if(!returnTrooIdRef.current()){
@@ -78,8 +130,10 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    setInteriorExitNotice('');
    interiorOpenRef.current=false;
    setInteriorOpen(false);
+   interiorBuildingRef.current=null;
+   setInteriorBuilding(null);
    setHudTarget(null);
-   setDismissed('sovereign');
+   setDismissed(building);
 
    requestAnimationFrame(()=>{
      wake.current();
@@ -370,12 +424,24 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
        !interiorOpenRef.current&&
        crossesTrooIdEntrance(position,next,layout);
 
+     const crossedSmartTrust=
+       !walkingRoof&&
+       !firstFrame&&
+       !interiorOpenRef.current&&
+       crossesSmartTrustEntrance(position,next,layout);
+
      position=next;
      dirty=true;
 
      if(crossedEntrance){
        keys.clear();
        openTrooIdInterior();
+       return;
+     }
+
+     if(crossedSmartTrust){
+       keys.clear();
+       openBuildingInterior('smart-trust');
        return;
      }
     }}}
@@ -406,7 +472,15 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
       !interiorOpenRef.current)return false;
 
    const solids=walkSolids();
-   const spot=resolveTrooIdReturn(
+   const building=interiorBuildingRef.current;
+
+   if(!building)return false;
+
+   const resolveReturn=building==='smart-trust'
+     ?resolveSmartTrustReturn
+     :resolveTrooIdReturn;
+
+   const spot=resolveReturn(
      layout,p=>canWalkVerse(p,solids)
    );
 
@@ -433,6 +507,8 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   void start().catch(()=>fail('Could not initialize the city graphics. Use the city map or try Mobile mode.',true));
   return()=>{disposed=true;abort.abort();avatarAbort?.abort();avatar?.dispose();keys.clear();
    interiorOpenRef.current=false;
+   interiorBuildingRef.current=null;
+   setInteriorBuilding(null);
    returnTrooIdRef.current=()=>false;
    setInteriorOpen(false);autoRequest++;autoStart.current=()=>{};autoStop.current=()=>{};autoPlan=null;autoProgress=null;navOpenRef.current=false;setNavOpen(false);setSettingsOpen(false);setTravelOpen(false);setExpanded(false);setAutoActive(false);setAutoPending(false);setDriving(false);setFlying(false);gpsRef.current='';pinRef.current=undefined;setGpsId('');setGps(null);setPin(undefined);enterCar.current=()=>{};leaveCar.current=()=>{};goCar.current=()=>{};goHeli.current=()=>{};goAircraft.current=()=>{};enterHeli.current=()=>{};leaveHeli.current=()=>{};refreshGPS.current=()=>{};focus.current=()=>{};reset.current=()=>{};wake.current=()=>{};invalidate.current=()=>{};centerLook.current=()=>{};arrive.current=()=>{};cancelAnimationFrame(frame);observer?.disconnect();cleanupInput();resizeGraphics.current=()=>{};engine?.dispose();heli?.dispose();fleet?.dispose();expansion?.dispose();world?.dispose();if(maps){Object.values(maps).forEach(t=>t.dispose());maps=undefined;}renderer?.dispose();renderer?.domElement.remove();};
  },[running,canDrive,layout]);
@@ -566,6 +642,39 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
         Enter Sovereign ID showroom →
       </a>
     </div>
+    :activeHud==='smart-trust'?<div
+      className="mt-3 space-y-3"
+      onFocusCapture={()=>held.current.clear()}
+      onPointerDownCapture={()=>held.current.clear()}
+    >
+      <p className="text-sm text-slate-200">
+        Explore the Smart Trust headquarters
+        and ground-floor reception.
+      </p>
+
+      <button
+        type="button"
+        disabled={!canEnterSmartTrust()}
+        onClick={enterSmartTrust}
+        className="block w-full rounded-xl border border-cyan-300 bg-cyan-300 px-4 py-3 font-bold text-slate-950 shadow-[0_0_22px_rgba(34,211,238,.35)] disabled:opacity-40"
+      >
+        Enter Smart Trust HQ
+      </button>
+
+      {!canEnterSmartTrust()&&(
+        <p className="text-xs text-cyan-200">
+          Approach the west-facing reception entrance.
+        </p>
+      )}
+
+      <button
+        type="button"
+        className={btn}
+        onClick={()=>arrive.current('smart-trust')}
+      >
+        Walk to entrance
+      </button>
+    </div>
     :SERVICE_ENTRANCES[activeHud!]?<div className="mt-3 space-y-2"><a className="block rounded-xl border border-cyan-200 bg-cyan-300 px-4 py-3 text-center font-bold text-slate-950 hover:bg-white" href={SERVICE_ENTRANCES[activeHud!].href} target={activeHud==='veritas'?'_blank':undefined} rel={activeHud==='veritas'?'noopener noreferrer':undefined}>Enter building · {SERVICE_ENTRANCES[activeHud!].action} →</a><button className={btn} onClick={()=>arrive.current(activeHud!)}>Walk to entrance</button><p className="text-xs text-slate-300">Opens the existing service or showroom; its own access rules still apply.</p></div>:<button className={btn+' mt-3'} onClick={()=>arrive.current(activeHud!)}>Go to building</button>}
     {canEdit&&activeHud!=='helicopter'&&baseAsset(activeHud!)&&<a className="mt-2 block rounded-lg border border-amber-300 px-3 py-2 text-center text-sm font-bold text-amber-200 hover:bg-amber-300/15" href={'/green-terrain?world=troo-verse&building='+encodeURIComponent(activeHud!)}>Move this building</a>}
    </aside>}
@@ -573,8 +682,18 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
     {running&&interiorOpen&&(
       <div
         className="absolute inset-0 z-[60] bg-slate-950"
-        aria-label="TROO ID building interior"
+        aria-label={interiorBuilding==='smart-trust'
+          ?'Smart Trust building interior'
+          :'TROO ID building interior'}
       >
+        {interiorBuilding==='smart-trust'?(
+          <VerseSmartTrustInterior
+            onExit={exitTrooId}
+            exitNotice={interiorExitNotice}
+            avatarId={avatarId}
+            cameraMode={mode==='third'?'third':'first'}
+          />
+        ):interiorBuilding==='sovereign'?(
         <VerseTrooIdInterior
           approved={canDrive}
           onExit={exitTrooId}
@@ -582,6 +701,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
           avatarId={avatarId}
           cameraMode={mode==='third'?'third':'first'}
         />
+        ):null}
       </div>
     )}
 
