@@ -1,0 +1,85 @@
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {inspectCharacterGlb} from '../../../lib/agents/character-glb';
+
+export const MAX_WALKING_AVATAR_BYTES=20*1024*1024;
+export type AvatarChoice={id:string;name:string;byteLength:number};
+export type Locomotion='idle'|'walk'|'run';
+export function clipForMotion(names:readonly string[],motion:Locomotion){
+ const match=(pattern:RegExp)=>names.findIndex(n=>pattern.test(n));
+ const idle=match(/idle|stand|breath/i),walk=match(/walk|walking/i),run=match(/run|jog|sprint/i);
+ return motion==='idle'?idle:motion==='walk'?walk:run>=0?run:walk;
+}
+export function defaultAvatar(items:readonly AvatarChoice[]){
+ return items.length===1&&items[0].byteLength<=MAX_WALKING_AVATAR_BYTES?items[0].id:'';
+}
+function disposeModel(model:THREE.Object3D){
+ const geometries=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>(),textures=new Set<THREE.Texture>(),skeletons=new Set<THREE.Skeleton>();
+ model.traverse(o=>{
+  if(o instanceof THREE.SkinnedMesh)skeletons.add(o.skeleton);
+  if(o instanceof THREE.Mesh){
+   geometries.add(o.geometry);
+   for(const m of Array.isArray(o.material)?o.material:[o.material]){
+    materials.add(m);
+    for(const value of Object.values(m))if(value instanceof THREE.Texture)textures.add(value);
+   }
+  }
+ });
+ for(const s of skeletons)s.dispose();
+ for(const g of geometries)g.dispose();
+ for(const m of materials)m.dispose();
+ for(const t of textures){t.dispose();const image=t.image;if(image&&typeof image.close==='function')image.close();}
+ model.removeFromParent();
+}
+function budget(model:THREE.Object3D){
+ let triangles=0,meshes=0;
+ const textures=new Set<THREE.Texture>();
+ model.traverse(o=>{
+  if(!(o instanceof THREE.Mesh))return;
+  meshes++;
+  triangles+=(o.geometry.index?.count??o.geometry.attributes.position?.count??0)/3;
+  for(const m of Array.isArray(o.material)?o.material:[o.material])for(const v of Object.values(m))if(v instanceof THREE.Texture)textures.add(v);
+ });
+ let pixels=0;
+ for(const t of textures){const image=t.image;if(image){pixels+=(Number(image.width)||0)*(Number(image.height)||0);}}
+ if(meshes>128||triangles>250000||pixels>32*1024*1024)throw new Error('Character exceeds the city rendering budget.');
+}
+export async function loadPlayerAvatar(id:string,signal:AbortSignal){
+ const response=await fetch('/api/app/agents/'+encodeURIComponent(id)+'/character/model',{credentials:'same-origin',cache:'no-store',signal,redirect:'error'});
+ if(!response.ok)throw new Error('Saved character could not be restored. Check AI Agency.');
+ const bytes=await response.arrayBuffer();
+ if(bytes.byteLength>MAX_WALKING_AVATAR_BYTES)throw new Error('Character exceeds the city size budget.');
+ inspectCharacterGlb(bytes);
+ if(signal.aborted)throw new Error('Avatar load cancelled.');
+ const gltf=await new GLTFLoader().parseAsync(bytes,'');
+ const model=gltf.scene;
+ try{
+  if(signal.aborted)throw new Error('Avatar load cancelled.');
+  budget(model);
+  model.updateMatrixWorld(true);
+  const bounds=new THREE.Box3().setFromObject(model),size=bounds.getSize(new THREE.Vector3()),middle=bounds.getCenter(new THREE.Vector3());
+  if(![size.x,size.y,size.z,middle.x,middle.y,middle.z].every(Number.isFinite)||size.y<.001||Math.max(size.x,size.z)>size.y*4)throw new Error('Character has invalid walking bounds.');
+  const scale=1.75/size.y;
+  const root=new THREE.Group();root.name='Local Agency player avatar';root.visible=false;
+  const normalized=new THREE.Group();normalized.scale.setScalar(scale);normalized.position.set(-middle.x*scale,-bounds.min.y*scale,-middle.z*scale);
+  normalized.add(model);root.add(normalized);
+  const mixer=new THREE.AnimationMixer(model),names=gltf.animations.map(a=>a.name);
+  let action:THREE.AnimationAction|undefined,motionIndex=-2;
+  return {
+   root,
+   animated:names.some(n=>/walk|run|jog|sprint/i.test(n)),
+   pose(x:number,y:number,z:number,yaw:number,motion:Locomotion,dt:number,visible:boolean){
+    root.visible=visible;if(!visible)return false;
+    root.position.set(x,y,z);root.rotation.y=yaw+Math.PI;
+    const index=clipForMotion(names,motion);
+    if(index!==motionIndex){
+     action?.stop();action=undefined;motionIndex=index;
+     if(index>=0){action=mixer.clipAction(gltf.animations[index]);action.reset().play();}
+    }
+    if(action)mixer.update(dt);
+    return true;
+   },
+   dispose(){mixer.stopAllAction();mixer.uncacheRoot(model);root.removeFromParent();disposeModel(model);root.clear();}
+  };
+ }catch(error){disposeModel(model);throw error;}
+}
