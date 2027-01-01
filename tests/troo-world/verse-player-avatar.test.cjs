@@ -52,3 +52,13 @@ test('restored private character model verifies byte length and digest before st
  assert.ok(route.indexOf('digest("hex")!==row.sha256')<route.indexOf('new ReadableStream'));
  assert.match(route,/new Response\(stream/);
 });
+
+test('avatar catalog effect dependencies are initialized before first render',()=>{
+ const w=read('src/components/city-v2/district/DistrictWalkthrough.tsx');
+ const effect=w.indexOf('},[mode,travelOpen]);');
+ assert.ok(effect>=0,'avatar catalog dependencies must exist');
+ for(const declaration of ['[mode,setMode]=useState','[travelOpen,setTravelOpen]=useState']){
+  const start=w.indexOf(declaration);
+  assert.ok(start>=0&&start<effect,declaration+' must precede eager effect dependency evaluation');
+ }
+});
