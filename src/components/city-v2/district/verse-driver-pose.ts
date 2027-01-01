@@ -4,7 +4,7 @@ import * as THREE from 'three';
 // Unsupported rigs fall back to the normal private walking character.
 type Chain=[THREE.Bone,THREE.Bone,THREE.Bone];
 export function drivingRig(model:THREE.Object3D,root:THREE.Group){
- const bones:THREE.Bone[]=[];model.traverse(o=>{if(o instanceof THREE.Bone)bones.push(o);});
+ const bones:THREE.Bone[]=[];model.traverse(o=>{if(o instanceof THREE.Bone)bones.push(o as THREE.Bone);});
  const rest=bones.map(b=>({b,p:b.position.clone(),q:b.quaternion.clone(),s:b.scale.clone()}));
  const name=(b:THREE.Bone)=>b.name.toLowerCase().replace(/[^a-z0-9]/g,'');
  const find=(aliases:string[])=>{for(const alias of aliases){const exact=bones.find(b=>name(b)===alias);if(exact)return exact;const suffix=bones.find(b=>name(b).endsWith(alias));if(suffix)return suffix;}return undefined;};

@@ -4,35 +4,49 @@ import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {inspectCharacterGlb} from '../../../lib/agents/character-glb';
 
 import {clipForMotion,MAX_WALKING_AVATAR_BYTES,type Locomotion} from '../../../lib/troo-world/verse-avatar-motion';
+function isAvatarMesh(o:THREE.Object3D):o is THREE.Mesh{
+ return o instanceof THREE.Mesh;
+}
+function isAvatarSkinnedMesh(o:THREE.Object3D):o is THREE.SkinnedMesh{
+ return o instanceof THREE.SkinnedMesh;
+}
+function isAvatarTexture(value:unknown):value is THREE.Texture{
+ return value instanceof THREE.Texture;
+}
+type AvatarTextureImage={
+ width?:number;
+ height?:number;
+ close?:()=>void;
+};
 function disposeModel(model:THREE.Object3D){
  const geometries=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>(),textures=new Set<THREE.Texture>(),skeletons=new Set<THREE.Skeleton>();
  model.traverse(o=>{
-  if(o instanceof THREE.SkinnedMesh)skeletons.add(o.skeleton);
-  if(o instanceof THREE.Mesh){
+  if(isAvatarSkinnedMesh(o))skeletons.add(o.skeleton);
+  if(isAvatarMesh(o)){
    geometries.add(o.geometry);
    for(const m of Array.isArray(o.material)?o.material:[o.material]){
     materials.add(m);
-    for(const value of Object.values(m))if(value instanceof THREE.Texture)textures.add(value);
+    for(const value of Object.values(m))if(isAvatarTexture(value))textures.add(value);
    }
   }
  });
  for(const s of skeletons)s.dispose();
  for(const g of geometries)g.dispose();
  for(const m of materials)m.dispose();
- for(const t of textures){t.dispose();const image=t.image;if(image&&typeof image.close==='function')image.close();}
+ for(const t of textures){t.dispose();const image=t.image as AvatarTextureImage|null|undefined;if(image&&typeof image.close==='function')image.close();}
  model.removeFromParent();
 }
 function budget(model:THREE.Object3D){
  let triangles=0,meshes=0;
  const textures=new Set<THREE.Texture>();
  model.traverse(o=>{
-  if(!(o instanceof THREE.Mesh))return;
+  if(!isAvatarMesh(o))return;
   meshes++;
   triangles+=(o.geometry.index?.count??o.geometry.attributes.position?.count??0)/3;
-  for(const m of Array.isArray(o.material)?o.material:[o.material])for(const v of Object.values(m))if(v instanceof THREE.Texture)textures.add(v);
+  for(const m of Array.isArray(o.material)?o.material:[o.material])for(const v of Object.values(m))if(isAvatarTexture(v))textures.add(v);
  });
  let pixels=0;
- for(const t of textures){const image=t.image;if(image){pixels+=(Number(image.width)||0)*(Number(image.height)||0);}}
+ for(const t of textures){const image=t.image as AvatarTextureImage|null|undefined;if(image){pixels+=(Number(image.width)||0)*(Number(image.height)||0);}}
  if(meshes>128||triangles>250000||pixels>32*1024*1024)throw new Error('Character exceeds the city rendering budget.');
 }
 
@@ -75,7 +89,7 @@ export async function loadPlayerAvatar(id:string,signal:AbortSignal){
     const index=clipForMotion(names,motion);
     if(index!==motionIndex){
      action?.stop();action=undefined;motionIndex=index;
-     if(index>=0){action=mixer.clipAction(gltf.animations[index]);action.reset().play();}
+     if(index>=0){const nextAction:THREE.AnimationAction=mixer.clipAction(gltf.animations[index]);nextAction.reset().play();action=nextAction;}
     }
     if(action)mixer.update(dt);
     return true;

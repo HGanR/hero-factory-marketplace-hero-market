@@ -36,7 +36,8 @@ export function prepareCockpit(model:THREE.Object3D){
  model.traverse(o=>{
   if(!(o instanceof THREE.Mesh)||!doorNames.test(o.name)&&!doorNames.test(o.parent?.name??''))return;
   const twoSided=(m:THREE.Material)=>{let liner=doorMaterials.get(m);if(!liner){liner=m.clone();liner.side=THREE.DoubleSide;doorMaterials.set(m,liner);}return liner;};
-  o.material=Array.isArray(o.material)?o.material.map(twoSided):twoSided(o.material);
+  const mesh=o as THREE.Mesh;
+  mesh.material=Array.isArray(mesh.material)?mesh.material.map(twoSided):twoSided(mesh.material);
  });
  const leather=new THREE.MeshStandardMaterial({color:'#35383d',roughness:.93,metalness:.02});
  const inset=new THREE.MeshStandardMaterial({color:'#20252c',roughness:.77});
