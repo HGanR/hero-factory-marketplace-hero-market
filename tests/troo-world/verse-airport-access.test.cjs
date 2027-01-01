@@ -46,7 +46,7 @@ test('server membership gate denies guest, expired credentials, missing row, pen
 });
 test('public walking preview uses no account draft; operation endpoint is preview-only, uncached, and both boarding paths recheck it',()=>{
  const page=fs.readFileSync('src/app/troo-verse/page.tsx','utf8'),route=fs.readFileSync('src/app/api/troo-world/vehicle-access/route.ts','utf8'),ui=fs.readFileSync('src/components/city-v2/district/DistrictWalkthrough.tsx','utf8');
- assert.match(page,/if\(!verseWorldAvailable\(\)\)redirect/);assert.match(page,/userId\?layoutKey\(userId\):undefined/);assert.match(page,/canDrive=\{canOperate\}/);
+ assert.match(page,/if\(!verseWorldAvailable\(\)\)redirect/);assert.doesNotMatch(page,/layoutStorageKey|layoutKey\(/);assert.match(page,/canEdit=\{false\}/);assert.match(page,/canDrive=\{canOperate\}/);
  assert.match(route,/if\(!verseWorldAvailable\(\)\)/);assert.match(route,/no-store/);assert.match(route,/verseMemberAccess\(request\)/);
  assert.match(ui,/enterCar.current=.*canEnterVehicle/);assert.match(ui,/enterHeli.current=.*canEnterHelicopter/);assert.match(ui,/if\(!await confirmOperation\(\)\)/);assert.match(ui,/void confirmOperation\(\).then\(ok=>/);assert.match(ui,/time-lastAccessCheck>=30000/);
  assert.match(ui,/View airplane/);assert.match(ui,/View helicopter/);
