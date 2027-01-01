@@ -1,6 +1,24 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const ts=require('typescript');const fs=require('node:fs');
 function load(file,deps={}){const m={exports:{}};new Function('module','exports','require',ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(m,m.exports,k=>deps[k]??require(k));return m.exports;}
 const layout=load('src/lib/troo-world/district-layout.ts');const expansion=load('src/lib/troo-world/verse-expansion.ts');const placed=load('src/lib/troo-world/verse-layout.ts',{'./district-layout':layout,'./verse-expansion':expansion});const nav=load('src/lib/troo-world/verse-navigation.ts',{'./district-layout':layout,'./verse-expansion':expansion,'./verse-layout':placed});const v=load('src/lib/troo-world/verse-vehicle.ts',{'./district-layout':layout,'./verse-navigation':nav,'./verse-layout':placed});const {inspectExpansionGlb}=expansion;
+
+const airportTerminalNav=load(
+ 'src/lib/troo-world/verse-airport-terminal.ts',
+ {
+  './district-layout':layout,
+  './verse-expansion':expansion,
+  './verse-layout':placed
+ }
+);
+
+const airportTerminalShell=load(
+ 'src/components/city-v2/district/airport-terminal-shell.ts',
+ {
+  '../../../lib/troo-world/verse-airport-terminal':
+    airportTerminalNav
+ }
+);
+
 test('signed-in visitor near stationary SUV is eligible; guest, distant or moving vehicle is not',()=>{const p=v.vehicleExit(v.DRIVE_START);assert.ok(p);assert.ok(v.canEnterVehicle(p,v.DRIVE_START,true));assert.ok(!v.canEnterVehicle(p,v.DRIVE_START,false));assert.ok(!v.canEnterVehicle({x:8.5,z:50},v.DRIVE_START,true));assert.ok(!v.canEnterVehicle(p,{...v.DRIVE_START,speed:1},true));});
 test('whole vehicle footprint stays on road and avoids parked cars and pedestrians while allowing intersections',()=>{assert.ok(v.canDriveAt(v.DRIVE_START));assert.ok(!v.canDriveAt({...v.DRIVE_START,x:6}));assert.ok(v.canDriveAt({...v.DRIVE_START,z:-23}));assert.ok(!v.canDriveAt({...v.DRIVE_START,x:-4.45,z:22}));assert.ok(!v.canDriveAt(v.DRIVE_START,[{x:v.DRIVE_START.x+1.9,z:32}]));assert.ok(!v.canDriveAt({...v.DRIVE_START,x:NaN}));for(const turn of [-1,0,1]){let p=v.DRIVE_START;for(let i=0;i<1000;i++){p=v.stepVehicle(p,1,turn,.06);assert.ok(v.canDriveAt(p));assert.ok(Math.abs(p.speed)<=10);}}});
 test('stopping required to exit; relocated car joins walking solids',()=>{assert.equal(v.vehicleExit({...v.DRIVE_START,speed:3}),null);const p=v.vehicleExit(v.DRIVE_START);assert.ok(layout.canStand(p));const moved={...v.DRIVE_START,x:0,z:9};assert.ok(!layout.canStand({x:0,z:9},v.walkingSolidsWithVehicle(moved)));assert.ok(layout.canStand({x:4.45,z:30},v.walkingSolidsWithVehicle(moved)));});
@@ -119,7 +137,7 @@ test('actual expansion renderer uses saved placements and the same asphalt and p
  const {GLTFLoader}=await import('three/examples/jsm/loaders/GLTFLoader.js');
  const stadiumNav=load('src/lib/troo-world/stadium-navigation.ts'),seatLayout=load('src/lib/troo-world/stadium-seat-layout.ts',{'./stadium-navigation':stadiumNav}),rounded=await import('three/examples/jsm/geometries/RoundedBoxGeometry.js');
  const renovation=load('src/lib/troo-world/stadium-renovation.ts',{'./stadium-navigation':stadiumNav,'./stadium-seat-layout':seatLayout,'three/examples/jsm/geometries/RoundedBoxGeometry.js':rounded}),signage=load('src/lib/troo-world/stadium-signage.ts');
- const {attachPopulatedExpansion,enhanceBuildingLighting,addStreetFurniture}=load('src/components/city-v2/district/expansion-scene.ts',{'../../../lib/troo-world/verse-expansion':expansion,'../../../lib/troo-world/verse-layout':placed,'./district-scene':sceneDep,'../../../lib/troo-world/verse-navigation':nav,'three/examples/jsm/loaders/GLTFLoader.js':{GLTFLoader},'../../../lib/troo-world/stadium-renovation':renovation,'../../../lib/troo-world/stadium-signage':signage});
+ const {attachPopulatedExpansion,enhanceBuildingLighting,addStreetFurniture}=load('src/components/city-v2/district/expansion-scene.ts',{'./airport-terminal-shell':airportTerminalShell,'../../../lib/troo-world/verse-expansion':expansion,'../../../lib/troo-world/verse-layout':placed,'./district-scene':sceneDep,'../../../lib/troo-world/verse-navigation':nav,'three/examples/jsm/loaders/GLTFLoader.js':{GLTFLoader},'../../../lib/troo-world/stadium-renovation':renovation,'../../../lib/troo-world/stadium-signage':signage});
  const city=placed.updatePlacement(placed.defaultVerseLayout(),'smart-trust',{x:157,z:65,rotation:90});
  const draft=placed.updateStreetName(placed.validateVerseLayout({...city,placements:city.placements.map(p=>placed.baseAsset(p.id).kind==='model'&&!['smart-trust','airport'].includes(p.id)?{...p,enabled:false}:p)}),'z:0','TROO Meridian Boulevard');
  const originalFetch=global.fetch,originalDocument=global.document,requested=[],drawn=[];
@@ -141,6 +159,46 @@ test('actual expansion renderer uses saved placements and the same asphalt and p
   const windows=scene.getObjectByName('Airliner individual cabin windows');assert.equal(windows.count,36);const fuselage=scene.getObjectByName('Original airliner refined fuselage');assert.ok(fuselage.geometry.getAttribute('position').count>4000);
   assert.equal(scene.getObjectByName('Airliner cockpit glazing').count,4);assert.equal(scene.getObjectByName('Airliner passenger door seals').count,4);
   const airport=root.children.find(o=>o.userData.verseAssetId==='airport');assert.ok(airport);
+
+  const terminalShell=airport.getObjectByName(
+    'TROO Airport walkable terminal shell'
+  );
+
+  assert.ok(terminalShell);
+
+  scene.updateMatrixWorld(true);
+
+  let clearanceRays=0;
+
+  for(let x=-1.5;x<=1.5;x+=.25){
+    for(const y of [.35,.8,1.2,1.7,2.1,2.7]){
+
+      const ray=new THREE.Raycaster(
+        new THREE.Vector3(x,y,-124.8),
+        new THREE.Vector3(0,0,-1),
+        .001,5
+      );
+
+      const hits=ray.intersectObject(airport,true);
+
+      assert.equal(
+        hits.length,0,
+        JSON.stringify({
+          x,y,
+          obstruction:hits[0]?.object.name
+        })
+      );
+
+      clearanceRays++;
+    }
+  }
+
+  assert.equal(clearanceRays,78);
+
+  console.log(
+    'PASS: 78 doorway clearance rays through full airport renderer.'
+  );
+
   let eastTriangles=0;airport.traverse(o=>{if(!o.isMesh||!/^plane_|^strut$|^tire$/.test(o.material.name))return;const p=o.geometry.getAttribute('position'),i=o.geometry.index;for(let j=0;j<i.count;j+=3){const x=(p.getX(i.getX(j))+p.getX(i.getX(j+1))+p.getX(i.getX(j+2)))/3;assert.ok(x>85||o.material.name==='tire'&&x>10,'no gate aircraft triangle');eastTriangles++;}});assert.ok(eastTriangles>500);
   for(const name of ['Control tower panoramic observation windows','Tower side observation windows','Tower structural shaft collars','Operations recessed entry portal','Operations double glass doors','Operations canopy warm light','Terminal structural exterior columns','TROO expansion street lamp poles','TROO street light pools'])assert.ok(scene.getObjectByName(name),name);
   for(const s of placed.streetDefinitions())assert.ok(scene.getObjectByName('Street sign · '+placed.streetName(draft,s)),s.id);
@@ -184,7 +242,7 @@ test('landmark exterior geometry fits each placed envelope and stadium uses the 
  const {GLTFLoader}=await import('three/examples/jsm/loaders/GLTFLoader.js');
  const stadiumNav=load('src/lib/troo-world/stadium-navigation.ts'),seatLayout=load('src/lib/troo-world/stadium-seat-layout.ts',{'./stadium-navigation':stadiumNav}),rounded=await import('three/examples/jsm/geometries/RoundedBoxGeometry.js');
  const renovation=load('src/lib/troo-world/stadium-renovation.ts',{'./stadium-navigation':stadiumNav,'./stadium-seat-layout':seatLayout,'three/examples/jsm/geometries/RoundedBoxGeometry.js':rounded}),signage=load('src/lib/troo-world/stadium-signage.ts');
- const {landmarkExterior}=load('src/components/city-v2/district/expansion-scene.ts',{'../../../lib/troo-world/verse-expansion':expansion,'../../../lib/troo-world/verse-layout':placed,'./district-scene':sceneDep,'../../../lib/troo-world/verse-navigation':nav,'three/examples/jsm/loaders/GLTFLoader.js':{GLTFLoader},'../../../lib/troo-world/stadium-renovation':renovation,'../../../lib/troo-world/stadium-signage':signage});
+ const {landmarkExterior}=load('src/components/city-v2/district/expansion-scene.ts',{'./airport-terminal-shell':airportTerminalShell,'../../../lib/troo-world/verse-expansion':expansion,'../../../lib/troo-world/verse-layout':placed,'./district-scene':sceneDep,'../../../lib/troo-world/verse-navigation':nav,'three/examples/jsm/loaders/GLTFLoader.js':{GLTFLoader},'../../../lib/troo-world/stadium-renovation':renovation,'../../../lib/troo-world/stadium-signage':signage});
  const original=global.fetch;global.fetch=async url=>new Response(fs.readFileSync('public'+url));
  try{for(const id of placed.LANDMARK_IDS){const model=await landmarkExterior(id,new AbortController().signal),b=new THREE.Box3().setFromObject(model),r=placed.placementRect(placed.findPlacement(placed.defaultVerseLayout(),id));console.log(id,b.min.toArray(),b.max.toArray(),r);
  assert.ok(b.min.x>=r.minX-.01&&b.max.x<=r.maxX+.01&&b.min.z>=r.minZ-.01&&b.max.z<=r.maxZ+.01,id);

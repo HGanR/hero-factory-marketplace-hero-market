@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {renovateStadium} from '../../../lib/troo-world/stadium-renovation';
 import {cloneStadiumExterior,stadiumSignagePlacement,STADIUM_TICKER_TEXT} from '../../../lib/troo-world/stadium-signage';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {replaceAirportTerminalBody} from './airport-terminal-shell';
 import {AIRPORT_VIEWING_APRON,AIRPORT_DROPOFFS,AIRPORT_HELIPAD,HELIPAD_SUPPORT_BOUNDS,EXPANSION_ROADS,PARCELS,POPULATED_ASSETS,POPULATED_BUDGET,inspectExpansionGlb} from '../../../lib/troo-world/verse-expansion';
 import {placementMatrix,type DistrictMaps} from './district-scene';
 import {MEMBER_SLOTS,type MemberAsset,findPlacement,placementRect,LANDMARK_IDS,ROAD_RECTS,ROAD_SPECS,streetDefinitions,streetName,STREET_SOLIDS,inside,type VerseLayout} from '../../../lib/troo-world/verse-layout';
@@ -127,9 +128,10 @@ function airportDetail(model:THREE.Object3D,maps:DistrictMaps){
   if(name==='plane_white'||name==='plane_blue'||name==='plane_gray'){m.roughness=.29;m.metalness=.16;}
   if(name==='glass_dark'){m.emissive.set('#285677');m.emissiveIntensity=.45;}
  });
+ replaceAirportTerminalBody(model);
  const glazing=new THREE.MeshStandardMaterial({color:'#97bdd1',map:maps['glass-blue'],roughness:.24,metalness:.1,emissive:'#28516c',emissiveIntensity:.35});
  const panes:number[][]=[],mullions:number[][]=[],lamps:number[][]=[];
- for(let x=-40;x<=40;x+=4){panes.push([x,3.1,-125.91]);mullions.push([x-2,3.1,-125.85]);lamps.push([x,5.7,-125.83]);}
+ for(let x=-40;x<=40;x+=4){if(x!==0)panes.push([x,3.1,-125.91]);mullions.push([x-2,3.1,-125.85]);lamps.push([x,5.7,-125.83]);}
  airportInstances(model,'Terminal glazed passenger facade',new THREE.BoxGeometry(3.80,3,.065),glazing,panes);
  airportInstances(model,'Terminal aluminium mullions',new THREE.BoxGeometry(.12,3.1,.12),new THREE.MeshStandardMaterial({color:'#52626d',metalness:.55,roughness:.32}),mullions);
  airportInstances(model,'Terminal canopy lights',new THREE.BoxGeometry(2.6,.08,.10),glow('#d8efff'),lamps);
@@ -137,7 +139,7 @@ function airportDetail(model:THREE.Object3D,maps:DistrictMaps){
  const fascia=lamps.map(([x])=>[x,5.42,-125.84]);
  airportInstances(model,'Terminal recessed light channels',new THREE.BoxGeometry(3.82,.16,.14),new THREE.MeshStandardMaterial({color:'#1d3340',metalness:.45,roughness:.38}),fascia);
  airportInstances(model,'Terminal cyan fascia piping',new THREE.BoxGeometry(3.72,.055,.035),glow('#6bdeff'),fascia.map(([x,y,z])=>[x,y,z+.081]));
- const pillars:number[][]=[];for(let x=-42;x<=42;x+=6)pillars.push([x,2.86,-126.16]);
+ const pillars:number[][]=[];for(let x=-42;x<=42;x+=6)if(x!==0)pillars.push([x,2.86,-126.16]);
  airportInstances(model,'Terminal structural exterior columns',new THREE.BoxGeometry(.24,5.6,.32),new THREE.MeshStandardMaterial({color:'#667682',metalness:.45,roughness:.4}),pillars);
 
 
@@ -640,7 +642,7 @@ export async function attachPopulatedExpansion(scene:THREE.Scene,signal:AbortSig
     airportSign(model,'Airliner viewing sign','AIRCRAFT VIEWING','WALK TO THE EAST APRON',125,2.6,-142,10,2.4);
     airportSign(model,'Airport apron directions','AIRCRAFT →','EAST VIEWING APRON',48,2.6,-125.8,8,2.4);
 
-    airportSign(model,'Airport terminal facade sign','TROO AIRPORT','PASSENGER TERMINAL',0,4.55,-127.32,15,3);
+    airportSign(model,'Airport terminal facade sign','TROO AIRPORT','PASSENGER TERMINAL',0,4.65,-127.32,15,2.6);
     airportSign(model,'Control tower direction sign','CONTROL TOWER →','AIRPORT OPERATIONS',32,4.55,-127.31,10,2.5);
     airportSign(model,'Airport control tower identification','CONTROL TOWER','TROO AIRPORT',68.7,15.85,-131.25,7.5,1.8);
    }

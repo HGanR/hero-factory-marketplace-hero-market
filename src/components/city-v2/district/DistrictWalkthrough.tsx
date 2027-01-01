@@ -19,6 +19,13 @@ import VerseTrooIdInterior from './VerseTrooIdInterior';
 import VerseSmartTrustInterior from './VerseSmartTrustInterior';
 import VerseNftInterior from './VerseNftInterior';
 import VerseStadiumInterior from './VerseStadiumInterior';
+import VerseAirportInterior from './VerseAirportInterior';
+import {
+ airportTerminalDoorway,
+ airportTerminalArrival,
+ crossesAirportTerminalEntrance,
+ resolveAirportTerminalReturn
+} from '../../../lib/troo-world/verse-airport-terminal';
 import {
  crossesVerseStadiumEntrance,
  resolveVerseStadiumReturn,
@@ -60,14 +67,14 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
  const [interiorOpen,setInteriorOpen]=useState(false);
  const interiorOpenRef=useRef(false);
  const [interiorBuilding,setInteriorBuilding]=
-   useState<'sovereign'|'smart-trust'|'nft'|'stadium'|null>(null);
+   useState<'sovereign'|'smart-trust'|'nft'|'stadium'|'airport'|null>(null);
  const interiorBuildingRef=
-   useRef<'sovereign'|'smart-trust'|'nft'|'stadium'|null>(null);
+   useRef<'sovereign'|'smart-trust'|'nft'|'stadium'|'airport'|null>(null);
  const returnTrooIdRef=useRef<()=>boolean>(()=>false);
  const [interiorExitNotice,setInteriorExitNotice]=useState('');
 
  function openBuildingInterior(
-   building:'sovereign'|'smart-trust'|'nft'|'stadium'
+   building:'sovereign'|'smart-trust'|'nft'|'stadium'|'airport'
  ){
    if(!findPlacement(layout,building)?.enabled)return;
    if(interiorOpenRef.current)return;
@@ -172,6 +179,36 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
  function enterStadium(){
    if(!canEnterStadium())return;
    openBuildingInterior('stadium');
+ }
+
+ function canEnterPassengerTerminal(){
+   if(!running||loading||driving||flying||
+      vehicleBusy||mode==='orbit'||
+      interiorOpenRef.current||
+      view.interior?.startsWith('Rooftop'))
+     return false;
+
+   const door=airportTerminalDoorway(layout);
+
+   if(!door)return false;
+
+   const dx=view.x-door.threshold.x;
+   const dz=view.z-door.threshold.z;
+
+   const forward=dx*door.inward.x+
+     dz*door.inward.z;
+
+   const lateral=-dx*door.inward.z+
+     dz*door.inward.x;
+
+   return forward>=-3&&forward<=.08&&
+     Math.abs(lateral)<=door.halfWidth;
+ }
+
+ function enterPassengerTerminal(){
+   if(!canEnterPassengerTerminal())return;
+
+   openBuildingInterior('airport');
  }
 
  function enterTrooId(){
@@ -516,6 +553,13 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
          position,next,layout
        );
 
+     const crossedAirport=
+       !walkingRoof&&!firstFrame&&
+       !interiorOpenRef.current&&
+       crossesAirportTerminalEntrance(
+         position,next,layout
+       );
+
      position=next;
      dirty=true;
 
@@ -540,6 +584,12 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
      if(crossedStadium){
        keys.clear();
        openBuildingInterior('stadium');
+       return;
+     }
+
+     if(crossedAirport){
+       keys.clear();
+       openBuildingInterior('airport');
        return;
      }
     }}}
@@ -580,7 +630,9 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
        ?resolveNftReturn
        :building==='stadium'
          ?resolveVerseStadiumReturn
-         :resolveTrooIdReturn;
+         :building==='airport'
+           ?resolveAirportTerminalReturn
+           :resolveTrooIdReturn;
 
    const spot=resolveReturn(
      layout,p=>canWalkVerse(p,solids)
@@ -608,7 +660,11 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
       ?verseStadiumArrival(
         layout,p=>canWalkVerse(p,walkSolids())
       )
-      :assetArrival(id,layout,walkSolids());if(!spot){setVehicleNotice('No clear pedestrian arrival at this building.');return;}walkingRoof=undefined;position={x:spot.x,z:spot.z};setHudTarget(id);setDismissed(null);yaw=spot.yaw;pitch=-.012;chooseMode((id==='nft'||id==='stadium')&&modeRef.current==='third'?'third':'first');dirty=true;updateUI();canvas.focus();host.scrollIntoView({block:'center',behavior:'smooth'});};
+      :id==='airport'
+        ?airportTerminalArrival(
+          layout,p=>canWalkVerse(p,walkSolids())
+        )
+        :assetArrival(id,layout,walkSolids());if(!spot){setVehicleNotice('No clear pedestrian arrival at this building.');return;}walkingRoof=undefined;position={x:spot.x,z:spot.z};setHudTarget(id);setDismissed(null);yaw=spot.yaw;pitch=-.012;chooseMode((id==='nft'||id==='stadium'||id==='airport')&&modeRef.current==='third'?'third':'first');dirty=true;updateUI();canvas.focus();host.scrollIntoView({block:'center',behavior:'smooth'});};
   window.addEventListener('keydown',down);window.addEventListener('keyup',up);window.addEventListener('blur',blur);document.addEventListener('visibilitychange',blur);canvas.addEventListener('pointerdown',pointerDown);canvas.addEventListener('pointermove',pointerMove);canvas.addEventListener('pointerup',pointerUp);canvas.addEventListener('pointercancel',pointerUp);canvas.addEventListener('lostpointercapture',pointerUp);canvas.addEventListener('webglcontextlost',contextLost);canvas.addEventListener('wheel',wheel,{passive:false});frame=requestAnimationFrame(tick);canvas.focus();updateUI();
   cleanupInput=()=>{window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',blur);document.removeEventListener('visibilitychange',blur);canvas.removeEventListener('pointerdown',pointerDown);canvas.removeEventListener('pointermove',pointerMove);canvas.removeEventListener('pointerup',pointerUp);canvas.removeEventListener('pointercancel',pointerUp);canvas.removeEventListener('lostpointercapture',pointerUp);canvas.removeEventListener('webglcontextlost',contextLost);canvas.removeEventListener('wheel',wheel);};
   }
@@ -707,7 +763,43 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    {hudVisible&&!quickVehicle&&!travelOpen&&!settingsOpen&&!navOpen&&<aside aria-label="World interaction" className="absolute bottom-[10.5rem] left-1/2 z-10 max-h-[44%] lg:bottom-4 lg:max-h-[60%] overflow-y-auto w-[min(92%,420px)] -translate-x-1/2 rounded-2xl border border-cyan-300/70 bg-[#0b1631]/90 p-4 text-white shadow-[0_0_24px_rgba(34,211,238,.25)] backdrop-blur-xl">
     <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[.18em] text-violet-300">{activeHud==='helicopter'?'Flight operations':activeHud==='airport'?'TROO international airport':'Building access'}</p><h3 className="text-xl font-semibold text-cyan-100">{activeHud==='helicopter'?'Luxury helicopter':activeHud==='sovereign'?'TROO ID':names[activeHud!]??assetDisplayName(layout,activeHud!)}</h3></div><button className={btn} aria-label="Close interaction" onClick={()=>{setDismissed(activeHud);setHudTarget(null);}}>×</button></div>
     {activeHud==='helicopter'?<div className="mt-2 space-y-2"><p className="text-sm text-slate-200">{flightNotice||(boardable?'Ready to board.':canDrive?'Visit the parked helicopter to board.':'Flying requires an approved member account.')}</p><div className="flex gap-2"><button className={btn} disabled={vehicleBusy} onClick={()=>goHeli.current()}>Visit helicopter</button><button className="flex-1 rounded-lg bg-cyan-300 px-4 py-2 font-bold text-slate-950 shadow-lg disabled:opacity-40" disabled={vehicleBusy||mode==='orbit'||!boardable} onClick={()=>{closePanels();enterHeli.current();}}>Enter helicopter</button></div></div>
-    :activeHud==='airport'?<div className="mt-3"><VerseDepartures canEdit={canEdit}/></div>
+    :activeHud==='airport'?<div
+      className="mt-3 space-y-3"
+      onFocusCapture={()=>held.current.clear()}
+      onPointerDownCapture={()=>held.current.clear()}
+    >
+      <button
+        type="button"
+        disabled={!canEnterPassengerTerminal()}
+        onClick={enterPassengerTerminal}
+        className="block w-full rounded-xl border border-cyan-300 bg-cyan-300 px-4 py-3 font-bold text-slate-950 disabled:opacity-40"
+      >
+        Enter passenger terminal
+      </button>
+
+      {!canEnterPassengerTerminal()&&(
+        <p className="text-xs text-cyan-200">
+          Approach the central passenger entrance.
+        </p>
+      )}
+
+      <button
+        type="button"
+        className={btn}
+        onClick={()=>arrive.current('airport')}
+      >
+        Go to entrance
+      </button>
+
+      <details className="rounded-lg border border-slate-700 p-3">
+        <summary className="cursor-pointer text-sm text-cyan-200">
+          Departures
+        </summary>
+        <div className="mt-3">
+          <VerseDepartures canEdit={canEdit}/>
+        </div>
+      </details>
+    </div>
     :activeHud==='sovereign'?<div
       className="space-y-3"
       data-troo-enterprise-interaction
@@ -861,7 +953,9 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
             ?'NFT Studio building interior'
             :interiorBuilding==='stadium'
               ?'Stadium building interior'
-              :'TROO ID building interior'}
+              :interiorBuilding==='airport'
+                ?'Airport passenger terminal interior'
+                :'TROO ID building interior'}
       >
         {interiorBuilding==='smart-trust'?(
           <VerseSmartTrustInterior
@@ -879,6 +973,13 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
           />
         ):interiorBuilding==='stadium'?(
           <VerseStadiumInterior
+            onExit={exitTrooId}
+            exitNotice={interiorExitNotice}
+            avatarId={avatarId}
+            cameraMode={mode==='third'?'third':'first'}
+          />
+        ):interiorBuilding==='airport'?(
+          <VerseAirportInterior
             onExit={exitTrooId}
             exitNotice={interiorExitNotice}
             avatarId={avatarId}
