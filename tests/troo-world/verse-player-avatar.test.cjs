@@ -73,3 +73,43 @@ test('provider size metadata cannot reject an otherwise integrity-verified strea
  assert.match(route,/offset\+value\.byteLength>bytes\.length/);
  assert.ok(route.indexOf('Number.isSafeInteger(expectedBytes)')<route.indexOf('await get(row.blobPath'));
 });
+
+test('SUV retains its authentic cabin and adds opaque interior trim to hinged doors',()=>{
+ const fleet=read('src/components/city-v2/district/vehicle-fleet.ts');
+ assert.match(fleet,/doorNames=\/\^\(DoorPanel\|RearDoorPanel\|DoorR1\|DoorR2\)/);
+ assert.match(fleet,/liner\.side=THREE\.DoubleSide/);
+ assert.match(fleet,/doorTrim\(frontHinge,1,-\.53,-\.045\)/);
+ assert.match(fleet,/doorTrim\(rearHinge,1,-\.52,-\.045\)/);
+ assert.match(fleet,/SUV opaque inner door liner/);
+ assert.match(fleet,/SUV interior door handle/);
+ assert.match(fleet,/cockpitWheel\.rotation\.z=state\.steer\*1\.6/);
+});
+test('driver pose uses the selected private character and restores the normal walking rig',()=>{
+ const w=read('src/components/city-v2/district/DistrictWalkthrough.tsx');
+ const avatar=read('src/components/city-v2/district/verse-player-avatar.ts');
+ const driver=read('src/components/city-v2/district/verse-driver-pose.ts');
+ assert.match(w,/avatar\.drive\(vehicle\.x,vehicle\.z,vehicle\.yaw,vehicle\.steer,cockpitRef\.current\)/);
+ assert.match(driver,/root\.position\.add\(car\(\.4,\.82,\.14\)\.sub\(world\(hips\)\)\)/);
+ assert.match(driver,/const angle=steer\*1\.6/);
+ assert.match(avatar,/driver\.restore\(\);driving=false/);
+ assert.match(driver,/if\(!supported\|\|!hips\|\|!head\)return false/);
+ assert.match(w,/chooseMode\(modeRef\.current==='third'\?'third':'first'\)/);
+});
+test('proximity and occupied vehicle actions delegate to the existing guarded entry and exit paths',()=>{
+ const w=read('src/components/city-v2/district/DistrictWalkthrough.tsx');
+ const page=read('src/app/troo-verse/page.tsx');
+ assert.match(w,/nearSUV=.*canEnterVehicle\(view,car,true\)/);
+ assert.match(w,/nearAircraft=.*nearTarget==='helicopter'/);
+ assert.match(w,/quickVehicle=driving\?'exit-suv':flying\?'exit-helicopter'/);
+ assert.match(w,/quickVehicle==='enter-suv'\)enterCar\.current\(\)/);
+ assert.match(w,/quickVehicle==='enter-helicopter'\)enterHeli\.current\(\)/);
+ assert.match(w,/quickVehicle==='exit-suv'\)leaveCar\.current\(\)/);
+ assert.match(w,/else leaveHeli\.current\(\)/);
+ assert.match(w,/if\(!await confirmOperation\(\)\)/);
+ assert.match(w,/const spot=vehicleExit\(vehicle,layout/);
+ assert.match(w,/const spot=helicopterExit\(helicopter,terrain.solids,terrain\)/);
+ assert.match(w,/aria-label="Directional pad"/);
+ assert.match(w,/aria-label="Graphics settings"/);
+ assert.doesNotMatch(page,/Return to TROO Town|<header/);
+ assert.match(page,/canEdit=\{false\}/);
+});

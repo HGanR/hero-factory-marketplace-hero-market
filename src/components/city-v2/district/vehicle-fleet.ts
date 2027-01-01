@@ -29,6 +29,32 @@ function recolor(root:THREE.Object3D,color:string){
  * The exterior hood is already present; its single-sided shell is not a firewall. */
 export function prepareCockpit(model:THREE.Object3D){
  const trim=new THREE.MeshStandardMaterial({color:'#343b40',roughness:.86,metalness:.03,emissive:'#30363a',emissiveIntensity:.20,side:THREE.DoubleSide});
+ // Painted door shells have outward-facing triangles only. Add inner trim
+ // within the measured GLB openings; driver-side lining follows its hinge.
+ const doorMaterials=new Map<THREE.Material,THREE.Material>();
+ const doorNames=/^(DoorPanel|RearDoorPanel|DoorR1|DoorR2)(?:_\d+)?$/;
+ model.traverse(o=>{
+  if(!(o instanceof THREE.Mesh)||!doorNames.test(o.name)&&!doorNames.test(o.parent?.name??''))return;
+  const twoSided=(m:THREE.Material)=>{let liner=doorMaterials.get(m);if(!liner){liner=m.clone();liner.side=THREE.DoubleSide;doorMaterials.set(m,liner);}return liner;};
+  o.material=Array.isArray(o.material)?o.material.map(twoSided):twoSided(o.material);
+ });
+ const leather=new THREE.MeshStandardMaterial({color:'#35383d',roughness:.93,metalness:.02});
+ const inset=new THREE.MeshStandardMaterial({color:'#20252c',roughness:.77});
+ const metal=new THREE.MeshStandardMaterial({color:'#949fa6',roughness:.35,metalness:.65});
+ function doorTrim(parent:THREE.Object3D,side:number,centerZ:number,localX:number){
+  function panel(name:string,w:number,h:number,l:number,x:number,y:number,z:number,material:THREE.Material){
+   const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,l),material);mesh.name=name;mesh.position.set(x,y,z);parent.add(mesh);
+  }
+  panel('SUV opaque inner door liner',.075,.78,1.00,localX,.91,centerZ,leather);
+  panel('SUV padded window sill',.11,.09,1.00,localX-side*.035,1.285,centerZ,inset);
+  panel('SUV door armrest',.13,.09,.58,localX-side*.07,.99,centerZ-.08,inset);
+  panel('SUV interior door handle',.035,.035,.15,localX-side*.09,1.16,centerZ+.22,metal);
+  panel('SUV lower door pocket',.10,.19,.52,localX-side*.045,.65,centerZ-.12,inset);
+ }
+ const frontHinge=model.getObjectByName('DoorPivot'),rearHinge=model.getObjectByName('DoorPivot_RearL');
+ if(frontHinge)doorTrim(frontHinge,1,-.53,-.045);
+ if(rearHinge)doorTrim(rearHinge,1,-.52,-.045);
+ doorTrim(model,-1,.42,-.885);doorTrim(model,-1,-.65,-.885);
  const cowlGeometry=new THREE.BufferGeometry(),vertices:number[]=[],indices:number[]=[];
  for(let i=0;i<=16;i++){
   const t=i/8-1,x=t*.96,top=1.325+.042*(1-Math.abs(t)**4);

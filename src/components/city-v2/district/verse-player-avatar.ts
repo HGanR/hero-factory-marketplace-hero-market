@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {drivingRig} from './verse-driver-pose';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {inspectCharacterGlb} from '../../../lib/agents/character-glb';
 
@@ -34,6 +35,7 @@ function budget(model:THREE.Object3D){
  for(const t of textures){const image=t.image;if(image){pixels+=(Number(image.width)||0)*(Number(image.height)||0);}}
  if(meshes>128||triangles>250000||pixels>32*1024*1024)throw new Error('Character exceeds the city rendering budget.');
 }
+
 export async function loadPlayerAvatar(id:string,signal:AbortSignal){
  const response=await fetch('/api/app/agents/'+encodeURIComponent(id)+'/character/model',{credentials:'same-origin',cache:'no-store',signal,redirect:'error'});
  if(!response.ok)throw new Error('Saved character could not be restored. Check AI Agency.');
@@ -54,11 +56,20 @@ export async function loadPlayerAvatar(id:string,signal:AbortSignal){
   const normalized=new THREE.Group();normalized.scale.setScalar(scale);normalized.position.set(-middle.x*scale,-bounds.min.y*scale,-middle.z*scale);
   normalized.add(model);root.add(normalized);
   const mixer=new THREE.AnimationMixer(model),names=gltf.animations.map(a=>a.name);
-  let action:THREE.AnimationAction|undefined,motionIndex=-2;
+  let action:THREE.AnimationAction|undefined,motionIndex=-2,driving=false,lastDrive='';
+  const driver=drivingRig(model,root);
   return {
    root,
    animated:names.some(n=>/walk|run|jog|sprint/i.test(n)),
+   driverSupported:driver.supported,
+   drive(x:number,z:number,yaw:number,steer:number,cockpit:boolean){
+    const signature=[x,z,yaw,steer,cockpit].join(':');
+    if(driving&&signature===lastDrive)return false;
+    if(!driving){action?.stop();action=undefined;motionIndex=-2;driving=true;}
+    lastDrive=signature;root.visible=driver.pose(x,z,yaw,steer,cockpit);return true;
+   },
    pose(x:number,y:number,z:number,yaw:number,motion:Locomotion,dt:number,visible:boolean){
+    if(driving){driver.restore();driving=false;lastDrive='';motionIndex=-2;}
     root.visible=visible;if(!visible)return false;
     root.position.set(x,y,z);root.rotation.y=yaw+Math.PI;
     const index=clipForMotion(names,motion);
