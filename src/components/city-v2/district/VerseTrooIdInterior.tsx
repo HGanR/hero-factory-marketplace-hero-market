@@ -6,6 +6,11 @@ import VerseEnterpriseHud from
   '@/components/city-v2/district/VerseEnterpriseHud';
 import * as THREE from 'three';
 
+import {loadPlayerAvatar} from './verse-player-avatar';
+
+import {walkingMotion} from
+  '@/lib/troo-world/verse-avatar-motion';
+
 import {RoundedBoxGeometry} from
   'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
@@ -14,6 +19,9 @@ import {RoomEnvironment} from
 
 import {GLTFLoader} from
   'three/examples/jsm/loaders/GLTFLoader.js';
+
+import {crossesTrooIdExit} from
+  '@/lib/troo-world/verse-building-entrance';
 
 import {defaultVerseLayout} from
   '@/lib/troo-world/verse-layout';
@@ -30,11 +38,15 @@ import {createTrooIdMonitor} from
 
 type Props={
   approved:boolean;
-  onExit:()=>void;
+  onExit:()=>boolean;
+  exitNotice?:string;
+  avatarId?:string;
+  cameraMode?:'first'|'third';
 };
 
 export default function VerseTrooIdInterior({
-  approved,onExit
+  approved,onExit,exitNotice,
+  avatarId='',cameraMode='first'
 }:Props){
   const host=useRef<HTMLDivElement>(null);
 
@@ -44,6 +56,20 @@ export default function VerseTrooIdInterior({
   const nearbyRef=useRef(false);
   const [nearby,setNearby]=useState(false);
   const movement=useRef(new Set<string>());
+  const exitCallbackRef=useRef(onExit);
+  const avatarSelectionRef=useRef(avatarId);
+  const cameraModeRef=useRef(cameraMode);
+
+  const [characterNotice,setCharacterNotice]=useState('');
+
+  useEffect(()=>{
+    avatarSelectionRef.current=avatarId;
+    cameraModeRef.current=cameraMode;
+  },[avatarId,cameraMode]);
+
+  useEffect(()=>{
+    exitCallbackRef.current=onExit;
+  },[onExit]);
   const closeRef=useRef<HTMLButtonElement>(null);
   const interactRef=useRef<HTMLButtonElement>(null);
 
@@ -92,7 +118,87 @@ export default function VerseTrooIdInterior({
       z:0
     };
 
-    const eyeHeight=.624+1.69;
+    const floorHeight=.624;
+    const eyeHeight=floorHeight+1.69;
+
+    let avatar:
+      Awaited<ReturnType<typeof loadPlayerAvatar>>
+      |undefined;
+
+    let requestedAvatar='';
+    let avatarAbort:AbortController|undefined;
+    let avatarDisposed=false;
+
+    function syncInteriorAvatar(
+      before:{x:number;z:number},
+      dt:number
+    ){
+      const selected=cameraModeRef.current==='third'
+        ?avatarSelectionRef.current:'';
+
+      if(selected!==requestedAvatar){
+        avatarAbort?.abort();
+        avatar?.dispose();
+        avatar=undefined;
+        requestedAvatar=selected;
+        setCharacterNotice('');
+
+        if(selected){
+          const controller=new AbortController();
+          avatarAbort=controller;
+
+          setCharacterNotice('Restoring your character…');
+
+          void loadPlayerAvatar(
+            selected,controller.signal
+          ).then(model=>{
+            if(
+              avatarDisposed||
+              controller.signal.aborted||
+              requestedAvatar!==selected||
+              avatarSelectionRef.current!==selected||
+              cameraModeRef.current!=='third'
+            ){
+              model.dispose();
+              return;
+            }
+
+            avatar=model;
+            scene.add(model.root);
+
+            setCharacterNotice(
+              model.animated?'':
+              'Character restored without walking animations.'
+            );
+          }).catch(()=>{
+            if(
+              !avatarDisposed&&
+              !controller.signal.aborted
+            ){
+              setCharacterNotice(
+                'Saved character unavailable. Walking remains available.'
+              );
+            }
+          });
+        }
+      }
+
+      if(!avatar)return;
+
+      const motion=walkingMotion(
+        before,visitor,yaw,false
+      );
+
+      avatar.pose(
+        visitor.x,
+        floorHeight,
+        visitor.z,
+        motion.heading,
+        motion.motion,
+        dt,
+        true
+      );
+    }
 
     let yaw=-Math.PI/2;
     let pitch=0;
@@ -842,6 +948,8 @@ export default function VerseTrooIdInterior({
 
       lastFrame=time;
 
+      const avatarBefore={...visitor};
+
       if(building&&!terminalOpenRef.current){
         const keys=movement.current;
 
@@ -871,30 +979,104 @@ export default function VerseTrooIdInterior({
              Math.sin(yaw)*sideways
           )*distance;
 
+          const before={...visitor};
+
           const nextX={
             x:visitor.x+dx,
             z:visitor.z
           };
 
-          if(withinTrooIdReception(nextX,layout))
-            visitor.x=nextX.x;
+          const next={
+            x:withinTrooIdReception(nextX,layout)
+              ?nextX.x:visitor.x,
+            z:visitor.z
+          };
 
           const nextZ={
-            x:visitor.x,
+            x:next.x,
             z:visitor.z+dz
           };
 
           if(withinTrooIdReception(nextZ,layout))
-            visitor.z=nextZ.z;
+            next.z=nextZ.z;
+
+          if(crossesTrooIdExit(before,next,layout)){
+            movement.current.clear();
+
+            if(exitCallbackRef.current()){
+              return;
+            }
+
+            // Keep the visitor inside the threshold
+            // when the exterior is obstructed.
+            visitor.x=before.x;
+            visitor.z=before.z;
+          }else{
+            visitor.x=next.x;
+            visitor.z=next.z;
+          }
         }
 
-        camera.position.set(
-          visitor.x,eyeHeight,visitor.z
-        );
-
-        camera.rotation.set(pitch,yaw,0,'YXZ');
-
         updateProximity();
+      }
+
+      if(building){
+        syncInteriorAvatar(avatarBefore,dt);
+
+        if(cameraModeRef.current==='third'&&avatar){
+          // Compact follow camera constrained to the
+          // existing reception corridor.
+          let distance=1.9;
+
+          while(distance>.35){
+            const candidate={
+              x:visitor.x+Math.sin(yaw)*distance,
+              z:visitor.z+Math.cos(yaw)*distance
+            };
+
+            if(withinTrooIdReception(candidate,layout))
+              break;
+
+            distance-=.1;
+          }
+
+          const candidate={
+            x:visitor.x+Math.sin(yaw)*distance,
+            z:visitor.z+Math.cos(yaw)*distance
+          };
+
+          const followAvailable=
+            distance>.35&&
+            withinTrooIdReception(candidate,layout);
+
+          avatar.root.visible=followAvailable;
+
+          if(followAvailable){
+            camera.position.set(
+              candidate.x,
+              floorHeight+2.05,
+              candidate.z
+            );
+
+            camera.lookAt(
+              visitor.x,
+              floorHeight+1.25+
+                Math.sin(pitch)*.45,
+              visitor.z
+            );
+          }else{
+            camera.position.set(
+              visitor.x,eyeHeight,visitor.z
+            );
+            camera.rotation.set(pitch,yaw,0,'YXZ');
+          }
+        }else{
+          camera.position.set(
+            visitor.x,eyeHeight,visitor.z
+          );
+
+          camera.rotation.set(pitch,yaw,0,'YXZ');
+        }
       }
 
       renderer.render(scene,camera);
@@ -902,6 +1084,11 @@ export default function VerseTrooIdInterior({
 
     return ()=>{
       cancelled=true;
+
+      avatarDisposed=true;
+      avatarAbort?.abort();
+      avatar?.dispose();
+      avatar=undefined;
 
       clearMovement();
 
@@ -957,6 +1144,24 @@ export default function VerseTrooIdInterior({
   return (
     <section aria-label="TROO ID interior" className="relative h-full min-h-[340px] w-full overflow-hidden bg-slate-950 text-white">
       <div ref={host} className="absolute inset-0"/>
+
+      {characterNotice&&!terminalOpen&&(
+        <div
+          role="status"
+          className="absolute bottom-20 left-1/2 z-30 w-[90%] max-w-md -translate-x-1/2 rounded-xl border border-cyan-400/40 bg-slate-950/85 p-3 text-center text-sm text-cyan-100 backdrop-blur-xl"
+        >
+          {characterNotice}
+        </div>
+      )}
+
+      {exitNotice&&(
+        <div
+          role="status"
+          className="absolute bottom-4 left-1/2 z-30 w-[90%] max-w-md -translate-x-1/2 rounded-xl border border-amber-400/50 bg-slate-950/90 p-3 text-center text-sm text-amber-100 backdrop-blur-xl"
+        >
+          {exitNotice}
+        </div>
+      )}
 
       {!terminalOpen&&(
         <button

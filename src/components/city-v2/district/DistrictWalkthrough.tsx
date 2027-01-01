@@ -1,4 +1,5 @@
 'use client';
+import {crossesTrooIdEntrance,resolveTrooIdReturn} from '../../../lib/troo-world/verse-building-entrance';
 import {useEffect,useRef,useState} from 'react';
 import * as THREE from 'three';
 import {loadPlayerAvatar} from './verse-player-avatar';
@@ -37,6 +38,21 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
 
  const [interiorOpen,setInteriorOpen]=useState(false);
  const interiorOpenRef=useRef(false);
+ const returnTrooIdRef=useRef<()=>boolean>(()=>false);
+ const [interiorExitNotice,setInteriorExitNotice]=useState('');
+
+ function openTrooIdInterior(){
+   if(interiorOpenRef.current)return;
+   setInteriorExitNotice('');
+   held.current.clear();
+   setHudTarget(null);
+   setTravelOpen(false);
+   setSettingsOpen(false);
+   navOpenRef.current=false;
+   setNavOpen(false);
+   interiorOpenRef.current=true;
+   setInteriorOpen(true);
+ }
 
  function enterTrooId(){
    const placement=findPlacement(layout,'sovereign');
@@ -46,17 +62,20 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
       !placement?.enabled||(placement.scale??1)!==1)
      return;
 
-   held.current.clear();
-   setTravelOpen(false);
-   setSettingsOpen(false);
-   navOpenRef.current=false;
-   setNavOpen(false);
-   interiorOpenRef.current=true;
-   setInteriorOpen(true);
+   openTrooIdInterior();
  }
 
- function exitTrooId(){
+ function exitTrooId():boolean{
    held.current.clear();
+
+   if(!returnTrooIdRef.current()){
+     setInteriorExitNotice(
+       'The exterior exit is obstructed. Please try again.'
+     );
+     return false;
+   }
+
+   setInteriorExitNotice('');
    interiorOpenRef.current=false;
    setInteriorOpen(false);
    setHudTarget(null);
@@ -65,6 +84,8 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    requestAnimationFrame(()=>{
      wake.current();
    });
+
+   return true;
  }
  const [layoutError,setLayoutError]=useState(''),[layoutReady,setLayoutReady]=useState(false);
  const [entryPending,setEntryPending]=useState(autoEnter),[graphicsReady,setGraphicsReady]=useState(false),entryAttempted=useRef(false);
@@ -342,7 +363,22 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
     }
    }else if(!entering&&modeRef.current==='orbit'){const zoom=Number(keys.has('f'))-Number(keys.has('r'));if(zoom){orbit.radius=THREE.MathUtils.clamp(orbit.radius+zoom*dt*100,24,620);dirty=true;}const turn=Number(keys.has('arrowleft'))-Number(keys.has('arrowright'));if(turn){orbit.yaw+=turn*dt*1.25;dirty=true;}}else if(!entering&&modeRef.current!=='orbit'){const left=Number(keys.has('q')||keys.has('arrowleft')),right=Number(keys.has('e')||keys.has('arrowright'));if(left!==right){yaw+=(left-right)*dt*1.55;dirty=true;}
    const f=Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'));const s=Number(keys.has('d'))-Number(keys.has('a'));
-   if(f||s){const length=Math.hypot(f,s),speed=WALK_SPEED*(keys.has('shift')?1.65:1)*dt;const dx=(-Math.sin(yaw)*f+Math.cos(yaw)*s)/length*speed,dz=(-Math.cos(yaw)*f-Math.sin(yaw)*s)/length*speed;const next=walkingRoof?(canWalk({x:position.x+dx,z:position.z+dz})?{x:position.x+dx,z:position.z+dz}:position):moveVerseWalker(position,dx,dz,walkSolids());if(next.x!==position.x||next.z!==position.z){position=next;dirty=true;}}}
+   if(f||s){const length=Math.hypot(f,s),speed=WALK_SPEED*(keys.has('shift')?1.65:1)*dt;const dx=(-Math.sin(yaw)*f+Math.cos(yaw)*s)/length*speed,dz=(-Math.cos(yaw)*f-Math.sin(yaw)*s)/length*speed;const next=walkingRoof?(canWalk({x:position.x+dx,z:position.z+dz})?{x:position.x+dx,z:position.z+dz}:position):moveVerseWalker(position,dx,dz,walkSolids());if(next.x!==position.x||next.z!==position.z){
+     const crossedEntrance=
+       !walkingRoof&&
+       !firstFrame&&
+       !interiorOpenRef.current&&
+       crossesTrooIdEntrance(position,next,layout);
+
+     position=next;
+     dirty=true;
+
+     if(crossedEntrance){
+       keys.clear();
+       openTrooIdInterior();
+       return;
+     }
+    }}}
    syncAvatar(!inFlight&&!inVehicle&&!entering&&modeRef.current==='third',dt,avatarBefore);
    const stadium=findPlacement(layout,'stadium');if(stadium?.enabled&&!inFlight&&!inVehicle&&modeRef.current!=='orbit'&&Math.hypot(position.x-stadium.x,position.z-stadium.z)<75)dirty=true;
    if(dirty){try{render();if(renderer?.getContext().isContextLost()){fail('Graphics context lost. Use the city map or retry in Mobile mode.',true);return;}if(firstFrame&&!entryFailed){firstFrame=false;if(autoEnter)finishVerseEntry(entryStorage());setLoading(false);}}catch{fail('3D rendering stopped. Use the city map or retry in Mobile mode.',true);return;}if(time-lastUI>100){updateUI();lastUI=time;}}
@@ -365,6 +401,29 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    }).finally(()=>{entering=false;if(!disposed)setVehicleBusy(false);});
   };
   leaveHeli.current=()=>{if(!inFlight||flightDoorUntil)return;refreshTerrain();const spot=helicopterExit(helicopter,terrain.solids,terrain);if(!spot){setFlightNotice('Land on clear ground or a supported rooftop, with room to exit.');return;}inFlight=false;keys.clear();setFlying(false);heli?.door(false);walkingRoof=roofAt(helicopter,terrain);position=spot;yaw=Math.atan2(helicopter.x-spot.x,helicopter.z-spot.z);pitch=-.12;chooseMode(modeRef.current==='third'?'third':'first');setFlightNotice(walkingRoof?'Rooftop landing · enjoy the view.':'Helicopter parked on clear ground.');dirty=true;updateUI();};
+  returnTrooIdRef.current=()=>{
+   if(disposed||inVehicle||inFlight||entering||
+      !interiorOpenRef.current)return false;
+
+   const solids=walkSolids();
+   const spot=resolveTrooIdReturn(
+     layout,p=>canWalkVerse(p,solids)
+   );
+
+   if(!spot)return false;
+
+   walkingRoof=undefined;
+   position={x:spot.x,z:spot.z};
+   yaw=spot.yaw;
+   pitch=0;
+   keys.clear();
+   drag=false;
+   pointerId=-1;
+   dirty=true;
+   updateUI();
+
+   return true;
+  };
   reset.current=()=>{if(inVehicle||inFlight||entering)return;walkingRoof=undefined;position={x:SPAWN.x,z:SPAWN.z};yaw=SPAWN.yaw;pitch=-.012;orbit={...ORBIT_START};keys.clear();dirty=true;updateUI();canvas.focus();};
   focus.current=(id:string)=>{if(inVehicle||inFlight||entering)return;const p=findPlacement(layout,id);if(!p?.enabled)return;const r=placementRect(p);orbit={yaw:.45,elevation:.72,radius:Math.min(480,Math.max(45,Math.max(r.maxX-r.minX,r.maxZ-r.minZ)*1.6)),x:p.x,z:p.z};chooseMode('orbit');dirty=true;host.scrollIntoView({block:'center',behavior:'smooth'});};
   arrive.current=(id:string)=>{if(inVehicle||inFlight||entering)return;const spot=assetArrival(id,layout,walkSolids());if(!spot){setVehicleNotice('No clear pedestrian arrival at this building.');return;}walkingRoof=undefined;position={x:spot.x,z:spot.z};setHudTarget(id);setDismissed(null);yaw=spot.yaw;pitch=-.012;chooseMode('first');dirty=true;updateUI();canvas.focus();host.scrollIntoView({block:'center',behavior:'smooth'});};
@@ -374,10 +433,11 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   void start().catch(()=>fail('Could not initialize the city graphics. Use the city map or try Mobile mode.',true));
   return()=>{disposed=true;abort.abort();avatarAbort?.abort();avatar?.dispose();keys.clear();
    interiorOpenRef.current=false;
+   returnTrooIdRef.current=()=>false;
    setInteriorOpen(false);autoRequest++;autoStart.current=()=>{};autoStop.current=()=>{};autoPlan=null;autoProgress=null;navOpenRef.current=false;setNavOpen(false);setSettingsOpen(false);setTravelOpen(false);setExpanded(false);setAutoActive(false);setAutoPending(false);setDriving(false);setFlying(false);gpsRef.current='';pinRef.current=undefined;setGpsId('');setGps(null);setPin(undefined);enterCar.current=()=>{};leaveCar.current=()=>{};goCar.current=()=>{};goHeli.current=()=>{};goAircraft.current=()=>{};enterHeli.current=()=>{};leaveHeli.current=()=>{};refreshGPS.current=()=>{};focus.current=()=>{};reset.current=()=>{};wake.current=()=>{};invalidate.current=()=>{};centerLook.current=()=>{};arrive.current=()=>{};cancelAnimationFrame(frame);observer?.disconnect();cleanupInput();resizeGraphics.current=()=>{};engine?.dispose();heli?.dispose();fleet?.dispose();expansion?.dispose();world?.dispose();if(maps){Object.values(maps).forEach(t=>t.dispose());maps=undefined;}renderer?.dispose();renderer?.domElement.remove();};
  },[running,canDrive,layout]);
- const activeHud=hudTarget??nearTarget;
- const hudVisible=running&&!loading&&!driving&&!flying&&activeHud!==null&&dismissed!==activeHud;
+ const activeHud=hudTarget;
+ const hudVisible=running&&!interiorOpen&&!loading&&!driving&&!flying&&activeHud!==null&&dismissed!==activeHud;
  const nearSUV=running&&!loading&&!driving&&!flying&&mode!=='orbit'&&!view.interior?.startsWith('Rooftop')&&canEnterVehicle(view,car,true);
  const nearAircraft=running&&!loading&&!driving&&!flying&&mode!=='orbit'&&nearTarget==='helicopter';
  const quickVehicle=driving?'exit-suv':flying?'exit-helicopter':nearSUV?'enter-suv':nearAircraft?'enter-helicopter':null;
@@ -518,6 +578,9 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
         <VerseTrooIdInterior
           approved={canDrive}
           onExit={exitTrooId}
+          exitNotice={interiorExitNotice}
+          avatarId={avatarId}
+          cameraMode={mode==='third'?'third':'first'}
         />
       </div>
     )}

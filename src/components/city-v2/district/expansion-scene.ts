@@ -252,7 +252,7 @@ export function addStreetFurniture(group:THREE.Group,layout:VerseLayout){
   const entries=[];for(const cross of crosses){const p=signSpot(s,cross.fixed);if(p)entries.push(p);}
   if(!entries.length)for(let t=s.min+12;t<s.max-6;t+=12){const p=signSpot(s,t);if(p){entries.push(p);break;}}
   signs.set(s.id,entries);
-  for(const p of entries)posts.push([p.x,1.42,p.z]);
+  for(const p of entries)posts.push([p.x,1.235,p.z]);
   // Regular, restrained street lighting; core's actual poles are retained.
   if(s.id==='z:0')continue;
   for(let t=s.min+18;t<s.max-8;t+=24){
@@ -263,7 +263,7 @@ export function addStreetFurniture(group:THREE.Group,layout:VerseLayout){
   }
  }
  const metal=new THREE.MeshStandardMaterial({color:'#334754',roughness:.4,metalness:.55});
- airportInstances(group,'TROO street sign poles',new THREE.CylinderGeometry(.065,.09,2.84,10),metal,posts);
+ airportInstances(group,'TROO street sign poles',new THREE.CylinderGeometry(.065,.09,2.47,10),metal,posts);
  const matrix=new THREE.Matrix4(),panels:THREE.Matrix4[]=[];
  for(const [id,entries] of signs){if(!entries.length)continue;const s=entries[0].street,name=streetName(layout,s);
   let map:THREE.CanvasTexture|undefined;
