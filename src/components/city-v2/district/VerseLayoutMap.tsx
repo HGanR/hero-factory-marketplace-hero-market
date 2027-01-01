@@ -1,5 +1,6 @@
 'use client';
 import {useState,useRef,useEffect,type PointerEvent as ReactPointerEvent} from 'react';
+import {GARAGE_BOUNDS,GARAGE_APRON} from '../../../lib/troo-world/troo-garage-geometry';
 import {AIRPORT_PEDESTRIAN_SOLIDS,HELIPAD_SUPPORT_BOUNDS,AIRPORT_VIEWING_APRON,AIRPORT_DROPOFFS,AIRPORT_HELIPAD,EXPANSION_BOUNDS,PARCELS} from '../../../lib/troo-world/verse-expansion';
 import {assetDisplayName,ROAD_RECTS,placementRect,baseAsset,intersects,findPlacement,transformPoint,streetDefinitions,streetName,type VerseLayout} from '../../../lib/troo-world/verse-layout';
 import type {Point} from '../../../lib/troo-world/district-layout';
@@ -21,7 +22,7 @@ const ATLAS_MARKERS:Record<string,{
 };
 
 const B=EXPANSION_BOUNDS, W=B.maxX-B.minX,H=B.maxZ-B.minZ;
-export default function VerseLayoutMap({layout,selected,names,position,heading=0,onSelect,onPlace,onPin,pin,route,atlas=false}:{atlas?:boolean;layout:VerseLayout;selected:string;names?:BuildingNames;position?:Point;heading?:number;onSelect:(id:string)=>void;onPlace?:(p:Point)=>void;onPin?:(p:Point)=>void;pin?:Point;route?:readonly Point[]}){
+export default function VerseLayoutMap({layout,selected,names,position,heading=0,onSelect,onPlace,onPin,pin,route,atlas=false,garage}:{garage?:{available:boolean;onVisit?:()=>void};atlas?:boolean;layout:VerseLayout;selected:string;names?:BuildingNames;position?:Point;heading?:number;onSelect:(id:string)=>void;onPlace?:(p:Point)=>void;onPin?:(p:Point)=>void;pin?:Point;route?:readonly Point[]}){
  const [zoom,setZoom]=useState(1);
 
  const atlasSvg=useRef<SVGSVGElement>(null);
@@ -361,6 +362,14 @@ export default function VerseLayoutMap({layout,selected,names,position,heading=0
   {airport.enabled&&<g pointerEvents="none"><circle cx={aircraft.x} cy={aircraft.z} r="4.5" fill="#eac778" stroke="#fff" strokeWidth=".7"/><text x={aircraft.x} y={aircraft.z+1.65} textAnchor="middle" fontSize="5.5" fontWeight="700" fill="#1a2630">A</text><text x={aircraft.x} y={aircraft.z+10} textAnchor="middle" fontSize="4.2" fill="#eff7ff">AIRLINER</text></g>}
   <g pointerEvents="none"><rect x={AIRPORT_HELIPAD.x-10} y={AIRPORT_HELIPAD.z-10} width="20" height="20" rx="1" fill="#344753" stroke="#dce9db" strokeWidth=".7"/><text x={AIRPORT_HELIPAD.x} y={AIRPORT_HELIPAD.z+2.5} textAnchor="middle" fontSize="8" fontWeight="700" fill="#f0f6ef">H</text><text x={AIRPORT_HELIPAD.x} y={AIRPORT_HELIPAD.z+15} textAnchor="middle" fontSize="4.2" fill="#eff7ff">HELIPAD</text></g>
   <g pointerEvents="none">{Object.entries(AIRPORT_DROPOFFS).map(([id,b])=><g key={id}><rect x={b.x-b.w/2} y={b.z-b.d/2} width={b.w} height={b.d} rx=".8" fill="#30515b" stroke="#9ce8e1" strokeWidth=".8"/><text x={b.stop.x} y={b.stop.z+1.7} textAnchor="middle" fontSize="4.5" fontWeight="700" fill="#f0ffff">P</text><title>{id==='terminal'?'Airport terminal drop-off':'Helicopter drop-off'}</title></g>)}</g>
+  {garage&&<g role={garage.onVisit?'button':undefined} tabIndex={garage.onVisit?0:undefined} aria-label="TROO Garage near NFT Studio" className={garage.onVisit?'cursor-pointer outline-none focus-visible:opacity-70':''} onClick={e=>{if(!garage.onVisit)return;e.stopPropagation();garage.onVisit();}} onKeyDown={e=>{if(garage.onVisit&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.stopPropagation();garage.onVisit();}}}>
+   <title>{garage.available?'TROO Garage · east of NFT Studio':'TROO Garage · unavailable'}</title>
+   <rect x={GARAGE_APRON.minX} y={GARAGE_APRON.minZ} width={GARAGE_APRON.maxX-GARAGE_APRON.minX} height={GARAGE_APRON.maxZ-GARAGE_APRON.minZ} fill="#536378" stroke="#67e8f9" strokeWidth=".6"/>
+   <rect x={GARAGE_BOUNDS.minX} y={GARAGE_BOUNDS.minZ} width={GARAGE_BOUNDS.maxX-GARAGE_BOUNDS.minX} height={GARAGE_BOUNDS.maxZ-GARAGE_BOUNDS.minZ} rx="1" fill={garage.available?'#33205a':'#364151'} stroke={garage.available?'#a78bfa':'#94a3b8'} strokeWidth="1.3"/>
+   <text x={(GARAGE_BOUNDS.minX+GARAGE_BOUNDS.maxX)/2} y={GARAGE_BOUNDS.minZ+14} textAnchor="middle" fill="#fff" fontSize="8" fontWeight="700">P</text>
+   <text x={(GARAGE_BOUNDS.minX+GARAGE_BOUNDS.maxX)/2} y={GARAGE_BOUNDS.minZ+22} textAnchor="middle" fill="#e9d5ff" fontSize="4" fontWeight="700">TROO</text>
+   <text x={(GARAGE_BOUNDS.minX+GARAGE_BOUNDS.maxX)/2} y={GARAGE_BOUNDS.minZ+28} textAnchor="middle" fill="#e9d5ff" fontSize="4" fontWeight="700">GARAGE</text>
+  </g>}
   {route&&route.length>0&&<polyline points={route.map(p=>p.x+','+p.z).join(' ')} fill="none" stroke={atlas?"#22d3ee":"#40f5cf"} strokeWidth={atlas?3.2:2.1} strokeLinejoin="round" pointerEvents="none"/>}
   <text x="0" y={B.minZ+5} fill="#edf7f8" fontSize="5" textAnchor="middle">NORTH ↑</text>
   {pin&&<g pointerEvents="none"><circle cx={pin.x} cy={pin.z} r="4.5" fill="#e54da9" stroke="#fff" strokeWidth="1"/><path d={`M${pin.x} ${pin.z+3}v5`} stroke="#ff9dd5" strokeWidth="2"/><title>Selected road pin</title></g>}

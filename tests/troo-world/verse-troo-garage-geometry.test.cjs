@@ -117,3 +117,33 @@ test('SUV and Imperial can share the garage and depart independently',()=>{
   for(const p of poses.reverse())assert.ok(v.canDriveAt(p,[],obstacles,g.GARAGE_ROADS));
  }
 });
+
+test('map frontage is reachable and garage shortcut finds a clear entrance point',()=>{
+ const gps=load(root+'verse-gps.ts');
+ const route=gps.routeToPin(v.DRIVE_START,g.GARAGE_STREET_APPROACH,city);
+ assert.ok(route);
+ assert.deepEqual(route.stop,g.GARAGE_STREET_APPROACH);
+ const solids=[...nav.verseSolids(city),...g.GARAGE_WALLS,v.vehicleFootprint(g.GARAGE_BAYS[7].pose),v.vehicleFootprint(v.DRIVE_START)];
+ const canStand=p=>nav.canWalkVerse(p,solids);
+ const spot=g.garageVisitPoint(canStand);
+ assert.ok(spot&&g.garageContains(spot)&&canStand(spot));
+ const alternate=g.garageVisitPoint(p=>canStand(p)&&Math.hypot(p.x-spot.x,p.z-spot.z)>1);
+ assert.ok(alternate&&canStand(alternate));
+ assert.equal(g.garageVisitPoint(()=>false),null);
+ assert.ok(v.vehicleBoardingPoint(g.GARAGE_BAYS[7].pose,city,[...g.GARAGE_WALLS,v.vehicleFootprint(v.DRIVE_START)]));
+});
+test('garage marker and controls are connected to the actual runtime status',()=>{
+ const dir='src/components/city-v2/district/';
+ const runtime=fs.readFileSync(dir+'DistrictWalkthrough.tsx','utf8');
+ const atlas=fs.readFileSync(dir+'VerseLayoutMap.tsx','utf8');
+ const hud=fs.readFileSync(dir+'VerseNavHud.tsx','utf8');
+ assert.match(runtime,/setGarageStatus\(garage\?'ready':'blocked'\)/);
+ assert.match(runtime,/setGarageStatus\('failed'\)/);
+ assert.match(runtime,/garageVisitPoint\(p=>canWalkVerse\(p,walkSolids\(\)\)\)/);
+ assert.match(runtime,/selectPin\(GARAGE_STREET_APPROACH\)/);
+ assert.match(runtime,/Go to Imperial/);
+ assert.match(runtime,/<VerseNavHud[^>]* garage=\{garageMap\}/);
+ assert.match(runtime,/<VerseLayoutMap[^>]* garage=\{garageMap\}/);
+ assert.match(atlas,/TROO Garage near NFT Studio/);
+ assert.match(hud,/<VerseLayoutMap atlas[^>]* garage=\{p.garage\}/);
+});

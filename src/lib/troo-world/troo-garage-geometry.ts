@@ -28,6 +28,15 @@ export const GARAGE_LOCAL_WALLS:readonly GarageRect[]=[
  {minX:-20,maxX:-5.5,minZ:9.34,maxZ:10.03},
  {minX:5.5,maxX:20,minZ:9.34,maxZ:10.03},
 ];
+// Street frontage route is a normal road pin, not an automatic garage maneuver.
+export const GARAGE_STREET_APPROACH={x:197,z:TROO_GARAGE_SITE.z} as const;
+/** Clear arrival just inside the entrance, away from parked bays. */
+export function garageVisitPoint(canStand:(p:GaragePoint)=>boolean):GaragePoint|null {
+ for(const z of [6,4,2])for(const x of [0,-3,3]){
+  const p=garageWorldPoint({x,z});if(canStand(p))return p;
+ }
+ return null;
+}
 export const GARAGE_BOUNDS=garageWorldRect(GARAGE_LOCAL_FLOOR);
 export const GARAGE_APRON=garageWorldRect(GARAGE_LOCAL_APRON);
 export const GARAGE_ROADS=[GARAGE_BOUNDS,GARAGE_APRON] as const;
