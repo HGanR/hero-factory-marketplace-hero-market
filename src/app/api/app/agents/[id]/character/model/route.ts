@@ -23,13 +23,23 @@ export async function GET(_req: NextRequest, ctx: {params: Promise<{id:string}>}
     const row = rows?.[0] as {blobPath:string;byteLength:number;sha256:string}|undefined;
     const scope = createHash("sha256").update(JSON.stringify([userId,id])).digest("hex");
     if (!row || typeof row.blobPath !== "string" || !new RegExp("^agent-characters/"+scope+"/[a-f0-9-]{36}(?:-[a-zA-Z0-9]+)?\\.glb$").test(row.blobPath)) return NextResponse.json({error:"Not found"},{status:404,headers});
-    const blob = await get(row.blobPath,{access:"private",token});
-    if (!blob || blob.statusCode !== 200 || !blob.stream || blob.blob.size !== Number(row.byteLength) || blob.blob.size > MAX_CHARACTER_BYTES) {
-      console.warn("[agent-character-model] Private blob unavailable or size mismatch");
+    // The finalized database length and hash describe the actual validated GLB.
+    // Blob GET size metadata can be absent or differ from the streamed body.
+    const expectedBytes=Number(row.byteLength);
+    if(!Number.isSafeInteger(expectedBytes)||expectedBytes<=0||expectedBytes>MAX_CHARACTER_BYTES||typeof row.sha256!=="string"||!/^[a-f0-9]{64}$/.test(row.sha256)) {
+      console.warn("[agent-character-model] Invalid finalized model metadata");
+      return NextResponse.json({error:"Model integrity check failed"},{status:409,headers});
+    }
+    const blob = await get(row.blobPath,{access:"private",token,useCache:false});
+    if (!blob || blob.statusCode !== 200 || !blob.stream) {
+      console.warn("[agent-character-model] Private blob stream unavailable");
       return NextResponse.json({error:"Model unavailable"},{status:409,headers});
     }
+    if(blob.blob.size!==expectedBytes)console.warn("[agent-character-model] Blob size metadata differs; verifying actual stream");
+    // Allocation is bounded by the finalized length, irrespective of provider metadata.
+    // Reject overflow, truncation or a different digest before exposing any byte.
     const reader=blob.stream.getReader();
-    const bytes=new Uint8Array(Number(row.byteLength)); let offset=0;
+    const bytes=new Uint8Array(expectedBytes); let offset=0;
     try { for (;;) {const {done,value}=await reader.read(); if(done) break; if(offset+value.byteLength>bytes.length) throw new Error("Size mismatch"); bytes.set(value,offset); offset+=value.byteLength;} } finally {await reader.cancel(); reader.releaseLock();}
     if(offset!==bytes.length || createHash("sha256").update(bytes).digest("hex")!==row.sha256) {
       console.warn("[agent-character-model] Model integrity check failed");
