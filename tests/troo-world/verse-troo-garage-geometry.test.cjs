@@ -107,3 +107,13 @@ test('bounded self-contained models, emissive garage and four Imperial wheel piv
  for(const suffix of ['FL','FR','RL','RR']){assert.ok(names.has('Wheel_'+suffix));assert.ok(names.has('Steer_'+suffix));}
  for(const suffix of ['L','R']){assert.ok(names.has('Headlight_'+suffix));assert.ok(names.has('TailLamp_'+suffix));}
 });
+
+test('SUV and Imperial can share the garage and depart independently',()=>{
+ const imperial=GARAGE_BAYS[7].pose,suv=GARAGE_BAYS[3].pose;
+ for(const [destination,parked] of [[GARAGE_BAYS[3],imperial],[GARAGE_BAYS[7],suv]]){
+  const obstacles=[...g.GARAGE_WALLS,v.vehicleFootprint(parked)];
+  const poses=pathTo(destination).map(p=>({...garageWorldPoint(p),yaw:p.yaw+Math.PI/2,speed:0,steer:0}));
+  for(const p of poses)assert.ok(v.canDriveAt(p,[],obstacles,g.GARAGE_ROADS),'blocked two-car path '+JSON.stringify(p));
+  for(const p of poses.reverse())assert.ok(v.canDriveAt(p,[],obstacles,g.GARAGE_ROADS));
+ }
+});
