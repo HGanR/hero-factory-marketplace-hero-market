@@ -62,3 +62,14 @@ test('avatar catalog effect dependencies are initialized before first render',()
   assert.ok(start>=0&&start<effect,declaration+' must precede eager effect dependency evaluation');
  }
 });
+
+test('provider size metadata cannot reject an otherwise integrity-verified stream',()=>{
+ const route=read('src/app/api/app/agents/[id]/character/model/route.ts');
+ assert.match(route,/Number\.isSafeInteger\(expectedBytes\)/);
+ assert.match(route,/expectedBytes>MAX_CHARACTER_BYTES/);
+ assert.match(route,/get\(row\.blobPath,\{access:"private",token,useCache:false\}\)/);
+ assert.match(route,/if\(blob\.blob\.size!==expectedBytes\)console\.warn/);
+ assert.match(route,/new Uint8Array\(expectedBytes\)/);
+ assert.match(route,/offset\+value\.byteLength>bytes\.length/);
+ assert.ok(route.indexOf('Number.isSafeInteger(expectedBytes)')<route.indexOf('await get(row.blobPath'));
+});
