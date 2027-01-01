@@ -54,7 +54,9 @@ import {followPose,type CameraMode} from '../../../lib/troo-world/district-camer
 
 import {attachPopulatedExpansion,type PreviewSession} from './expansion-scene';
 import {attachVehicleFleet,type Fleet} from './vehicle-fleet';
-import {DRIVE_START,driverCameraPose,canEnterVehicle,stepVehicle,vehicleBoardingPoint,vehicleExit,walkingSolidsWithVehicle,type VehicleState} from '../../../lib/troo-world/verse-vehicle';
+import {attachPatrolScene,type PatrolScene} from './troo-pd-scene';
+import {createPatrolController,stepPatrolController} from '../../../lib/troo-world/troo-pd-controller';
+import {DRIVE_START,driverCameraPose,canEnterVehicle,stepVehicle,vehicleBoardingPoint,vehicleExit,walkingSolidsWithVehicle,vehicleFootprint,type VehicleState} from '../../../lib/troo-world/verse-vehicle';
 import {attachHelicopter,type HelicopterRig} from './helicopter-scene';
 import {HELICOPTER_START,CRUISE_CLEARANCE,canEnterHelicopter,helicopterBoardingMessage,helicopterInput,helicopterCameraPose,flightMessage,helicopterExit,helicopterGroundSolid,stepHelicopter,flightTerrain,roofAt,canWalkRoof,type RoofSurface,type FlightTerrain,type HelicopterState} from '../../../lib/troo-world/verse-helicopter';
 import {gpsDestinations,routeToBuilding,routeToPin,MAP_PIN_DESTINATION,type GPSRoute} from '../../../lib/troo-world/verse-gps';
@@ -361,6 +363,8 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   const host=viewport.current;let renderer:THREE.WebGLRenderer|undefined,engine:ReturnType<typeof createVerseGraphics>|undefined,world:ReturnType<typeof buildDistrict>|undefined,maps:DistrictMaps|undefined,expansion:PreviewSession|undefined,fleet:Fleet|undefined,heli:HelicopterRig|undefined,frame=0,observer:ResizeObserver|undefined,disposed=false,cleanupInput=()=>{};
   const abort=new AbortController();const keys=held.current;keys.clear();let position={x:SPAWN.x,z:SPAWN.z},yaw=SPAWN.yaw,pitch=-.012,orbit={...ORBIT_START},drag=false,pointerId=-1,lastX=0,lastY=0,startX=0,startY=0,lastRender=0,lastUI=0,dirty=true;
   let vehicle={...DRIVE_START},inVehicle=false,entering=false,doorUntil=0,lastBlocked=false;
+  let patrol:ReturnType<typeof createPatrolController>=null;
+  let patrolScene:PatrolScene|undefined;
   let autoPlan:AutoPlan|null=null,autoProgress:AutoProgress|null=null,autoRequest=0,autoPreparing=false,currentRoute:GPSRoute|null=null;
   let helicopter={...HELICOPTER_START},inFlight=false,flightDoorUntil=0,lastGPS=0,walkingRoof:RoofSurface|undefined;
   let terrain:FlightTerrain=flightTerrain(layout,walkingSolidsWithVehicle(vehicle,layout));const modelHeights:Record<string,number>={},flightFixtures:{minX:number;maxX:number;minZ:number;maxZ:number}[]=[-1,1].flatMap(side=>[-65,-45,-24,-1,20,43,65].map(z=>({minX:side*6.85-.45,maxX:side*6.85+.45,minZ:z-.45,maxZ:z+.45})));
@@ -392,7 +396,38 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
     const data=await response.json();return !disposed&&data.canOperate===true;
    }catch{return false;}finally{clearTimeout(timeout);abort.signal.removeEventListener('abort',cancel);}
   }
-  const walkSolids=()=>[...walkingSolidsWithVehicle(vehicle,layout),...helicopterGroundSolid(helicopter)];
+  const actorRect=(p:{x:number;z:number},radius=.55)=>({
+   minX:p.x-radius,maxX:p.x+radius,
+   minZ:p.z-radius,maxZ:p.z+radius
+  });
+
+  const patrolSolids=()=>{
+   if(!patrol||!patrolScene)return [];
+   return [
+    vehicleFootprint(patrol.driving.car),
+    ...(!patrol.lifecycle.occupied
+      ?[actorRect(patrol.walking.position)]
+      :[])
+   ];
+  };
+
+  const memberRoadObstacles=()=>[
+   ...helicopterGroundSolid(helicopter),
+   ...patrolSolids()
+  ];
+
+  const patrolObstacles=()=>[
+   vehicleFootprint(vehicle),
+   ...helicopterGroundSolid(helicopter),
+   ...(!inVehicle&&!inFlight&&!walkingRoof&&modeRef.current!=='orbit'
+     ?[actorRect(position)]
+     :[])
+  ];
+
+  const walkSolids=()=>[
+   ...walkingSolidsWithVehicle(vehicle,layout),
+   ...memberRoadObstacles()
+  ];
   const recalc=()=>{const id=gpsRef.current;
    const route=autoPlan&&autoProgress?{...autoPlan.route,points:[{x:vehicle.x,z:vehicle.z},...autoPlan.segments.slice(autoProgress.index).map(s=>s.end)],distance:autoProgress.remaining,instruction:'Autopilot · following the checked route'}:inVehicle&&id?(id===MAP_PIN_DESTINATION&&pinRef.current?routeToPin(vehicle,pinRef.current,layout):routeToBuilding(vehicle,id,layout,namesRef.current[id]??assetDisplayName(layout,id))):null;
    currentRoute=route;fleet?.navigation(route);setGps(route);dirty=true;};
@@ -409,7 +444,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
     if(disposed||request!==autoRequest||!inVehicle||id!==gpsRef.current)return;
     autoPreparing=false;setAutoPending(false);if(!ok){setAutoNotice('Approved member access could not be confirmed.');return;}
     recalc();if(!currentRoute)return;
-    const planned=planAutoDrive(vehicle,currentRoute,layout,helicopterGroundSolid(helicopter));
+    const planned=planAutoDrive(vehicle,currentRoute,layout,memberRoadObstacles());
     if(!planned){setAutoNotice('No safe automatic route from this position. Reposition manually or choose a different destination.');return;}
     if(!planned.segments.length){setAutoNotice('Already at destination.');return;}
     autoPlan=planned;autoProgress=startAutoDrive(planned);setAutoActive(true);setAutoNotice('Autopilot engaged. Any steering or throttle key takes over.');recalc();closeNavigation();dirty=true;
@@ -522,6 +557,33 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    setProgress('Loading the original luxury SUV fleet…');
    const cars=await attachVehicleFleet(scene,abort.signal);if(disposed){cars.dispose();return;}fleet=cars;
    setProgress('Preparing airport helicopter…');const aircraftRig=await attachHelicopter(scene,abort.signal);if(disposed){aircraftRig.dispose();return;}heli=aircraftRig;
+
+   setProgress('Preparing TROO PD autonomous patrol…');
+
+   try{
+    patrol=createPatrolController(layout,patrolObstacles());
+
+    if(patrol){
+     const loadedPatrol=await attachPatrolScene(scene,abort.signal);
+
+     if(disposed){
+      loadedPatrol.dispose();
+      return;
+     }
+
+     patrolScene=loadedPatrol;
+    }else{
+     console.warn('TROO PD: no clear patrol spawn available.');
+    }
+   }catch(error){
+    patrolScene?.dispose();
+    patrolScene=undefined;
+    patrol=null;
+
+    if(disposed)return;
+
+    console.warn('TROO PD patrol unavailable:',error);
+   }
    renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,powerPreference:'low-power',failIfMajorPerformanceCaveat:true,preserveDrawingBuffer:false,stencil:false});
    renderer.setPixelRatio(1);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;renderer.shadowMap.enabled=false;
    engine=createVerseGraphics(renderer,scene,camera,message=>{if(!disposed)setGraphicsNotice(message);});
@@ -655,6 +717,41 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    }
    if(time-lastLighting>=10000){lastLighting=time;const now=new Date(),lighting=applyLocalLighting(scene,now);horizon=lighting.horizon;daylight=lighting.day;try{engine?.configure(graphicsRef.current,daylight);}catch{fail('Graphics settings could not initialize. Switch to Mobile before reopening.',true);return;}setTimeLabel(lighting.phase+' · '+now.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}));dirty=true;}
    if(time-lastRender<1000/GRAPHICS_BUDGETS[graphicsRef.current.profile].fps-1)return;const dt=Math.min(.06,(time-lastRender)/1000);lastRender=time;
+   if(patrol&&patrolScene&&dt>0){
+    try{
+     const previous=patrol.walking.position;
+
+     patrol=stepPatrolController(
+      patrol,layout,dt,patrolObstacles()
+     );
+
+     const person=patrol.walking.position;
+
+     const walking=Math.hypot(
+      person.x-previous.x,
+      person.z-previous.z
+     )>.0001;
+
+     patrolScene.pose({
+      car:patrol.driving.car,
+      officer:{
+       x:person.x,
+       y:verseWalkingHeight(person,layout),
+       z:person.z,
+       yaw:patrol.walking.yaw,
+       visible:!patrol.lifecycle.occupied,
+       walking
+      }
+     },dt);
+
+     dirty=true;
+    }catch(error){
+     console.warn('TROO PD patrol stopped safely:',error);
+     patrolScene.dispose();
+     patrolScene=undefined;
+     patrol=null;
+    }
+   }
    const avatarBefore={...position};
    const f=Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'));const s=Number(keys.has('d'))-Number(keys.has('a'));
    for(const key of touchMovement.current){
@@ -700,9 +797,9 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
      if((throttle||turn)&&(autoPlan||autoPreparing))disengage('Manual takeover · autopilot disengaged.');
      let next:VehicleState;
      if(autoPlan&&autoProgress){
-      const result=stepAutoDrive(vehicle,autoPlan,autoProgress,dt,helicopterGroundSolid(helicopter));next=result.car;autoProgress=result.state;
+      const result=stepAutoDrive(vehicle,autoPlan,autoProgress,dt,memberRoadObstacles());next=result.car;autoProgress=result.state;
       if(result.state.status!=='driving'){const arrived=result.state.status==='arrived';vehicle=next;fleet?.pose(vehicle,dt);autoPlan=null;autoProgress=null;setAutoActive(false);setAutoNotice(arrived?'Destination reached · SUV stopped.':'Autopilot stopped · route obstructed. Take over manually.');if(arrived&&currentRoute){currentRoute={...currentRoute,points:[{x:vehicle.x,z:vehicle.z}],distance:0,instruction:'Arrived · vehicle stopped'};fleet?.navigation(currentRoute);setGps(currentRoute);}else recalc();dirty=true;}
-     }else next=stepVehicle(vehicle,throttle,turn,dt,[],helicopterGroundSolid(helicopter),boost);
+     }else next=stepVehicle(vehicle,throttle,turn,dt,[],memberRoadObstacles(),boost);
      const stopped=Boolean(throttle)&&next.x===vehicle.x&&next.z===vehicle.z&&next.speed===0;if(stopped!==lastBlocked){lastBlocked=stopped;setBlocked(stopped);}
      if(next.x!==vehicle.x||next.z!==vehicle.z||next.yaw!==vehicle.yaw||next.speed!==vehicle.speed||next.steer!==vehicle.steer){vehicle=next;fleet?.pose(vehicle,dt);dirty=true;}
      if(gpsRef.current&&time-lastGPS>1000){lastGPS=time;recalc();}
@@ -794,7 +891,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    const stadium=findPlacement(layout,'stadium');if(stadium?.enabled&&!inFlight&&!inVehicle&&modeRef.current!=='orbit'&&Math.hypot(position.x-stadium.x,position.z-stadium.z)<75)dirty=true;
    if(dirty){try{render();if(renderer?.getContext().isContextLost()){fail('Graphics context lost. Use the city map or retry in Mobile mode.',true);return;}if(firstFrame&&!entryFailed){firstFrame=false;if(autoEnter)finishVerseEntry(entryStorage());setLoading(false);}}catch{fail('3D rendering stopped. Use the city map or retry in Mobile mode.',true);return;}if(time-lastUI>100){updateUI();lastUI=time;}}
   };
-  goCar.current=()=>{if(inVehicle||inFlight||entering)return;const spot=vehicleBoardingPoint(vehicle,layout,helicopterGroundSolid(helicopter));if(!spot)return;walkingRoof=undefined;position=spot;yaw=Math.atan2(spot.x-vehicle.x,spot.z-vehicle.z);pitch=0;chooseMode(modeRef.current==='third'?'third':'first');dirty=true;updateUI();host.scrollIntoView({block:'center',behavior:'smooth'});};
+  goCar.current=()=>{if(inVehicle||inFlight||entering)return;const spot=vehicleBoardingPoint(vehicle,layout,memberRoadObstacles());if(!spot)return;walkingRoof=undefined;position=spot;yaw=Math.atan2(spot.x-vehicle.x,spot.z-vehicle.z);pitch=0;chooseMode(modeRef.current==='third'?'third':'first');dirty=true;updateUI();host.scrollIntoView({block:'center',behavior:'smooth'});};
   enterCar.current=()=>{if(pedestrianAirborne||watchActiveRef.current||inVehicle||inFlight||entering||!fleet||walkingRoof||modeRef.current==='orbit'||!canEnterVehicle(position,vehicle,canDrive))return;entering=true;setVehicleBusy(true);keys.clear();setVehicleNotice('Preparing detailed cockpit…');
    void (async()=>{
      if(!await confirmOperation()){if(!disposed)setVehicleNotice('Driving requires a current, active and approved member account.');return;}
@@ -802,7 +899,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
      await fleet.enter();lastLighting=-Infinity;
      if(disposed)return;lastAccessCheck=performance.now();inVehicle=true;lookYaw=lookPitch=0;setDriving(true);fleet?.destinations(gpsDestinations(layout,namesRef.current));setVehicleNotice('Drive all connected streets. Steering automatically slows the SUV for tight turns. Sidewalks and building lots remain off limits.');cockpitRef.current=false;setCockpit(false);fleet?.pose(vehicle,0);fleet?.door(true);doorUntil=performance.now()+500;dirty=true;canvas.focus();})().catch(()=>{if(!disposed)setVehicleNotice('Vehicle could not load; walking remains available.');}).finally(()=>{entering=false;if(!disposed)setVehicleBusy(false);});
   };
-  leaveCar.current=()=>{if(!inVehicle||entering)return;if(autoPlan||autoPreparing){disengage();return;}const spot=vehicleExit(vehicle,layout,helicopterGroundSolid(helicopter));if(!spot){setVehicleNotice('Stop the vehicle before exiting to a clear sidewalk.');return;}fleet?.door(false);fleet?.exit();inVehicle=false;setDriving(false);gpsRef.current='';pinRef.current=undefined;setPin(undefined);setGpsId('');setGps(null);setAutoNotice('');fleet?.navigation(null);setVehicleNotice('Vehicle parked.');setBlocked(false);position=spot;chooseMode(modeRef.current==='third'?'third':'first');dirty=true;updateUI();};
+  leaveCar.current=()=>{if(!inVehicle||entering)return;if(autoPlan||autoPreparing){disengage();return;}const spot=vehicleExit(vehicle,layout,memberRoadObstacles());if(!spot){setVehicleNotice('Stop the vehicle before exiting to a clear sidewalk.');return;}fleet?.door(false);fleet?.exit();inVehicle=false;setDriving(false);gpsRef.current='';pinRef.current=undefined;setPin(undefined);setGpsId('');setGps(null);setAutoNotice('');fleet?.navigation(null);setVehicleNotice('Vehicle parked.');setBlocked(false);position=spot;chooseMode(modeRef.current==='third'?'third':'first');dirty=true;updateUI();};
   goHeli.current=()=>{if(inVehicle||inFlight||entering)return;refreshTerrain();const spot=helicopterExit(helicopter,terrain.solids,terrain);if(!spot){setFlightNotice('Helicopter is not accessible.');return;}walkingRoof=roofAt(helicopter,terrain);position=spot;setHudTarget('helicopter');setDismissed(null);setFlightNotice(helicopterBoardingMessage(spot,helicopter,canDrive,terrain,walkingRoof?.height??0));yaw=Math.atan2(spot.x-helicopter.x,spot.z-helicopter.z);pitch=0;chooseMode('first');dirty=true;updateUI();host.scrollIntoView({block:'center',behavior:'smooth'});};
   goAircraft.current=()=>{if(inVehicle||inFlight||entering)return;const spot=aircraftViewingPoint(layout,walkSolids());if(!spot){setFlightNotice('No clear path to the airliner viewing apron.');return;}walkingRoof=undefined;position=spot;yaw=spot.yaw;pitch=-.03;chooseMode('first');dirty=true;updateUI();host.scrollIntoView({block:'center',behavior:'smooth'});};
   enterHeli.current=()=>{if(pedestrianAirborne||watchActiveRef.current||inVehicle||inFlight||entering||!heli)return;if(modeRef.current==='orbit'||!canEnterHelicopter(position,helicopter,canDrive,terrain,walkingRoof?.height??0)){setFlightNotice(helicopterBoardingMessage(position,helicopter,canDrive,terrain,walkingRoof?.height??0));return;}
@@ -871,7 +968,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    interiorBuildingRef.current=null;
    setInteriorBuilding(null);
    returnTrooIdRef.current=()=>false;
-   setInteriorOpen(false);autoRequest++;autoStart.current=()=>{};autoStop.current=()=>{};autoPlan=null;autoProgress=null;navOpenRef.current=false;setNavOpen(false);setSettingsOpen(false);setTravelOpen(false);setExpanded(false);setAutoActive(false);setAutoPending(false);setDriving(false);setFlying(false);gpsRef.current='';pinRef.current=undefined;setGpsId('');setGps(null);setPin(undefined);enterCar.current=()=>{};leaveCar.current=()=>{};goCar.current=()=>{};goHeli.current=()=>{};goAircraft.current=()=>{};enterHeli.current=()=>{};leaveHeli.current=()=>{};refreshGPS.current=()=>{};focus.current=()=>{};reset.current=()=>{};wake.current=()=>{};invalidate.current=()=>{};centerLook.current=()=>{};arrive.current=()=>{};cancelAnimationFrame(frame);observer?.disconnect();cleanupInput();resizeGraphics.current=()=>{};engine?.dispose();heli?.dispose();fleet?.dispose();expansion?.dispose();world?.dispose();if(maps){Object.values(maps).forEach(t=>t.dispose());maps=undefined;}renderer?.dispose();renderer?.domElement.remove();};
+   setInteriorOpen(false);autoRequest++;autoStart.current=()=>{};autoStop.current=()=>{};autoPlan=null;autoProgress=null;navOpenRef.current=false;setNavOpen(false);setSettingsOpen(false);setTravelOpen(false);setExpanded(false);setAutoActive(false);setAutoPending(false);setDriving(false);setFlying(false);gpsRef.current='';pinRef.current=undefined;setGpsId('');setGps(null);setPin(undefined);enterCar.current=()=>{};leaveCar.current=()=>{};goCar.current=()=>{};goHeli.current=()=>{};goAircraft.current=()=>{};enterHeli.current=()=>{};leaveHeli.current=()=>{};refreshGPS.current=()=>{};focus.current=()=>{};reset.current=()=>{};wake.current=()=>{};invalidate.current=()=>{};centerLook.current=()=>{};arrive.current=()=>{};cancelAnimationFrame(frame);observer?.disconnect();cleanupInput();resizeGraphics.current=()=>{};engine?.dispose();patrolScene?.dispose();heli?.dispose();fleet?.dispose();expansion?.dispose();world?.dispose();if(maps){Object.values(maps).forEach(t=>t.dispose());maps=undefined;}renderer?.dispose();renderer?.domElement.remove();};
  },[running,canDrive,layout]);
  const activeHud=hudTarget;
  const hudVisible=running&&!interiorOpen&&!loading&&!driving&&!flying&&activeHud!==null&&dismissed!==activeHud;

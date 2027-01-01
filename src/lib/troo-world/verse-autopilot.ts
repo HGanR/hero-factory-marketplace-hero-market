@@ -29,14 +29,14 @@ class Heap{
 }
 // Local motion planner, forward and reverse, used to join the route and to negotiate
 // intersections. Unlike a position tween, every primitive is a car-like circular arc.
-function localPlan(start:Pose,goal:Pose,obstacles:readonly Rect[],budget:{left:number},tolerance=.95):Segment[]|null{
+function localPlan(start:Pose,goal:Pose,obstacles:readonly Rect[],budget:{left:number},tolerance=.95,angleTolerance=.25):Segment[]|null{
  const key=(p:Pose,d:number)=>Math.round(p.x/.9)+','+Math.round(p.z/.9)+','+Math.round(wrap(p.yaw)/(Math.PI/12))+','+d;
  const h=(p:Pose)=>dist(p,goal)+2.5*Math.abs(wrap(p.yaw-goal.yaw));
  const open=new Heap(),best=new Map<string,number>();open.push({p:start,cost:0,priority:h(start)});
  const bounds={minX:Math.min(start.x,goal.x)-12,maxX:Math.max(start.x,goal.x)+12,minZ:Math.min(start.z,goal.z)-12,maxZ:Math.max(start.z,goal.z)+12};
  let explored=0;
  while(open.a.length&&budget.left-->0&&explored++<7000){
-  const n=open.pop(),p=n.p;if(dist(p,goal)<=tolerance&&Math.abs(wrap(p.yaw-goal.yaw))<.25){const out:Segment[]=[];let at:Node|undefined=n;while(at?.segment){out.unshift(at.segment);at=at.parent;}return out;}
+  const n=open.pop(),p=n.p;if(dist(p,goal)<=tolerance&&Math.abs(wrap(p.yaw-goal.yaw))<angleTolerance){const out:Segment[]=[];let at:Node|undefined=n;while(at?.segment){out.unshift(at.segment);at=at.parent;}return out;}
   for(const direction of [1,-1] as const)for(const curvature of [0,-TURN,TURN,-TURN/2,TURN/2]){
    const len=dist(p,goal)<3?.75:STEP,q=advance(p,direction*len,curvature);
    if(q.x<bounds.minX||q.x>bounds.maxX||q.z<bounds.minZ||q.z>bounds.maxZ)continue;
@@ -74,6 +74,68 @@ export function planAutoDrive(car:VehicleState,route:GPSRoute,layout:VerseLayout
  if(dist(p,route.stop)>2||!vehicleExit({...p,speed:0,steer:0},layout,obstacles))return null;
  return {segments,distance:segments.reduce((sum,s)=>sum+s.length,0),route};
 }
+/**
+ * Collision-checked local maneuver with explicit final orientation.
+ * Existing GPS autopilot behavior remains unchanged.
+ */
+export function planPreciseManeuver(
+ car:VehicleState,
+ goal:Point&{yaw:number},
+ layout:VerseLayout,
+ obstacles:readonly Rect[]=[],
+):AutoPlan|null{
+ if(![car.x,car.z,car.yaw,car.speed,
+      goal.x,goal.z,goal.yaw].every(Number.isFinite))
+  return null;
+
+ if(Math.abs(car.speed)>.01||
+    dist(car,goal)>30||
+    !valid(car,obstacles)||
+    !valid(goal,obstacles))
+  return null;
+
+ const start:Pose={
+  x:car.x,z:car.z,yaw:car.yaw
+ };
+
+ const segments=localPlan(
+  start,goal,obstacles,{left:7000},.65,.14
+ );
+
+ if(!segments)return null;
+
+ const end=segments.length
+  ?segments[segments.length-1].end
+  :start;
+
+ if(dist(end,goal)>.65||
+    Math.abs(wrap(end.yaw-goal.yaw))>=.14)
+  return null;
+
+ const arrival=vehicleExit(
+  {...end,speed:0,steer:0},
+  layout,obstacles
+ );
+
+ if(!arrival)return null;
+
+ const distance=segments.reduce(
+  (sum,s)=>sum+s.length,0
+ );
+
+ const route:GPSRoute={
+  id:'precise-local-maneuver',
+  name:'Precise vehicle maneuver',
+  points:[start,...segments.map(s=>s.end)],
+  distance,
+  instruction:'Complete local maneuver',
+  arrival,
+  stop:{x:goal.x,z:goal.z},
+ };
+
+ return {segments,distance,route};
+}
+
 export type AutoProgress={index:number;offset:number;speed:number;remaining:number;status:'driving'|'arrived'|'blocked'};
 export const startAutoDrive=(plan:AutoPlan):AutoProgress=>({index:0,offset:0,speed:0,remaining:plan.distance,status:plan.segments.length?'driving':'arrived'});
 export function stepAutoDrive(car:VehicleState,plan:AutoPlan,state:AutoProgress,dt:number,obstacles:readonly Rect[]=[]):{car:VehicleState;state:AutoProgress}{
