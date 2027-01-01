@@ -136,8 +136,12 @@ test('route-level cancellation is propagated to the network',async t=>{
   await assert.rejects(request,{name:'AbortError'});
 });
 test('public page passes one initial request; retries and editor reads use fresh transport',()=>{
-  const page=read('src/app/troo-town/page.tsx');
+  const route=read('src/app/troo-town/page.tsx');
+  const page=read('src/components/city-v2/LegacyTownEntry.tsx');
   const hook=read('src/components/green-terrain/useSavedTownLayout.ts');
+  assert.match(route,/import LegacyTownEntry from ['"]@\/components\/city-v2\/LegacyTownEntry['"]/);
+  assert.match(route,/if \(process\.env\.VERCEL_ENV !== 'preview' \|\| cityBrowserDraftMode\(\)\) return <LegacyTownEntry\/>/);
+  assert.match(page,/<GreenTerrainExperience readOnly initialLayoutRequest=\{initialRequest\}/);
   assert.match(page,/startTownLayoutRequest\(controller\.signal\)/);
   assert.match(page,/initialLayoutRequest=\{initialRequest\}/);
   assert.match(page,/return\(\)=>controller\.abort\(\)/);
