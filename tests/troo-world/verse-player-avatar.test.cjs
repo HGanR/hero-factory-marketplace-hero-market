@@ -1,0 +1,54 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
+const {clipForMotion,defaultAvatar,walkingMotion,MAX_WALKING_AVATAR_BYTES}=require('../../src/lib/troo-world/verse-avatar-motion.ts');
+const read=p=>fs.readFileSync(p,'utf8');
+test('only a single available finalized character is automatically selected',()=>{
+ const saint={id:'saint',name:'Saint',byteLength:5670000};
+ assert.equal(defaultAvatar([saint]),'saint');
+ assert.equal(defaultAvatar([]),'');
+ assert.equal(defaultAvatar([saint,{...saint,id:'other'}]),'');
+ assert.equal(defaultAvatar([{...saint,byteLength:MAX_WALKING_AVATAR_BYTES+1}]),'');
+});
+test('locomotion prefers named clips and does not assume unrelated animations are walking',()=>{
+ const names=['Wave','Idle','Walking','Run'];
+ assert.equal(clipForMotion(names,'idle'),1);
+ assert.equal(clipForMotion(names,'walk'),2);
+ assert.equal(clipForMotion(names,'run'),3);
+ assert.equal(clipForMotion(['Idle','Walk'],'run'),1);
+ assert.equal(clipForMotion(['Wave'],'walk'),-1);
+ assert.equal(clipForMotion(['Walk'],'idle'),-1);
+});
+test('only successful pedestrian displacement activates locomotion and heading follows travel',()=>{
+ assert.deepEqual(walkingMotion({x:0,z:0},{x:0,z:0},1,true),{heading:1,motion:'idle'});
+ assert.equal(walkingMotion({x:0,z:0},{x:0,z:-1},0,false).motion,'walk');
+ assert.equal(walkingMotion({x:0,z:0},{x:0,z:-1},0,true).motion,'run');
+ assert.ok(Math.abs(walkingMotion({x:0,z:0},{x:1,z:0},0,false).heading+Math.PI/2)<.000001);
+});
+test('catalog is private, owner-only and never exposes stored Blob paths',()=>{
+ const route=read('src/app/api/troo-world/avatar-catalog/route.ts');
+ assert.match(route,/getAuthedUserId\(\)/);
+ assert.match(route,/activeAccount\(userId\)/);
+ assert.match(route,/productGrants\(userId\)/);
+ assert.match(route,/c\.userId=a\.userId WHERE a\.userId=/);
+ assert.match(route,/private, no-store/);
+ assert.doesNotMatch(route,/blobPath|export async function (POST|PUT|DELETE)|ensureAgentTables/);
+});
+test('third-person scene uses the same private verified GLB endpoint and disposes on mode or character changes',()=>{
+ const w=read('src/components/city-v2/district/DistrictWalkthrough.tsx');
+ const model=read('src/components/city-v2/district/verse-player-avatar.ts');
+ const page=read('src/app/troo-verse/page.tsx');
+ assert.match(model,/\/api\/app\/agents\/.*\/character\/model/);
+ assert.match(model,/inspectCharacterGlb\(bytes\)/);
+ assert.match(model,/new THREE\.AnimationMixer/);
+ assert.match(w,/syncAvatar\(!inFlight&&!inVehicle&&!entering&&modeRef.current==='third'/);
+ assert.match(w,/avatarAbort\?\.abort\(\);avatar\?\.dispose\(\)/);
+ assert.match(w,/walkingMotion\(before,position,yaw,keys.has\('shift'\)\)/);
+ assert.match(page,/canEdit=\{false\}/);
+});
+test('restored private character model verifies byte length and digest before streaming',()=>{
+ const route=read('src/app/api/app/agents/[id]/character/model/route.ts');
+ assert.match(route,/c\.userId=\$\{userId\}/);
+ assert.match(route,/offset!==bytes.length/);
+ assert.match(route,/digest\("hex"\)!==row.sha256/);
+ assert.ok(route.indexOf('digest("hex")!==row.sha256')<route.indexOf('new ReadableStream'));
+ assert.match(route,/new Response\(stream/);
+});
