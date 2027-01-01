@@ -1,7 +1,8 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import * as THREE from 'three';
-import {loadPlayerAvatar,defaultAvatar,MAX_WALKING_AVATAR_BYTES,type AvatarChoice} from './verse-player-avatar';
+import {loadPlayerAvatar} from './verse-player-avatar';
+import {defaultAvatar,walkingMotion,MAX_WALKING_AVATAR_BYTES,type AvatarChoice} from '../../../lib/troo-world/verse-avatar-motion';
 import {ChevronUp,ChevronDown,ChevronLeft,ChevronRight,Plus,Minus,Settings} from 'lucide-react';
 import VerseGraphicsPanel from './VerseGraphicsPanel';
 import VerseNavHud from './VerseNavHud';
@@ -225,9 +226,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    if(avatar){
     const show=visible&&selected===requestedAvatar;
     if(!show){if(avatar.root.visible){avatar.root.visible=false;dirty=true;}return;}
-    const moving=Math.hypot(position.x-before.x,position.z-before.z)>.0001;
-    const heading=moving?Math.atan2(-(position.x-before.x),-(position.z-before.z)):yaw;
-    const motion=moving?(keys.has('shift')?'run':'walk'):'idle';
+    const {heading,motion}=walkingMotion(before,position,yaw,keys.has('shift'));
     if(avatar.pose(position.x,walkingElevation(position),position.z,heading,motion,dt,true))dirty=true;
    }
   }
