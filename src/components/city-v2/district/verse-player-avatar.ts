@@ -2,17 +2,7 @@ import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {inspectCharacterGlb} from '../../../lib/agents/character-glb';
 
-export const MAX_WALKING_AVATAR_BYTES=20*1024*1024;
-export type AvatarChoice={id:string;name:string;byteLength:number};
-export type Locomotion='idle'|'walk'|'run';
-export function clipForMotion(names:readonly string[],motion:Locomotion){
- const match=(pattern:RegExp)=>names.findIndex(n=>pattern.test(n));
- const idle=match(/idle|stand|breath/i),walk=match(/walk|walking/i),run=match(/run|jog|sprint/i);
- return motion==='idle'?idle:motion==='walk'?walk:run>=0?run:walk;
-}
-export function defaultAvatar(items:readonly AvatarChoice[]){
- return items.length===1&&items[0].byteLength<=MAX_WALKING_AVATAR_BYTES?items[0].id:'';
-}
+import {clipForMotion,MAX_WALKING_AVATAR_BYTES,type Locomotion} from '../../../lib/troo-world/verse-avatar-motion';
 function disposeModel(model:THREE.Object3D){
  const geometries=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>(),textures=new Set<THREE.Texture>(),skeletons=new Set<THREE.Skeleton>();
  model.traverse(o=>{
