@@ -41,7 +41,7 @@ test('third-person scene uses the same private verified GLB endpoint and dispose
  assert.match(model,/new THREE\.AnimationMixer/);
  assert.match(w,/syncAvatar\(!inFlight&&!inVehicle&&!entering&&modeRef.current==='third'/);
  assert.match(w,/avatarAbort\?\.abort\(\);avatar\?\.dispose\(\)/);
- assert.match(w,/walkingMotion\(before,position,yaw,keys.has\('shift'\)\)/);
+ assert.match(w,/walkingMotion\(before,position,yaw,pedestrianRunning\)/);
  assert.match(page,/canEdit=\{false\}/);
 });
 test('restored private character model verifies byte length and digest before streaming',()=>{
@@ -55,9 +55,9 @@ test('restored private character model verifies byte length and digest before st
 
 test('avatar catalog effect dependencies are initialized before first render',()=>{
  const w=read('src/components/city-v2/district/DistrictWalkthrough.tsx');
- const effect=w.indexOf('},[mode,travelOpen]);');
+ const effect=w.indexOf('},[mode,travelOpen,avatarOpen,avatarCatalogRevision]);');
  assert.ok(effect>=0,'avatar catalog dependencies must exist');
- for(const declaration of ['[mode,setMode]=useState','[travelOpen,setTravelOpen]=useState']){
+ for(const declaration of ['[mode,setMode]=useState','[travelOpen,setTravelOpen]=useState','[avatarOpen,setAvatarOpen]=useState','[avatarCatalogRevision,setAvatarCatalogRevision]=useState']){
   const start=w.indexOf(declaration);
   assert.ok(start>=0&&start<effect,declaration+' must precede eager effect dependency evaluation');
  }
@@ -112,4 +112,54 @@ test('proximity and occupied vehicle actions delegate to the existing guarded en
  assert.match(w,/aria-label="Graphics settings"/);
  assert.doesNotMatch(page,/Return to TROO Town|<header/);
  assert.match(page,/canEdit=\{false\}/);
+});
+
+
+test('dedicated avatar selector is available independently of Travel',()=>{
+ const w=read('src/components/city-v2/district/DistrictWalkthrough.tsx');
+ assert.ok(w.includes('aria-label="Choose your Agency avatar"'));
+ assert.ok(w.includes("showPanel('avatar')"));
+ assert.ok(w.includes('!travelOpen&&!avatarOpen'));
+ assert.ok(w.includes('Refresh characters'));
+ assert.ok(w.includes("if(e.target.value)chooseMode('third')"));
+ assert.ok(w.includes("avatarOpen?'right-2 top-14'"));
+});
+
+test('dashboard world card contains both TROO Town and TROO-VERSE',()=>{
+ const w=read('src/components/dashboard/DashboardMissionControl.tsx');
+ const town=w.indexOf('href="/troo-town"');
+ const verse=w.indexOf('href="/troo-verse"');
+ const agency=w.indexOf('href="/app/agents"');
+ assert.ok(town>=0 && verse>town && agency>verse);
+ assert.ok(w.includes('TROO-VERSE'));
+});
+
+
+test('pedestrian controller drives avatar animation and elevation',()=>{
+ const w=read('src/components/city-v2/district/DistrictWalkthrough.tsx');
+ assert.ok(w.includes('stepPedestrianMotion(pedestrian,'));
+ assert.ok(w.includes('WALK_SPEED*step.speedMultiplier*dt'));
+ assert.ok(w.includes('walkingElevation(position)+pedestrian.height'));
+ assert.ok(w.includes("pedestrianAirborne?'jump':motion"));
+ assert.ok(w.includes('p=>walkingElevation(p)+pedestrian.height'));
+ assert.ok(w.includes("runHeld:keys.has('r')||runRequest.current"));
+ assert.ok(w.includes("shiftHeld:keys.has('shift')"));
+ assert.ok(w.includes("jumpHeld:keys.has(' ')||jumpRequest.current"));
+});
+
+test('airborne visitor cannot enter buildings or board vehicles',()=>{
+ const w=read('src/components/city-v2/district/DistrictWalkthrough.tsx');
+ assert.ok(w.includes('interiorOpenRef.current||pedestrianAirborneRef.current'));
+ assert.ok(w.includes('enterCar.current=()=>{if(pedestrianAirborne||'));
+ assert.ok(w.includes('enterHeli.current=()=>{if(pedestrianAirborne||'));
+ assert.equal((w.match(/!walkingRoof&&!pedestrianAirborne&&/g)||[]).length,5);
+});
+
+test('mobile sprint and dedicated jump controls remain connected',()=>{
+ const w=read('src/components/city-v2/district/DistrictWalkthrough.tsx');
+ assert.ok(w.includes("touchMovement.current.has('arrowup')"));
+ assert.ok(w.includes("touchMovement.current.has('arrowdown')"));
+ assert.ok(w.includes('touchMovement.current.delete(key)'));
+ assert.ok(w.includes('aria-label="Jump"'));
+ assert.ok(w.includes('jumpRequest.current=true;wake.current()'));
 });

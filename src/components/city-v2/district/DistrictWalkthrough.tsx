@@ -3,6 +3,8 @@ import {crossesTrooIdEntrance,resolveTrooIdReturn} from '../../../lib/troo-world
 import {useEffect,useRef,useState} from 'react';
 import * as THREE from 'three';
 import {loadPlayerAvatar} from './verse-player-avatar';
+import {createWatchHologram} from './verse-watch-hologram';
+import {initialPedestrianMotion,stepPedestrianMotion} from '../../../lib/troo-world/verse-pedestrian-motion';
 import {defaultAvatar,walkingMotion,MAX_WALKING_AVATAR_BYTES,type AvatarChoice} from '../../../lib/troo-world/verse-avatar-motion';
 import {ChevronUp,ChevronDown,ChevronLeft,ChevronRight,Plus,Minus,Settings} from 'lucide-react';
 import VerseGraphicsPanel from './VerseGraphicsPanel';
@@ -66,6 +68,11 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
 
  const [interiorOpen,setInteriorOpen]=useState(false);
  const interiorOpenRef=useRef(false);
+ const pedestrianAirborneRef=useRef(false);
+ const watchActiveRef=useRef(false);
+ const [watchOpen,setWatchOpen]=useState(false);
+ const watchToggle=useRef<()=>void>(()=>{});
+ const watchReset=useRef<()=>void>(()=>{});
  const [interiorBuilding,setInteriorBuilding]=
    useState<'sovereign'|'smart-trust'|'nft'|'stadium'|'airport'|null>(null);
  const interiorBuildingRef=
@@ -77,7 +84,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    building:'sovereign'|'smart-trust'|'nft'|'stadium'|'airport'
  ){
    if(!findPlacement(layout,building)?.enabled)return;
-   if(interiorOpenRef.current)return;
+   if(interiorOpenRef.current||pedestrianAirborneRef.current||watchActiveRef.current)return;
    setInteriorExitNotice('');
    held.current.clear();
    setHudTarget(null);
@@ -258,18 +265,20 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
  const [driving,setDriving]=useState(false),[vehicleBusy,setVehicleBusy]=useState(false),[vehicleNotice,setVehicleNotice]=useState(''),[car,setCar]=useState<VehicleState>(DRIVE_START),[cockpit,setCockpit]=useState(false),[blocked,setBlocked]=useState(false);
  const [timeLabel,setTimeLabel]=useState('Local time');
  const [settingsOpen,setSettingsOpen]=useState(false),[travelOpen,setTravelOpen]=useState(false),[expanded,setExpanded]=useState(false);
+ const [avatarOpen,setAvatarOpen]=useState(false);
+ const [avatarCatalogRevision,setAvatarCatalogRevision]=useState(0);
  const [avatarChoices,setAvatarChoices]=useState<AvatarChoice[]>([]),[avatarId,setAvatarId]=useState(''),[avatarCatalogNotice,setAvatarCatalogNotice]=useState(''),[avatarNotice,setAvatarNotice]=useState('');
  const avatarChoiceRef=useRef(''),avatarCatalogLoaded=useRef(false);
- function chooseAvatar(id:string){avatarChoiceRef.current=id;setAvatarId(id);setAvatarNotice('');held.current.clear();wake.current();}
+ function chooseAvatar(id:string){watchReset.current();avatarChoiceRef.current=id;setAvatarId(id);setAvatarNotice('');held.current.clear();wake.current();}
  useEffect(()=>{
-  if((mode!=='third'&&!travelOpen)||avatarCatalogLoaded.current)return;
+  if((mode!=='third'&&!travelOpen&&!avatarOpen)||avatarCatalogLoaded.current)return;
   const controller=new AbortController();
   setAvatarCatalogNotice('Looking for your Agency characters…');
   void (async()=>{
    try{
     const response=await fetch('/api/troo-world/avatar-catalog',{credentials:'same-origin',cache:'no-store',signal:controller.signal});
     if(controller.signal.aborted)return;
-    if(!response.ok){avatarCatalogLoaded.current=true;setAvatarCatalogNotice(response.status===401?'Sign in to use your Agency character.':response.status===403?'Your account does not have character access.':'Saved characters are currently unavailable.');return;}
+    if(!response.ok){setAvatarCatalogNotice(response.status===401?'Sign in to use your Agency character.':response.status===403?'Your account does not have character access.':'Saved characters are currently unavailable.');return;}
     const data=await response.json();
     if(controller.signal.aborted)return;
     if(!Array.isArray(data.items))throw Error('Invalid catalog');
@@ -277,10 +286,10 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
     avatarCatalogLoaded.current=true;setAvatarChoices(items);
     const initial=defaultAvatar(items);if(initial&&!avatarChoiceRef.current){avatarChoiceRef.current=initial;setAvatarId(initial);wake.current();}
     setAvatarCatalogNotice(items.length?'':'No finalized characters found in Your Agents.');
-   }catch{if(!controller.signal.aborted)setAvatarCatalogNotice('Character catalog could not load. Reopen Travel to retry.');}
+   }catch{if(!controller.signal.aborted)setAvatarCatalogNotice('Character catalog could not load. Refresh to retry.');}
   })();
   return()=>controller.abort();
- },[mode,travelOpen]);
+ },[mode,travelOpen,avatarOpen,avatarCatalogRevision]);
  const [graphics,setGraphics]=useState<GraphicsSettings>(()=>graphicsPreset('balanced')),[graphicsNotice,setGraphicsNotice]=useState('');
  const graphicsRef=useRef<GraphicsSettings>(graphics),resizeGraphics=useRef<()=>void>(()=>{});
  const [brightness,setBrightness]=useState(100),[fogDensity,setFogDensity]=useState(35),[freeLook,setFreeLook]=useState(true);
@@ -293,7 +302,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
  const [navOpen,setNavOpen]=useState(false),navOpenRef=useRef(false),[pin,setPin]=useState<{x:number;z:number}|undefined>(),pinRef=useRef<{x:number;z:number}|undefined>(undefined);
  const [autoActive,setAutoActive]=useState(false),[autoPending,setAutoPending]=useState(false),[autoNotice,setAutoNotice]=useState('');
  const autoStart=useRef<()=>void>(()=>{}),autoStop=useRef<(reason?:string)=>void>(()=>{});
- function openNavigation(){held.current.clear();setTravelOpen(false);setSettingsOpen(false);navOpenRef.current=true;setNavOpen(true);}
+ function openNavigation(){watchReset.current();held.current.clear();setTravelOpen(false);setSettingsOpen(false);setAvatarOpen(false);navOpenRef.current=true;setNavOpen(true);}
  function closeNavigation(){navOpenRef.current=false;setNavOpen(false);wake.current();}
  function selectDestination(id:string){setAutoNotice('');autoStop.current('Destination changed. Autopilot disengaged.');pinRef.current=undefined;setPin(undefined);gpsRef.current=id;setGpsId(id);refreshGPS.current();}
  function selectPin(p:{x:number;z:number}){if(!driving)return;setAutoNotice('');autoStop.current('Destination changed. Autopilot disengaged.');pinRef.current=p;setPin(p);gpsRef.current=MAP_PIN_DESTINATION;setGpsId(MAP_PIN_DESTINATION);refreshGPS.current();}
@@ -302,6 +311,8 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
  const cockpitRef=useRef(false),enterCar=useRef<()=>void>(()=>{}),leaveCar=useRef<()=>void>(()=>{}),goCar=useRef<()=>void>(()=>{});
  const modeRef=useRef<CameraMode>('orbit'),namesRef=useRef<BuildingNames>(names);
  const viewport=useRef<HTMLDivElement>(null),held=useRef(new Set<string>()),reset=useRef<()=>void>(()=>{}),wake=useRef<()=>void>(()=>{}),arrive=useRef<(id:string)=>void>(()=>{}),focus=useRef<(id:string)=>void>(()=>{});
+ const touchMovement=useRef(new Set<string>());
+ const jumpRequest=useRef(false),runRequest=useRef(false);
  const selectedBlock=BLOCKS.find(b=>b.id===selected),selectedPlacement=findPlacement(layout,selected);
  useEffect(()=>{try{setLayout(publishedLayout?validateVerseLayout(publishedLayout):layoutStorageKey?validateVerseLayout(readVerseLayout(window.localStorage,layoutStorageKey)):defaultVerseLayout());setLayoutError('');}catch(e){setLayoutError(e instanceof Error?e.message:'Saved layout unavailable.');}finally{setLayoutReady(true);}},[layoutStorageKey,publishedLayout]);
  useEffect(()=>{try{if(publishedNames){namesRef.current=publishedNames;setNames(publishedNames);setEditName(publishedNames['troo-exchange']);return;}if(!storageKey){namesRef.current=defaultNames();setNames(namesRef.current);return;}const plan=readDistrictPlan(window.localStorage,storageKey);namesRef.current=plan.names;setNames(plan.names);setEditName(plan.names['troo-exchange']);}catch{setPlanNotice('Saved plan could not be read. Showing default names; restore a valid backup or save new names.');}finally{setReady(true);}},[storageKey,publishedNames]);
@@ -315,7 +326,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   graphicsRef.current=next;setGraphics(next);try{window.localStorage.setItem(GRAPHICS_KEY,JSON.stringify(next));}catch{}
   if(apply){if(old!==next.profile)resizeGraphics.current();invalidate.current();}
  }
- function chooseMode(next:CameraMode){modeRef.current=next;setMode(next);held.current.clear();wake.current();}
+ function chooseMode(next:CameraMode){watchReset.current();modeRef.current=next;setMode(next);held.current.clear();wake.current();}
  function entryStorage(){try{return window.localStorage;}catch{return undefined;}}
  function startWorld(automatic:boolean){
   if(autoEnter&&!beginVerseEntry(entryStorage(),automatic)){
@@ -354,6 +365,17 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   let helicopter={...HELICOPTER_START},inFlight=false,flightDoorUntil=0,lastGPS=0,walkingRoof:RoofSurface|undefined;
   let terrain:FlightTerrain=flightTerrain(layout,walkingSolidsWithVehicle(vehicle,layout));const modelHeights:Record<string,number>={},flightFixtures:{minX:number;maxX:number;minZ:number;maxZ:number}[]=[-1,1].flatMap(side=>[-65,-45,-24,-1,20,43,65].map(z=>({minX:side*6.85-.45,maxX:side*6.85+.45,minZ:z-.45,maxZ:z+.45})));
   const refreshTerrain=()=>{terrain=flightTerrain(layout,[...walkingSolidsWithVehicle(vehicle,layout),...flightFixtures],modelHeights);};
+  let pedestrian=initialPedestrianMotion();
+  let pedestrianRunning=false,pedestrianAirborne=false;
+  const clearPedestrian=()=>{
+   pedestrian=initialPedestrianMotion();
+   pedestrianRunning=false;
+   pedestrianAirborne=false;
+   pedestrianAirborneRef.current=false;
+   touchMovement.current.clear();
+   jumpRequest.current=false;
+   runRequest.current=false;
+  };
   const walkingElevation=(p:{x:number;z:number})=>walkingRoof?.height??verseWalkingHeight(p,layout);
   const canWalk=(p:{x:number;z:number})=>walkingRoof?canWalkRoof(p,walkingRoof,helicopter):canWalkVerse(p,walkSolids());
   let lastAccessCheck=0,checkingAccess=false,lastLighting=-Infinity;let horizon:THREE.Color|undefined,daylight=1,lookYaw=0,lookPitch=0;
@@ -395,6 +417,50 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   };
   const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(64,1,.12,1000);camera.rotation.order='YXZ';
   let avatar:Awaited<ReturnType<typeof loadPlayerAvatar>>|undefined,requestedAvatar='',avatarAbort:AbortController|undefined;
+  let hologram:ReturnType<typeof createWatchHologram>|undefined;
+  let watchProgress=0,watchClosing=false;
+
+  const closeWatchImmediately=()=>{
+   if(!watchActiveRef.current)return;
+
+   watchActiveRef.current=false;
+   watchProgress=0;
+   watchClosing=false;
+
+   keys.clear();
+   hologram?.hide();
+   avatar?.releaseWatch();
+
+   setWatchOpen(false);
+   dirty=true;
+  };
+
+  watchReset.current=closeWatchImmediately;
+
+  const retractWatch=()=>{
+   if(!watchActiveRef.current)return;
+   watchClosing=true;
+   keys.clear();
+   dirty=true;
+  };
+
+  const canUseWatch=()=>Boolean(
+   avatar&&avatar.root.visible&&
+   avatarChoiceRef.current===requestedAvatar&&
+   modeRef.current==='third'&&
+   !disposed&&!inVehicle&&!inFlight&&!entering&&
+   !firstFrame&&!pedestrianAirborne&&
+   !interiorOpenRef.current&&!navOpenRef.current
+  );
+
+  const openDashboardFromWatch=()=>{
+   if(!watchActiveRef.current||watchClosing||
+      watchProgress<1||!canUseWatch())return;
+
+   closeWatchImmediately();
+   window.location.assign('/dashboard');
+  };
+
   function syncAvatar(visible:boolean,dt:number,before:{x:number;z:number}){
    const selected=avatarChoiceRef.current;
    if(requestedAvatar&&selected!==requestedAvatar){avatarAbort?.abort();avatar?.dispose();avatar=undefined;requestedAvatar='';dirty=true;}
@@ -412,8 +478,8 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
     if(inVehicle&&selected===requestedAvatar){if(avatar.drive(vehicle.x,vehicle.z,vehicle.yaw,vehicle.steer,cockpitRef.current))dirty=true;return;}
      const show=visible&&selected===requestedAvatar;
     if(!show){if(avatar.root.visible){avatar.root.visible=false;dirty=true;}return;}
-    const {heading,motion}=walkingMotion(before,position,yaw,keys.has('shift'));
-    if(avatar.pose(position.x,walkingElevation(position),position.z,heading,motion,dt,true))dirty=true;
+    const {heading,motion}=walkingMotion(before,position,yaw,pedestrianRunning);
+    if(avatar.pose(position.x,walkingElevation(position)+pedestrian.height,position.z,heading,pedestrianAirborne?'jump':motion,dt,true))dirty=true;
    }
   }
   const updateUI=()=>{setFlightStatus(flightMessage(helicopter,terrain));setBoardable(canEnterHelicopter(position,helicopter,canDrive,terrain,walkingRoof?.height??0));setNearTarget(!inVehicle&&!inFlight&&modeRef.current!=='orbit'?(canEnterHelicopter(position,helicopter,true,terrain,walkingRoof?.height??0)?'helicopter':nearbyEntrance(position,layout)):null);setCar({...vehicle});setAircraft({...helicopter});const b=BLOCKS.find(b=>{if(!b.interior)return false;const p=findPlacement(layout,b.id),r=placementRect(p);return p.enabled&&position.x>r.minX+.35&&position.x<r.maxX-.35&&position.z>r.minZ+.35&&position.z<r.maxZ-.35;});setView(inFlight?{x:helicopter.x,z:helicopter.z,heading:helicopter.yaw+Math.PI,interior:null}:inVehicle?{x:vehicle.x,z:vehicle.z,heading:vehicle.yaw+Math.PI,interior:null}:{x:position.x,z:position.z,heading:yaw,interior:walkingRoof?'Rooftop · '+baseAsset(walkingRoof.id)?.name:b?buildingName(b,namesRef.current):null});};
@@ -425,8 +491,15 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
     if(cockpitRef.current){const p=driverCameraPose(vehicle);camera.position.set(p.x,p.y,p.z);camera.lookAt(p.targetX,p.targetY,p.targetZ);}
     else{camera.position.set(vehicle.x-direction.x*7,3.65,vehicle.z-direction.z*7);camera.lookAt(vehicle.x+direction.x*2,1.3,vehicle.z+direction.z*2);}
    }else if(modeRef.current==='orbit'){const horiz=orbit.radius*Math.cos(orbit.elevation);camera.position.set(orbit.x+Math.sin(orbit.yaw)*horiz,orbit.radius*Math.sin(orbit.elevation),orbit.z+Math.cos(orbit.yaw)*horiz);camera.lookAt(orbit.x,4,orbit.z);}
-   else if(modeRef.current==='third'){const p=followPose(position,yaw,pitch,canWalk,walkingElevation);camera.position.set(p.x,p.y,p.z);camera.lookAt(p.targetX,p.targetY,p.targetZ);}
+   else if(modeRef.current==='third'){const p=followPose(position,yaw,pitch,canWalk,p=>walkingElevation(p)+pedestrian.height);camera.position.set(p.x,p.y,p.z);camera.lookAt(p.targetX,p.targetY,p.targetZ);}
    else {camera.position.set(position.x,EYE_HEIGHT+walkingElevation(position),position.z);camera.rotation.set(pitch,yaw,0,'YXZ');}
+   if(watchActiveRef.current&&avatar&&hologram){
+    hologram.update(
+     avatar.watchOrigin(),
+     camera,
+     Math.max(0,(watchProgress-.55)/.45)
+    );
+   }
    if(visual.current.freeLook&&(inFlight||inVehicle)){camera.rotateY(lookYaw);camera.rotateX(lookPitch);}
    // Slightly wider cockpit framing keeps the steering rim and GPS in view without moving the driver eye.
    const desiredFov=inVehicle&&cockpitRef.current?(camera.aspect<1?80:72):(camera.aspect<1?75:64);if(camera.fov!==desiredFov){camera.fov=desiredFov;camera.updateProjectionMatrix();}
@@ -455,9 +528,41 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    renderer.domElement.style.cssText='display:block;width:100%;height:100%;touch-action:none;outline:none';renderer.domElement.tabIndex=0;renderer.domElement.setAttribute('aria-label','Troo-Verse city camera view');host.appendChild(renderer.domElement);
   }catch(e){fail(e instanceof Error?'Could not load the city: '+e.message:'Could not load the city safely.',true);return;}
   const canvas=renderer!.domElement;wake.current=()=>{dirty=true;drag=false;pointerId=-1;canvas.focus({preventScroll:true});};
+  watchToggle.current=()=>{
+   if(watchActiveRef.current){
+    retractWatch();
+    return;
+   }
+
+   if(!canUseWatch())return;
+
+   try{
+    if(!hologram){
+     hologram=createWatchHologram();
+     scene.add(hologram.root);
+    }
+   }catch{
+    setAvatarNotice('Smartwatch display could not initialize.');
+    return;
+   }
+
+   closePanels();
+   setHudTarget(null);
+   keys.clear();
+   clearPedestrian();
+
+   watchProgress=0;
+   watchClosing=false;
+   watchActiveRef.current=true;
+
+   setWatchOpen(true);
+   dirty=true;
+   canvas.focus({preventScroll:true});
+  };
+
   const resize=()=>{if(disposed||!renderer)return;const w=Math.max(1,host.clientWidth),h=Math.max(1,host.clientHeight),dimensions=graphicsDimensions(w,h,graphicsRef.current.profile);renderer.setSize(dimensions.width,dimensions.height,false);engine?.resize(dimensions.width,dimensions.height);camera.aspect=w/h;camera.fov=w<h?75:64;camera.updateProjectionMatrix();dirty=true;};
   resizeGraphics.current=resize;observer=new ResizeObserver(resize);observer.observe(host);resize();
-  const blur=()=>{keys.clear();drag=false;pointerId=-1;if(autoPlan||autoPreparing)disengage('Autopilot paused when the preview lost focus.');};
+  const blur=()=>{closeWatchImmediately();keys.clear();clearPedestrian();dirty=true;drag=false;pointerId=-1;if(autoPlan||autoPreparing)disengage('Autopilot paused when the preview lost focus.');};
   const down=(e:KeyboardEvent)=>{
    if(interiorOpenRef.current){
      keys.clear();
@@ -468,16 +573,60 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
      keys.clear();
      return;
    }
-   const k=e.key.toLowerCase();if(e.key==='Escape'){if(navOpenRef.current){closeNavigation();return;}if(autoPlan||autoPreparing){disengage();return;}leaveWorld();return;}if(navOpenRef.current)return;if((k===' '&&!inFlight)||(k==='b'&&!inFlight)||!supportedKeys.has(k)||e.ctrlKey||e.altKey||e.metaKey||(e.target!==canvas&&e.target!==document.body&&e.target!==document.documentElement))return;e.preventDefault();if(inVehicle&&['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)&&(autoPlan||autoPreparing))disengage('Manual takeover · autopilot disengaged.');keys.add(k);};
+   const k=e.key.toLowerCase();
+
+   const sceneInput=
+    e.target===canvas||
+    e.target===document.body||
+    e.target===document.documentElement;
+
+   if(watchActiveRef.current){
+    if(k==='escape'||(sceneInput&&k==='h'&&!e.repeat)){
+     e.preventDefault();
+     retractWatch();
+    }else if(sceneInput&&k==='enter'&&!e.repeat){
+     e.preventDefault();
+     openDashboardFromWatch();
+    }else if(sceneInput){
+     e.preventDefault();
+    }
+
+    return;
+   }
+
+   if(k==='h'&&sceneInput&&!e.repeat&&
+      !e.ctrlKey&&!e.altKey&&!e.metaKey&&canUseWatch()){
+    e.preventDefault();
+    watchToggle.current();
+    return;
+   }
+
+   if(e.key==='Escape'){if(navOpenRef.current){closeNavigation();return;}if(autoPlan||autoPreparing){disengage();return;}leaveWorld();return;}if(navOpenRef.current)return;if((k===' '&&!inFlight&&(inVehicle||entering||modeRef.current!=='third'||Boolean(walkingRoof)))||(k==='b'&&!inFlight)||!supportedKeys.has(k)||e.ctrlKey||e.altKey||e.metaKey||(e.target!==canvas&&e.target!==document.body&&e.target!==document.documentElement))return;e.preventDefault();
+   if(!e.repeat&&!inVehicle&&!inFlight&&!entering&&modeRef.current!=='orbit'){
+    if(k==='r')runRequest.current=true;
+    if(k===' ')jumpRequest.current=true;
+   }
+   if(inVehicle&&['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)&&(autoPlan||autoPreparing))disengage('Manual takeover · autopilot disengaged.');keys.add(k);};
   const up=(e:KeyboardEvent)=>{keys.delete(e.key.toLowerCase());};
   const pointerDown=(e:PointerEvent)=>{if(interiorOpenRef.current||e.button!==0||drag)return;
    if(inVehicle&&cockpitRef.current){const screen=scene.getObjectByName('TROO GPS display'),bounds=canvas.getBoundingClientRect();if(screen){const ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((e.clientX-bounds.left)/bounds.width*2-1,1-(e.clientY-bounds.top)/bounds.height*2),camera);const hit=ray.intersectObject(screen,false)[0];if(hit?.uv){keys.clear();const id=fleet?.gpsHit(hit.uv.x,hit.uv.y);if(id&&!autoPlan&&!autoPreparing)selectDestination(id);dirty=true;openNavigation();return;}}}
    canvas.focus();drag=true;pointerId=e.pointerId;lastX=startX=e.clientX;lastY=startY=e.clientY;canvas.setPointerCapture(e.pointerId);};
-  const pointerMove=(e:PointerEvent)=>{if(!drag||e.pointerId!==pointerId)return;if(inVehicle||inFlight){if(visual.current.freeLook){lookYaw=THREE.MathUtils.clamp(lookYaw-(e.clientX-lastX)*.004,-1.25,1.25);lookPitch=THREE.MathUtils.clamp(lookPitch-(e.clientY-lastY)*.003,-.55,.55);}}else if(modeRef.current==='orbit'){orbit.yaw-=(e.clientX-lastX)*.004;orbit.elevation=THREE.MathUtils.clamp(orbit.elevation+(e.clientY-lastY)*.004,.35,1.48);}
+  const pointerMove=(e:PointerEvent)=>{if(!drag||e.pointerId!==pointerId||watchActiveRef.current)return;if(inVehicle||inFlight){if(visual.current.freeLook){lookYaw=THREE.MathUtils.clamp(lookYaw-(e.clientX-lastX)*.004,-1.25,1.25);lookPitch=THREE.MathUtils.clamp(lookPitch-(e.clientY-lastY)*.003,-.55,.55);}}else if(modeRef.current==='orbit'){orbit.yaw-=(e.clientX-lastX)*.004;orbit.elevation=THREE.MathUtils.clamp(orbit.elevation+(e.clientY-lastY)*.004,.35,1.48);}
    else if(visual.current.freeLook){yaw-=(e.clientX-lastX)*.004;pitch=THREE.MathUtils.clamp(pitch-(e.clientY-lastY)*.003,-1.05,1.05);}lastX=e.clientX;lastY=e.clientY;dirty=true;};
   const pointerUp=(e:PointerEvent)=>{if(e.pointerId!==pointerId)return;drag=false;pointerId=-1;
    if(e.type!=='pointerup'||inVehicle||inFlight||entering||Math.hypot(e.clientX-startX,e.clientY-startY)>5)return;
    const bounds=canvas.getBoundingClientRect(),ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((e.clientX-bounds.left)/bounds.width*2-1,1-(e.clientY-bounds.top)/bounds.height*2),camera);
+   if(watchActiveRef.current){
+    if(!watchClosing&&watchProgress>=1){
+     const action=hologram?.hit(ray);
+
+     if(action==='dashboard')openDashboardFromWatch();
+     else if(action==='close')retractWatch();
+    }
+
+    return;
+   }
+
    const candidates:THREE.Object3D[]=[];scene.traverse(o=>{if(o.visible&&(o.userData.verseAssetId||o.name==='Airport luxury helicopter'))candidates.push(o);});
    const hit=ray.intersectObjects(candidates,true)[0];let node:THREE.Object3D|undefined=hit?.object;
    while(node&&!node.userData.verseAssetId&&node.name!=='Airport luxury helicopter')node=node.parent??undefined;
@@ -490,7 +639,9 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    frame=requestAnimationFrame(tick);
 
    if(interiorOpenRef.current){
+     closeWatchImmediately();
      keys.clear();
+     clearPedestrian();
      drag=false;
      pointerId=-1;
      lastRender=time;
@@ -505,6 +656,37 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    if(time-lastLighting>=10000){lastLighting=time;const now=new Date(),lighting=applyLocalLighting(scene,now);horizon=lighting.horizon;daylight=lighting.day;try{engine?.configure(graphicsRef.current,daylight);}catch{fail('Graphics settings could not initialize. Switch to Mobile before reopening.',true);return;}setTimeLabel(lighting.phase+' · '+now.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}));dirty=true;}
    if(time-lastRender<1000/GRAPHICS_BUDGETS[graphicsRef.current.profile].fps-1)return;const dt=Math.min(.06,(time-lastRender)/1000);lastRender=time;
    const avatarBefore={...position};
+   const f=Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'));const s=Number(keys.has('d'))-Number(keys.has('a'));
+   for(const key of touchMovement.current){
+    if(!keys.has(key))touchMovement.current.delete(key);
+   }
+   if(watchActiveRef.current&&!canUseWatch()){
+    closeWatchImmediately();
+   }
+
+   const pedestrianEnabled=
+    !watchActiveRef.current&&!inVehicle&&!inFlight&&!entering&&
+    modeRef.current!=='orbit'&&!firstFrame;
+   const step=stepPedestrianMotion(pedestrian,{
+    enabled:pedestrianEnabled,
+    canJump:pedestrianEnabled&&
+     modeRef.current==='third'&&!walkingRoof&&
+     Boolean(avatar&&avatarChoiceRef.current===requestedAvatar),
+    moving:Boolean(f||s),
+    runHeld:keys.has('r')||runRequest.current,
+    shiftHeld:keys.has('shift'),
+    jumpHeld:keys.has(' ')||jumpRequest.current,
+    touchMoving:
+     (f>0&&touchMovement.current.has('arrowup'))||
+     (f<0&&touchMovement.current.has('arrowdown'))
+   },dt);
+   jumpRequest.current=false;
+   runRequest.current=false;
+   if(pedestrian.height!==step.state.height)dirty=true;
+   pedestrian=step.state;
+   pedestrianRunning=step.running;
+   pedestrianAirborne=step.airborne;
+   pedestrianAirborneRef.current=step.airborne;
    if(inFlight){
     if(flightDoorUntil&&time>=flightDoorUntil){flightDoorUntil=0;heli?.door(false);}
     if(!flightDoorUntil){
@@ -525,36 +707,36 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
      if(next.x!==vehicle.x||next.z!==vehicle.z||next.yaw!==vehicle.yaw||next.speed!==vehicle.speed||next.steer!==vehicle.steer){vehicle=next;fleet?.pose(vehicle,dt);dirty=true;}
      if(gpsRef.current&&time-lastGPS>1000){lastGPS=time;recalc();}
     }
-   }else if(!entering&&modeRef.current==='orbit'){const zoom=Number(keys.has('f'))-Number(keys.has('r'));if(zoom){orbit.radius=THREE.MathUtils.clamp(orbit.radius+zoom*dt*100,24,620);dirty=true;}const turn=Number(keys.has('arrowleft'))-Number(keys.has('arrowright'));if(turn){orbit.yaw+=turn*dt*1.25;dirty=true;}}else if(!entering&&modeRef.current!=='orbit'){const left=Number(keys.has('q')||keys.has('arrowleft')),right=Number(keys.has('e')||keys.has('arrowright'));if(left!==right){yaw+=(left-right)*dt*1.55;dirty=true;}
-   const f=Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'));const s=Number(keys.has('d'))-Number(keys.has('a'));
-   if(f||s){const length=Math.hypot(f,s),speed=WALK_SPEED*(keys.has('shift')?1.65:1)*dt;const dx=(-Math.sin(yaw)*f+Math.cos(yaw)*s)/length*speed,dz=(-Math.cos(yaw)*f-Math.sin(yaw)*s)/length*speed;const next=walkingRoof?(canWalk({x:position.x+dx,z:position.z+dz})?{x:position.x+dx,z:position.z+dz}:position):moveVerseWalker(position,dx,dz,walkSolids());if(next.x!==position.x||next.z!==position.z){
+   }else if(!entering&&modeRef.current==='orbit'){const zoom=Number(keys.has('f'))-Number(keys.has('r'));if(zoom){orbit.radius=THREE.MathUtils.clamp(orbit.radius+zoom*dt*100,24,620);dirty=true;}const turn=Number(keys.has('arrowleft'))-Number(keys.has('arrowright'));if(turn){orbit.yaw+=turn*dt*1.25;dirty=true;}}else if(!entering&&!watchActiveRef.current&&modeRef.current!=='orbit'){const left=Number(keys.has('q')||keys.has('arrowleft')),right=Number(keys.has('e')||keys.has('arrowright'));if(left!==right){yaw+=(left-right)*dt*1.55;dirty=true;}
+
+   if(f||s){const length=Math.hypot(f,s),speed=WALK_SPEED*step.speedMultiplier*dt;const dx=(-Math.sin(yaw)*f+Math.cos(yaw)*s)/length*speed,dz=(-Math.cos(yaw)*f-Math.sin(yaw)*s)/length*speed;const next=walkingRoof?(canWalk({x:position.x+dx,z:position.z+dz})?{x:position.x+dx,z:position.z+dz}:position):moveVerseWalker(position,dx,dz,walkSolids());if(next.x!==position.x||next.z!==position.z){
      const crossedEntrance=
-       !walkingRoof&&
+       !walkingRoof&&!pedestrianAirborne&&
        !firstFrame&&
        !interiorOpenRef.current&&
        crossesTrooIdEntrance(position,next,layout);
 
      const crossedSmartTrust=
-       !walkingRoof&&
+       !walkingRoof&&!pedestrianAirborne&&
        !firstFrame&&
        !interiorOpenRef.current&&
        crossesSmartTrustEntrance(position,next,layout);
 
      const crossedNft=
-       !walkingRoof&&
+       !walkingRoof&&!pedestrianAirborne&&
        !firstFrame&&
        !interiorOpenRef.current&&
        crossesNftEntrance(position,next,layout);
 
      const crossedStadium=
-       !walkingRoof&&!firstFrame&&
+       !walkingRoof&&!pedestrianAirborne&&!firstFrame&&
        !interiorOpenRef.current&&
        crossesVerseStadiumEntrance(
          position,next,layout
        );
 
      const crossedAirport=
-       !walkingRoof&&!firstFrame&&
+       !walkingRoof&&!pedestrianAirborne&&!firstFrame&&
        !interiorOpenRef.current&&
        crossesAirportTerminalEntrance(
          position,next,layout
@@ -594,11 +776,26 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
      }
     }}}
    syncAvatar(!inFlight&&!inVehicle&&!entering&&modeRef.current==='third',dt,avatarBefore);
+
+   if(watchActiveRef.current&&avatar){
+    watchProgress=THREE.MathUtils.clamp(
+     watchProgress+(watchClosing?-1.8:1.0)*dt,0,1
+    );
+
+    if(watchClosing&&watchProgress===0){
+     closeWatchImmediately();
+    }else{
+     avatar.watchGesture(
+      Math.min(1,watchProgress/.65)
+     );
+     dirty=true;
+    }
+   }
    const stadium=findPlacement(layout,'stadium');if(stadium?.enabled&&!inFlight&&!inVehicle&&modeRef.current!=='orbit'&&Math.hypot(position.x-stadium.x,position.z-stadium.z)<75)dirty=true;
    if(dirty){try{render();if(renderer?.getContext().isContextLost()){fail('Graphics context lost. Use the city map or retry in Mobile mode.',true);return;}if(firstFrame&&!entryFailed){firstFrame=false;if(autoEnter)finishVerseEntry(entryStorage());setLoading(false);}}catch{fail('3D rendering stopped. Use the city map or retry in Mobile mode.',true);return;}if(time-lastUI>100){updateUI();lastUI=time;}}
   };
   goCar.current=()=>{if(inVehicle||inFlight||entering)return;const spot=vehicleBoardingPoint(vehicle,layout,helicopterGroundSolid(helicopter));if(!spot)return;walkingRoof=undefined;position=spot;yaw=Math.atan2(spot.x-vehicle.x,spot.z-vehicle.z);pitch=0;chooseMode(modeRef.current==='third'?'third':'first');dirty=true;updateUI();host.scrollIntoView({block:'center',behavior:'smooth'});};
-  enterCar.current=()=>{if(inVehicle||inFlight||entering||!fleet||walkingRoof||modeRef.current==='orbit'||!canEnterVehicle(position,vehicle,canDrive))return;entering=true;setVehicleBusy(true);keys.clear();setVehicleNotice('Preparing detailed cockpit…');
+  enterCar.current=()=>{if(pedestrianAirborne||watchActiveRef.current||inVehicle||inFlight||entering||!fleet||walkingRoof||modeRef.current==='orbit'||!canEnterVehicle(position,vehicle,canDrive))return;entering=true;setVehicleBusy(true);keys.clear();setVehicleNotice('Preparing detailed cockpit…');
    void (async()=>{
      if(!await confirmOperation()){if(!disposed)setVehicleNotice('Driving requires a current, active and approved member account.');return;}
      if(disposed||!fleet)return;
@@ -608,7 +805,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   leaveCar.current=()=>{if(!inVehicle||entering)return;if(autoPlan||autoPreparing){disengage();return;}const spot=vehicleExit(vehicle,layout,helicopterGroundSolid(helicopter));if(!spot){setVehicleNotice('Stop the vehicle before exiting to a clear sidewalk.');return;}fleet?.door(false);fleet?.exit();inVehicle=false;setDriving(false);gpsRef.current='';pinRef.current=undefined;setPin(undefined);setGpsId('');setGps(null);setAutoNotice('');fleet?.navigation(null);setVehicleNotice('Vehicle parked.');setBlocked(false);position=spot;chooseMode(modeRef.current==='third'?'third':'first');dirty=true;updateUI();};
   goHeli.current=()=>{if(inVehicle||inFlight||entering)return;refreshTerrain();const spot=helicopterExit(helicopter,terrain.solids,terrain);if(!spot){setFlightNotice('Helicopter is not accessible.');return;}walkingRoof=roofAt(helicopter,terrain);position=spot;setHudTarget('helicopter');setDismissed(null);setFlightNotice(helicopterBoardingMessage(spot,helicopter,canDrive,terrain,walkingRoof?.height??0));yaw=Math.atan2(spot.x-helicopter.x,spot.z-helicopter.z);pitch=0;chooseMode('first');dirty=true;updateUI();host.scrollIntoView({block:'center',behavior:'smooth'});};
   goAircraft.current=()=>{if(inVehicle||inFlight||entering)return;const spot=aircraftViewingPoint(layout,walkSolids());if(!spot){setFlightNotice('No clear path to the airliner viewing apron.');return;}walkingRoof=undefined;position=spot;yaw=spot.yaw;pitch=-.03;chooseMode('first');dirty=true;updateUI();host.scrollIntoView({block:'center',behavior:'smooth'});};
-  enterHeli.current=()=>{if(inVehicle||inFlight||entering||!heli)return;if(modeRef.current==='orbit'||!canEnterHelicopter(position,helicopter,canDrive,terrain,walkingRoof?.height??0)){setFlightNotice(helicopterBoardingMessage(position,helicopter,canDrive,terrain,walkingRoof?.height??0));return;}
+  enterHeli.current=()=>{if(pedestrianAirborne||watchActiveRef.current||inVehicle||inFlight||entering||!heli)return;if(modeRef.current==='orbit'||!canEnterHelicopter(position,helicopter,canDrive,terrain,walkingRoof?.height??0)){setFlightNotice(helicopterBoardingMessage(position,helicopter,canDrive,terrain,walkingRoof?.height??0));return;}
    entering=true;setVehicleBusy(true);keys.clear();
    void confirmOperation().then(ok=>{if(disposed)return;if(!ok||!heli){setFlightNotice('Flying requires a current, active and approved member account.');return;}
     lastAccessCheck=performance.now();refreshTerrain();walkingRoof=undefined;inFlight=true;lookYaw=lookPitch=0;flightCockpitRef.current=true;setFlightCockpit(true);setFlying(true);heli.door(true);flightDoorUntil=performance.now()+500;setFlightNotice('↑ ascend · ↓ land · ←/→ turn · F forward · B reverse. Lift off 2 m before moving.');setHudTarget(null);dirty=true;canvas.focus();
@@ -669,7 +866,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   cleanupInput=()=>{window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',blur);document.removeEventListener('visibilitychange',blur);canvas.removeEventListener('pointerdown',pointerDown);canvas.removeEventListener('pointermove',pointerMove);canvas.removeEventListener('pointerup',pointerUp);canvas.removeEventListener('pointercancel',pointerUp);canvas.removeEventListener('lostpointercapture',pointerUp);canvas.removeEventListener('webglcontextlost',contextLost);canvas.removeEventListener('wheel',wheel);};
   }
   void start().catch(()=>fail('Could not initialize the city graphics. Use the city map or try Mobile mode.',true));
-  return()=>{disposed=true;abort.abort();avatarAbort?.abort();avatar?.dispose();keys.clear();
+  return()=>{closeWatchImmediately();hologram?.dispose();watchToggle.current=()=>{};watchReset.current=()=>{};disposed=true;abort.abort();avatarAbort?.abort();avatar?.dispose();keys.clear();
    interiorOpenRef.current=false;
    interiorBuildingRef.current=null;
    setInteriorBuilding(null);
@@ -682,8 +879,17 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
  const nearAircraft=running&&!loading&&!driving&&!flying&&mode!=='orbit'&&nearTarget==='helicopter';
  const quickVehicle=driving?'exit-suv':flying?'exit-helicopter':nearSUV?'enter-suv':nearAircraft?'enter-helicopter':null;
  const btn='disabled:opacity-40 disabled:cursor-not-allowed rounded-lg border border-slate-500/70 bg-slate-950/75 px-3 py-2 text-sm hover:border-cyan-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200';
- function showPanel(panel:'travel'|'settings'){held.current.clear();setTravelOpen(panel==='travel'&&!travelOpen);setSettingsOpen(panel==='settings'&&!settingsOpen);}
- function closePanels(){held.current.clear();setTravelOpen(false);setSettingsOpen(false);viewport.current?.querySelector('canvas')?.focus();wake.current();}
+ useEffect(()=>{
+  if(!running||loading||driving||flying||interiorOpen||navOpen)setAvatarOpen(false);
+ },[running,loading,driving,flying,interiorOpen,navOpen]);
+ function showPanel(panel:'travel'|'settings'|'avatar'){
+  watchReset.current();
+  held.current.clear();
+  setTravelOpen(panel==='travel'&&!travelOpen);
+  setSettingsOpen(panel==='settings'&&!settingsOpen);
+  setAvatarOpen(panel==='avatar'&&!avatarOpen);
+ }
+ function closePanels(){held.current.clear();setTravelOpen(false);setSettingsOpen(false);setAvatarOpen(false);viewport.current?.querySelector('canvas')?.focus();wake.current();}
  const directory=<div className="space-y-3"><h3 className="text-lg font-semibold">Building directory</h3>
     <label className="block text-sm">Select building<select className="mt-1 w-full rounded-lg border border-slate-600 bg-slate-950 p-2 text-slate-100" value={selected} onChange={e=>chooseBuilding(e.target.value)}>{VERSE_ASSETS.map(a=><option key={a.id} value={a.id}>{names[a.id]??assetDisplayName(layout,a.id)}{findPlacement(layout,a.id).enabled?'':' (in library)'}</option>)}</select></label>
     <div className="rounded-lg border border-slate-700 p-3 text-sm"><strong>{names[selected]??assetDisplayName(layout,selected)}</strong><p>{selectedPlacement?.enabled?selectedBlock?.interior?'Open ground-floor entrance':'Exterior access':'Not placed in the saved layout'}</p></div>
@@ -694,14 +900,20 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
     {canEdit&&<a href="/green-terrain?world=troo-verse" className="block rounded-xl border border-amber-300 bg-amber-300 px-4 py-3 text-center font-bold text-slate-950 shadow-[0_0_20px_rgba(253,224,71,.28)]">Move / add buildings · Open World Editor →</a>}
     <p className="text-xs text-slate-400">{publishedLayout?'Showing the published city layout.':'Showing the available city layout.'} Existing service operations and member ownership remain in original TROO Town.</p>
    </div>;
- const travelPanel=<div className="space-y-2">  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700 bg-[#101d29] p-3"><div className="flex flex-wrap gap-2">{([['orbit','Orbit'],['first','First person'],['third','Third-person camera']] as const).map(([value,label])=><button key={value} className={`${btn} ${mode===value?'border-cyan-300 bg-cyan-950 text-cyan-100':''}`} aria-pressed={mode===value} disabled={driving||flying||vehicleBusy} onClick={()=>chooseMode(value)}>{label}</button>)}</div><p className="text-xs text-slate-300">{mode==='orbit'?'Entire city · drag to orbit · scroll to zoom':mode==='third'?'City follow camera · your selected Agency character':'Walk the expanded city at human eye level'}</p></div>
-  {!driving&&!flying&&<section className="rounded-xl border border-violet-400/40 bg-[#102338]/90 p-3 space-y-2">
-   <label className="block text-sm font-semibold text-cyan-100">Your Agency avatar<select className="mt-1 w-full rounded-lg border border-cyan-700 bg-[#081522] p-2 text-slate-100" value={avatarId} onChange={e=>chooseAvatar(e.target.value)}><option value="">No character selected</option>{avatarChoices.map(a=><option key={a.id} value={a.id} disabled={a.byteLength>MAX_WALKING_AVATAR_BYTES}>{a.name}{a.byteLength>MAX_WALKING_AVATAR_BYTES?' (too large for city)':''}</option>)}</select></label>
+ const avatarPanel=!driving&&!flying&&<section className="rounded-xl border border-violet-400/40 bg-[#102338]/90 p-3 space-y-2">
+   <label className="block text-sm font-semibold text-cyan-100">Your Agency avatar<select className="mt-1 w-full rounded-lg border border-cyan-700 bg-[#081522] p-2 text-slate-100" value={avatarId} onChange={e=>{chooseAvatar(e.target.value);if(e.target.value)chooseMode('third');}}><option value="">No character selected</option>{avatarChoices.map(a=><option key={a.id} value={a.id} disabled={a.byteLength>MAX_WALKING_AVATAR_BYTES}>{a.name}{a.byteLength>MAX_WALKING_AVATAR_BYTES?' (too large for city)':''}</option>)}</select></label>
    {avatarChoices.length>0&&<p className="text-xs text-slate-300">Select a saved avatar or outfit from Your Agents. Additional outfits must be saved there first.</p>}
     {avatarCatalogNotice&&<p role="status" className="text-xs text-slate-300">{avatarCatalogNotice}</p>}
    {avatarNotice&&<p role="status" className="text-xs text-cyan-200">{avatarNotice}</p>}
    {avatarId&&mode!=='third'&&<p className="text-xs text-slate-300">Choose Third-person camera to see this character.</p>}
-  </section>}
+
+   <div className="flex flex-wrap gap-2">
+    <button type="button" className={btn} onClick={()=>{avatarCatalogLoaded.current=false;setAvatarCatalogRevision(v=>v+1);}}>Refresh characters</button>
+    {avatarId&&mode!=='third'&&<button type="button" className={btn} onClick={()=>chooseMode('third')}>Third person</button>}
+   </div>
+  </section>;
+ const travelPanel=<div className="space-y-2">  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700 bg-[#101d29] p-3"><div className="flex flex-wrap gap-2">{([['orbit','Orbit'],['first','First person'],['third','Third-person camera']] as const).map(([value,label])=><button key={value} className={`${btn} ${mode===value?'border-cyan-300 bg-cyan-950 text-cyan-100':''}`} aria-pressed={mode===value} disabled={driving||flying||vehicleBusy} onClick={()=>chooseMode(value)}>{label}</button>)}</div><p className="text-xs text-slate-300">{mode==='orbit'?'Entire city · drag to orbit · scroll to zoom':mode==='third'?'City follow camera · your selected Agency character':'Walk the expanded city at human eye level'}</p></div>
+  {avatarPanel}
   {running&&!loading&&!driving&&!flying&&<section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cyan-700/70 bg-[#10232c] p-3"><div><strong>TROO Airport</strong><p className="text-xs text-slate-300">Open pedestrian apron · aircraft viewing for all visitors · operating vehicles for approved members only</p></div><div className="flex flex-wrap gap-2"><button className={btn} disabled={vehicleBusy||!findPlacement(layout,'airport').enabled} onClick={()=>arrive.current('airport')}>Terminal</button><button className={btn} disabled={vehicleBusy||!findPlacement(layout,'airport').enabled} onClick={()=>goAircraft.current()}>View airplane</button><button className={btn} disabled={vehicleBusy} onClick={()=>goHeli.current()}>View helicopter</button></div></section>}
   {running&&!loading&&<section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cyan-800/60 bg-[#101d29] p-3"><div><strong>Luxury SUV fleet</strong><p className="text-xs text-slate-300">{canDrive?'Approved member driving · connected city streets':'Visitors may walk and view vehicles. Driving requires sign-in and an active, approved member account.'}</p>{!canDrive&&<a href="/?auth=login&returnTo=%2Ftroo-verse" className="mt-1 inline-block text-sm font-semibold text-cyan-200 underline">Sign in to drive</a>}{vehicleNotice&&<p role="status" className="mt-1 text-xs text-cyan-200">{vehicleNotice}</p>}</div><div className="flex flex-wrap gap-2">{driving?<><button className={btn} onClick={()=>{cockpitRef.current=!cockpitRef.current;setCockpit(cockpitRef.current);wake.current();}}>{cockpit?'Exterior camera':'Cockpit camera'}</button><button className={btn} onClick={()=>leaveCar.current()}>Exit vehicle</button></>:<><button className={btn} disabled={vehicleBusy||flying} onClick={()=>{closePanels();goCar.current();}}>Go to SUV</button><button className={btn} disabled={flying||vehicleBusy||mode==='orbit'||!canEnterVehicle(view,car,canDrive)} onClick={()=>{closePanels();enterCar.current();}}>{vehicleBusy?'Loading SUV…':'Enter SUV'}</button></>}</div></section>}
   {running&&!loading&&driving&&<section className="rounded-xl border border-cyan-500/70 bg-[#10232c] p-3"><div className="flex items-center justify-between gap-3"><div><h2 className="font-semibold text-cyan-100">SUV · TROO GPS</h2><p className="text-xs text-slate-300">Choose a building, airport terminal or helicopter helipad here or on the cockpit display. Select the dashboard display to open the map.</p></div><button className={btn} disabled={!gpsId} onClick={()=>{selectDestination('');wake.current();}}>Clear route</button></div><div className="mt-2 flex flex-wrap gap-2"><button className={btn} onClick={openNavigation}>Open navigation map</button>{autoActive||autoPending?<button className="rounded-lg border border-amber-300 px-3 py-2 text-sm font-bold text-amber-100" onClick={()=>autoStop.current()}>Stop autopilot</button>:<button className="rounded-lg bg-cyan-300 px-3 py-2 text-sm font-bold text-slate-950 disabled:opacity-40" disabled={!gps||Math.abs(car.speed)>.3} onClick={()=>autoStart.current()}>Engage autopilot</button>}</div>{autoNotice&&<p role="status" className="mt-2 text-sm text-cyan-200">{autoNotice}</p>}<label className="mt-2 block text-sm">Destination<select className="mt-1 w-full rounded-lg border border-cyan-800 bg-[#06141e] p-2 text-cyan-100" value={gpsId} onChange={e=>{if(e.target.value!==MAP_PIN_DESTINATION)selectDestination(e.target.value);wake.current();}}><option value="">Choose a destination</option>{gpsId===MAP_PIN_DESTINATION&&<option value={MAP_PIN_DESTINATION}>Selected map pin</option>}{gpsDestinations(layout,names).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>{gps?<div className="mt-2 flex flex-wrap items-center justify-between gap-2"><strong className="text-lg text-[#89f7cf]">{gps.instruction}</strong><span className="text-sm">{Math.round(gps.distance)} m · {gps.name}</span></div>:gpsId?<p className="mt-2 text-sm text-amber-200">No clear route from this position. Return to the road.</p>:null}</section>}
@@ -714,14 +926,31 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
  const padOrbit=!driving&&!flying&&mode==='orbit';
  const padUp=flying?'f':padOrbit?'r':'arrowup',padDown=flying?'b':padOrbit?'f':'arrowdown';
  function padButton(key:string,label:string,Icon:typeof ChevronUp,extraClass=''){
-  const release=()=>held.current.delete(key);
+  const release=()=>{
+   touchMovement.current.delete(key);
+   held.current.delete(key);
+  };
   const press=()=>{if(driving)autoStop.current('Manual takeover · autopilot disengaged.');held.current.add(key);};
   return <button key={key} type="button" aria-label={label} title={label} disabled={vehicleBusy} className={'flex h-12 w-12 items-center justify-center rounded-xl border border-cyan-200/40 bg-slate-950/65 text-cyan-50 shadow-md backdrop-blur-sm touch-none select-none active:scale-95 active:border-cyan-200 active:bg-cyan-700/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200 disabled:opacity-40 sm:h-14 sm:w-14 '+extraClass}
-   onPointerDown={e=>{if(e.button!==0)return;e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);press();}} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
+   onPointerDown={e=>{if(e.button!==0)return;e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);
+    if((e.pointerType==='touch'||e.pointerType==='pen')&&
+       !driving&&!flying&&!padOrbit&&
+       (key==='arrowup'||key==='arrowdown')){
+     touchMovement.current.add(key);
+    }
+    press();}} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
    onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();press();}}} onKeyUp={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();release();}}} onBlur={release}><Icon aria-hidden="true" className="h-7 w-7" strokeWidth={2.5}/></button>;
  }
  const directionalPad=<div aria-label="Directional pad" role="group" className="absolute bottom-3 right-3 z-20 flex items-end gap-2 sm:bottom-4 sm:right-4" onContextMenu={e=>e.preventDefault()}>
   {flying&&<div aria-label="Flight altitude" role="group" className="flex flex-col items-center gap-1">{padButton('arrowup','Ascend',Plus)}<span className="text-[10px] font-semibold text-cyan-100 drop-shadow">ALT</span>{padButton('arrowdown','Descend',Minus)}</div>}
+  {!driving&&!flying&&!interiorOpen&&
+   mode==='third'&&avatarId&&!view.interior?.startsWith('Rooftop')&&
+   <button type="button" aria-label="Jump"
+    disabled={vehicleBusy}
+    className="h-12 rounded-xl border border-cyan-300/60 bg-slate-950/75 px-3 text-sm font-semibold text-cyan-100 shadow-lg backdrop-blur touch-none active:bg-cyan-700 sm:h-14"
+    onClick={()=>{jumpRequest.current=true;wake.current();}}>
+    Jump
+   </button>}
   <div className="grid grid-cols-3 gap-1">
    {padButton(padUp,padOrbit?'Zoom in':flying?'Fly forward':driving?'Drive forward':'Walk forward',ChevronUp,'col-start-2 row-start-1')}
    {padButton('arrowleft',padOrbit?'Orbit left':driving?'Steer left':'Turn left',ChevronLeft,'col-start-1 row-start-2')}
@@ -746,21 +975,40 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    {running&&<><div className="pointer-events-none absolute left-2 top-14 max-w-[calc(100%-8rem)] sm:max-w-[60%] rounded-lg border border-white/20 bg-slate-950/75 px-3 py-2 text-sm"><strong>{loading?progress:flying?'Luxury helicopter · '+Math.round(aircraft.altitude)+' m altitude':driving?'Luxury SUV · '+Math.round(Math.abs(car.speed)*2.23694)+' mph':mode==='orbit'?'TROO-VERSE · '+layout.placements.filter(p=>p.enabled).length+' buildings':view.interior??'TROO-VERSE'}</strong><p className="mt-1 text-xs text-cyan-200">{loading?'':timeLabel}</p><p className="mt-1 text-xs text-slate-300">{loading?'Preparing complete city before rendering.':flying?flightStatus:driving?(blocked?'Road edge or obstacle · reverse and steer onto the road':gps?.instruction??'W drive · S boost · ↓ brake/reverse · A/D steer'):mode==='orbit'?'All prepared original models loaded together.':view.interior?.startsWith('Rooftop')?'Rooftop · stay inside the safe roof edge or reboard the helicopter.':view.interior?'Walk through the open entrance to exit.':'Walk to an open entrance or choose a building on the map.'}</p></div><div className="absolute right-2 top-2 z-20 flex flex-row gap-1 sm:gap-2"><button className={btn+' !px-2 sm:!px-3'} disabled={loading||driving||flying||vehicleBusy} onClick={()=>reset.current()}>Reset</button><button aria-label={expanded?"Restore view":"Expand view"} className={btn+' !px-2 sm:!px-3'} onClick={()=>{closePanels();setExpanded(v=>!v);}}>{expanded?"Restore":"Expand"}<span className="hidden sm:inline"> view</span></button><button className={btn+' !px-2 sm:!px-3'} onClick={leaveWorld}>Exit 3D</button></div></>}
    {running&&!loading&&(driving||flying)&&<div aria-label="Vehicle speedometer" className="pointer-events-none absolute right-2 top-14 z-10 rounded-xl border border-cyan-400/40 bg-slate-950/80 px-3 py-2 text-right shadow-lg backdrop-blur"><span className="text-3xl font-bold tabular-nums text-white">{Math.round(Math.abs(flying?aircraft.speed:car.speed)*2.23694)}</span> <span className="text-xs text-cyan-200">MPH</span>{flying&&<p className="text-xs text-cyan-100">{Math.round(aircraft.altitude)} m ALT</p>}</div>}
    {running&&!loading&&<button type="button" className={btn+' absolute left-2 top-2 z-20 !px-2 sm:!px-3'} aria-expanded={travelOpen} aria-label="Travel and vehicles" onClick={()=>showPanel('travel')}>Travel</button>}
+   {running&&!loading&&!driving&&!flying&&!vehicleBusy&&!navOpen&&!interiorOpen&&
+    <button type="button"
+     aria-label="Choose your Agency avatar"
+     aria-expanded={avatarOpen}
+     className={btn+' absolute bottom-[7.75rem] right-16 z-20 border-violet-400/70 bg-[#102338]/90 backdrop-blur !px-3 sm:bottom-[9rem] sm:right-[4.5rem]'}
+     onClick={()=>showPanel('avatar')}>
+     Avatar
+    </button>}
+   {running&&!loading&&!driving&&!flying&&!vehicleBusy&&
+    !interiorOpen&&!travelOpen&&!settingsOpen&&!avatarOpen&&
+    !navOpen&&mode==='third'&&avatarId&&
+    <button type="button"
+     aria-label={watchOpen?'Close smartwatch':'Activate smartwatch hologram'}
+     aria-expanded={watchOpen}
+     title="Smartwatch · H"
+     className={btn+' absolute bottom-[7.75rem] right-[9.5rem] z-20 border-cyan-400/70 bg-[#102338]/90 backdrop-blur !px-3 sm:bottom-[9rem] sm:right-[10rem]'}
+     onClick={()=>watchToggle.current()}>
+     {watchOpen?'Close watch':'Watch'}
+    </button>}
    {running&&!loading&&!travelOpen&&!navOpen&&<button type="button" aria-label="Graphics settings" title="Settings" aria-expanded={settingsOpen} className={'absolute bottom-[7.75rem] right-3 z-20 flex h-11 w-11 items-center justify-center text-cyan-50 drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] hover:text-cyan-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200 sm:bottom-[9rem] sm:right-4 '+(settingsOpen?'text-cyan-300':'')} onClick={()=>showPanel('settings')}><Settings aria-hidden="true" className="h-8 w-8" strokeWidth={2}/></button>}
-   {running&&!loading&&!travelOpen&&!settingsOpen&&!navOpen&&directionalPad}
-   {running&&!loading&&(travelOpen||settingsOpen)&&<aside aria-label={travelOpen?'Travel and vehicles':'Graphics settings'} className={'absolute z-30 max-h-[70%] w-[min(94%,420px)] overflow-auto rounded-2xl border border-cyan-400/40 bg-[#0b172b]/95 p-2 shadow-xl backdrop-blur-xl '+(travelOpen?'left-2 top-14':'right-2 bottom-16')}>
-    <div className="sticky top-0 z-10 mb-2 flex items-center justify-between rounded-lg bg-[#102338] p-2"><strong>{travelOpen?'Travel & vehicles':'Graphics settings'}</strong><button className={btn} onClick={closePanels}>Close</button></div>
-    {travelOpen?travelPanel:<><VerseGraphicsPanel value={graphics} onChange={setQuality} brightness={brightness} fogDensity={fogDensity} onBrightness={v=>{setBrightness(v);visual.current.brightness=v;invalidate.current();}} onFog={v=>{setFogDensity(v);visual.current.fogDensity=v;invalidate.current();}} notice={graphicsNotice}/><div className="mt-2 flex flex-wrap gap-2 rounded-xl border border-cyan-900/70 bg-[#102338] p-2"><button className={btn} onClick={()=>{const v=!freeLook;setFreeLook(v);visual.current.freeLook=v;centerLook.current();}} aria-pressed={freeLook}>Free look {freeLook?'ON':'OFF'}</button>{(driving||flying)&&<button className={btn} onClick={()=>centerLook.current()}>Center view</button>}</div></>}
+   {running&&!loading&&!travelOpen&&!settingsOpen&&!avatarOpen&&!watchOpen&&!navOpen&&directionalPad}
+   {running&&!loading&&(travelOpen||settingsOpen||avatarOpen)&&<aside aria-label={avatarOpen?'Choose avatar':travelOpen?'Travel and vehicles':'Graphics settings'} className={'absolute z-30 max-h-[70%] w-[min(94%,420px)] overflow-auto rounded-2xl border border-cyan-400/40 bg-[#0b172b]/95 p-2 shadow-xl backdrop-blur-xl '+(travelOpen?'left-2 top-14':avatarOpen?'right-2 top-14':'right-2 bottom-16')}>
+    <div className="sticky top-0 z-10 mb-2 flex items-center justify-between rounded-lg bg-[#102338] p-2"><strong>{avatarOpen?'Your Agency character':travelOpen?'Travel & vehicles':'Graphics settings'}</strong><button className={btn} onClick={closePanels}>Close</button></div>
+    {avatarOpen?avatarPanel:travelOpen?travelPanel:<><VerseGraphicsPanel value={graphics} onChange={setQuality} brightness={brightness} fogDensity={fogDensity} onBrightness={v=>{setBrightness(v);visual.current.brightness=v;invalidate.current();}} onFog={v=>{setFogDensity(v);visual.current.fogDensity=v;invalidate.current();}} notice={graphicsNotice}/><div className="mt-2 flex flex-wrap gap-2 rounded-xl border border-cyan-900/70 bg-[#102338] p-2"><button className={btn} onClick={()=>{const v=!freeLook;setFreeLook(v);visual.current.freeLook=v;centerLook.current();}} aria-pressed={freeLook}>Free look {freeLook?'ON':'OFF'}</button>{(driving||flying)&&<button className={btn} onClick={()=>centerLook.current()}>Center view</button>}</div></>}
    </aside>}
    {!entryPending&&!loading&&<VerseNavHud showMini={running} layout={layout} names={names} position={view} heading={view.heading} open={navOpen} onOpen={openNavigation} onClose={closeNavigation} driving={driving} canEdit={canEdit} storageKey={layoutStorageKey} gps={gps} destination={driving?gpsId:selected} pin={pin} onDestination={id=>{if(driving)selectDestination(id);else{chooseBuilding(id);if(findPlacement(layout,id)?.enabled){setHudTarget(id);setDismissed(null);}}}} onPin={selectPin} onClear={()=>selectDestination('')} onStart={()=>autoStart.current()} onStop={()=>autoStop.current()} autoActive={autoActive} autoPending={autoPending} notice={autoNotice} speed={car.speed}/>}
-  {quickVehicle&&!travelOpen&&!settingsOpen&&!navOpen&&!interiorOpen&&<div aria-label="Vehicle interaction" className="absolute bottom-[9rem] left-1/2 z-20 w-[min(76%,280px)] -translate-x-1/2 rounded-xl border border-cyan-300/60 bg-[#0b172b]/95 p-2 text-center text-sm shadow-lg backdrop-blur sm:bottom-5">
+  {quickVehicle&&!travelOpen&&!settingsOpen&&!avatarOpen&&!navOpen&&!interiorOpen&&<div aria-label="Vehicle interaction" className="absolute bottom-[9rem] left-1/2 z-20 w-[min(76%,280px)] -translate-x-1/2 rounded-xl border border-cyan-300/60 bg-[#0b172b]/95 p-2 text-center text-sm shadow-lg backdrop-blur sm:bottom-5">
     <button type="button" className="w-full rounded-lg bg-cyan-300 px-3 py-2 font-bold text-slate-950 disabled:opacity-50" disabled={vehicleBusy||((quickVehicle==='enter-suv'||quickVehicle==='enter-helicopter')&&!canDrive)||(quickVehicle==='enter-helicopter'&&!boardable)||(quickVehicle==='exit-suv'&&Math.abs(car.speed)>=.25)} onClick={()=>{closePanels();if(quickVehicle==='enter-suv')enterCar.current();else if(quickVehicle==='enter-helicopter')enterHeli.current();else if(quickVehicle==='exit-suv')leaveCar.current();else leaveHeli.current();}}>{vehicleBusy?'Preparing vehicle…':quickVehicle==='enter-suv'?'Enter SUV':quickVehicle==='enter-helicopter'?'Enter helicopter':quickVehicle==='exit-suv'?'Exit SUV':'Exit helicopter'}</button>
     {quickVehicle==='exit-suv'&&Math.abs(car.speed)>=.25&&<p className="mt-1 text-xs text-slate-200">Stop to exit safely.</p>}
     {quickVehicle==='exit-helicopter'&&<p className="mt-1 text-xs text-slate-200">Land on a clear surface before exiting.</p>}
     {(quickVehicle==='enter-suv'||quickVehicle==='enter-helicopter')&&!canDrive&&<p className="mt-1 text-xs text-slate-300">Approved member access required.</p>}
     {(quickVehicle.includes('suv')?vehicleNotice:flightNotice)&&!/^(Drive all connected|↑ ascend|Vehicle parked)/.test(quickVehicle.includes('suv')?vehicleNotice:flightNotice)&&<p role="status" className="mt-1 text-xs text-slate-200 max-h-16 overflow-auto">{quickVehicle.includes('suv')?vehicleNotice:flightNotice}</p>}
    </div>}
-   {hudVisible&&!quickVehicle&&!travelOpen&&!settingsOpen&&!navOpen&&<aside aria-label="World interaction" className="absolute bottom-[10.5rem] left-1/2 z-10 max-h-[44%] lg:bottom-4 lg:max-h-[60%] overflow-y-auto w-[min(92%,420px)] -translate-x-1/2 rounded-2xl border border-cyan-300/70 bg-[#0b1631]/90 p-4 text-white shadow-[0_0_24px_rgba(34,211,238,.25)] backdrop-blur-xl">
+   {hudVisible&&!quickVehicle&&!travelOpen&&!settingsOpen&&!avatarOpen&&!navOpen&&<aside aria-label="World interaction" className="absolute bottom-[10.5rem] left-1/2 z-10 max-h-[44%] lg:bottom-4 lg:max-h-[60%] overflow-y-auto w-[min(92%,420px)] -translate-x-1/2 rounded-2xl border border-cyan-300/70 bg-[#0b1631]/90 p-4 text-white shadow-[0_0_24px_rgba(34,211,238,.25)] backdrop-blur-xl">
     <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[.18em] text-violet-300">{activeHud==='helicopter'?'Flight operations':activeHud==='airport'?'TROO international airport':'Building access'}</p><h3 className="text-xl font-semibold text-cyan-100">{activeHud==='helicopter'?'Luxury helicopter':activeHud==='sovereign'?'TROO ID':names[activeHud!]??assetDisplayName(layout,activeHud!)}</h3></div><button className={btn} aria-label="Close interaction" onClick={()=>{setDismissed(activeHud);setHudTarget(null);}}>×</button></div>
     {activeHud==='helicopter'?<div className="mt-2 space-y-2"><p className="text-sm text-slate-200">{flightNotice||(boardable?'Ready to board.':canDrive?'Visit the parked helicopter to board.':'Flying requires an approved member account.')}</p><div className="flex gap-2"><button className={btn} disabled={vehicleBusy} onClick={()=>goHeli.current()}>Visit helicopter</button><button className="flex-1 rounded-lg bg-cyan-300 px-4 py-2 font-bold text-slate-950 shadow-lg disabled:opacity-40" disabled={vehicleBusy||mode==='orbit'||!boardable} onClick={()=>{closePanels();enterHeli.current();}}>Enter helicopter</button></div></div>
     :activeHud==='airport'?<div

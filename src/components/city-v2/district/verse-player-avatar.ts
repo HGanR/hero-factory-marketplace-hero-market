@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {drivingRig} from './verse-driver-pose';
+import {createWatchRig} from './verse-watch-rig';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {inspectCharacterGlb} from '../../../lib/agents/character-glb';
 
@@ -72,29 +73,45 @@ export async function loadPlayerAvatar(id:string,signal:AbortSignal){
   const mixer=new THREE.AnimationMixer(model),names=gltf.animations.map(a=>a.name);
   let action:THREE.AnimationAction|undefined,motionIndex=-2,driving=false,lastDrive='';
   const driver=drivingRig(model,root);
+  const watch=createWatchRig(model,root);
   return {
    root,
    animated:names.some(n=>/walk|run|jog|sprint/i.test(n)),
    driverSupported:driver.supported,
+   watchSupported:watch.supported,
+   watchFingerSupported:watch.fingerSupported,
+   watchGesture(progress:number){return watch.gesture(progress);},
+   watchOrigin(){return watch.projectionOrigin();},
+   releaseWatch(){watch.restoreGesture();watch.updateAccessory();},
    drive(x:number,z:number,yaw:number,steer:number,cockpit:boolean){
     const signature=[x,z,yaw,steer,cockpit].join(':');
     if(driving&&signature===lastDrive)return false;
-    if(!driving){action?.stop();action=undefined;motionIndex=-2;driving=true;}
-    lastDrive=signature;root.visible=driver.pose(x,z,yaw,steer,cockpit);return true;
+    if(!driving){watch.restoreGesture();action?.stop();action=undefined;motionIndex=-2;driving=true;}
+    lastDrive=signature;root.visible=driver.pose(x,z,yaw,steer,cockpit);watch.updateAccessory();return true;
    },
    pose(x:number,y:number,z:number,yaw:number,motion:Locomotion,dt:number,visible:boolean){
+    watch.restoreGesture();
     if(driving){driver.restore();driving=false;lastDrive='';motionIndex=-2;}
     root.visible=visible;if(!visible)return false;
     root.position.set(x,y,z);root.rotation.y=yaw+Math.PI;
     const index=clipForMotion(names,motion);
     if(index!==motionIndex){
      action?.stop();action=undefined;motionIndex=index;
-     if(index>=0){const nextAction:THREE.AnimationAction=mixer.clipAction(gltf.animations[index]);nextAction.reset().play();action=nextAction;}
+     if(index>=0){const nextAction:THREE.AnimationAction=mixer.clipAction(gltf.animations[index]);nextAction.reset();
+       if(motion==='jump'){
+        nextAction.setLoop(THREE.LoopOnce,1);
+        nextAction.clampWhenFinished=true;
+       }else{
+        nextAction.setLoop(THREE.LoopRepeat,Infinity);
+        nextAction.clampWhenFinished=false;
+       }
+       nextAction.play();action=nextAction;}
     }
     if(action)mixer.update(dt);
+    watch.updateAccessory();
     return true;
    },
-   dispose(){mixer.stopAllAction();mixer.uncacheRoot(model);root.removeFromParent();disposeModel(model);root.clear();}
+   dispose(){watch.dispose();mixer.stopAllAction();mixer.uncacheRoot(model);root.removeFromParent();disposeModel(model);root.clear();}
   };
  }catch(error){disposeModel(model);throw error;}
 }

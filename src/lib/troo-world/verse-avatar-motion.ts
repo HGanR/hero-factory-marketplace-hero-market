@@ -1,9 +1,10 @@
 export const MAX_WALKING_AVATAR_BYTES=20*1024*1024;
 export type AvatarChoice={id:string;name:string;byteLength:number};
-export type Locomotion='idle'|'walk'|'run';
+export type Locomotion='idle'|'walk'|'run'|'jump';
 export function clipForMotion(names:readonly string[],motion:Locomotion){
  const match=(pattern:RegExp)=>names.findIndex(n=>pattern.test(n));
  const idle=match(/idle|stand|breath/i),walk=match(/walk|walking/i),run=match(/run|jog|sprint/i);
+ if(motion==='jump')return match(/jump|leap|(?:^|[^a-z])hop(?:[^a-z]|$)/i);
  return motion==='idle'?idle:motion==='walk'?walk:run>=0?run:walk;
 }
 export function defaultAvatar(items:readonly AvatarChoice[]){
