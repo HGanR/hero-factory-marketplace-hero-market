@@ -2,6 +2,8 @@
 import {crossesTrooIdEntrance,resolveTrooIdReturn} from '../../../lib/troo-world/verse-building-entrance';
 import {useEffect,useRef,useState} from 'react';
 import * as THREE from 'three';
+import {attachTrooGarage,canPlaceTrooGarage,type GarageScene} from './troo-garage-scene';
+import {GARAGE_BOUNDS,GARAGE_ROADS,GARAGE_WALLS,TROO_GARAGE_SITE,garageContains,garageExitPoint} from '../../../lib/troo-world/troo-garage-geometry';
 import {loadPlayerAvatar} from './verse-player-avatar';
 import {createWatchHologram} from './verse-watch-hologram';
 import {initialPedestrianMotion,stepPedestrianMotion} from '../../../lib/troo-world/verse-pedestrian-motion';
@@ -365,10 +367,11 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   let vehicle={...DRIVE_START},inVehicle=false,entering=false,doorUntil=0,lastBlocked=false;
   let patrol:ReturnType<typeof createPatrolController>=null;
   let patrolScene:PatrolScene|undefined;
+  let garageScene:GarageScene|null=null;
   let autoPlan:AutoPlan|null=null,autoProgress:AutoProgress|null=null,autoRequest=0,autoPreparing=false,currentRoute:GPSRoute|null=null;
   let helicopter={...HELICOPTER_START},inFlight=false,flightDoorUntil=0,lastGPS=0,walkingRoof:RoofSurface|undefined;
   let terrain:FlightTerrain=flightTerrain(layout,walkingSolidsWithVehicle(vehicle,layout));const modelHeights:Record<string,number>={},flightFixtures:{minX:number;maxX:number;minZ:number;maxZ:number}[]=[-1,1].flatMap(side=>[-65,-45,-24,-1,20,43,65].map(z=>({minX:side*6.85-.45,maxX:side*6.85+.45,minZ:z-.45,maxZ:z+.45})));
-  const refreshTerrain=()=>{terrain=flightTerrain(layout,[...walkingSolidsWithVehicle(vehicle,layout),...flightFixtures],modelHeights);};
+  const refreshTerrain=()=>{terrain=flightTerrain(layout,[...walkingSolidsWithVehicle(vehicle,layout),...flightFixtures,...(garageScene?[GARAGE_BOUNDS]:[])],modelHeights);if(garageScene)terrain.obstacles.push({...GARAGE_BOUNDS,height:TROO_GARAGE_SITE.roofHeight});};
   let pedestrian=initialPedestrianMotion();
   let pedestrianRunning=false,pedestrianAirborne=false;
   const clearPedestrian=()=>{
@@ -412,11 +415,13 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   };
 
   const memberRoadObstacles=()=>[
+   ...(garageScene?GARAGE_WALLS:[]),
    ...helicopterGroundSolid(helicopter),
    ...patrolSolids()
   ];
 
   const patrolObstacles=()=>[
+   ...(garageScene?[GARAGE_BOUNDS]:[]),
    vehicleFootprint(vehicle),
    ...helicopterGroundSolid(helicopter),
    ...(!inVehicle&&!inFlight&&!walkingRoof&&modeRef.current!=='orbit'
@@ -551,8 +556,9 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    maps=await loadDistrictMaps();
    if(disposed){Object.values(maps).forEach(t=>t.dispose());maps=undefined;return;}
    const districtMaps=maps;world=buildDistrict(scene,districtMaps,namesRef.current,false,false,layout);maps=undefined;
-   const loaded=await attachPopulatedExpansion(scene,abort.signal,message=>{if(!disposed)setProgress(message);},districtMaps,layout);
+   const loaded=await attachPopulatedExpansion(scene,abort.signal,message=>{if(!disposed)setProgress(message);},districtMaps,layout,canPlaceTrooGarage(layout)?GARAGE_ROADS:[]);
    if(disposed){loaded.dispose();return;}expansion=loaded;
+   try{const garage=await attachTrooGarage(scene,layout,abort.signal);if(disposed){garage?.dispose();return;}garageScene=garage;}catch(error){if(disposed)return;console.warn('TROO Garage unavailable:',error);}
    scene.updateMatrixWorld(true);scene.traverse(o=>{if(o instanceof THREE.InstancedMesh&&/TROO expansion street lamp poles|TROO street sign poles/.test(o.name)){const matrix=new THREE.Matrix4(),v=new THREE.Vector3();for(let i=0;i<o.count;i++){o.getMatrixAt(i,matrix);v.setFromMatrixPosition(matrix).applyMatrix4(o.matrixWorld);flightFixtures.push({minX:v.x-.45,maxX:v.x+.45,minZ:v.z-.45,maxZ:v.z+.45});}}if(typeof o.userData.verseAssetId==='string'){const b=new THREE.Box3().setFromObject(o);if(Number.isFinite(b.max.y))modelHeights[o.userData.verseAssetId]=b.max.y;}});refreshTerrain();
    setProgress('Loading the original luxury SUV fleet…');
    const cars=await attachVehicleFleet(scene,abort.signal);if(disposed){cars.dispose();return;}fleet=cars;
@@ -799,7 +805,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
      if(autoPlan&&autoProgress){
       const result=stepAutoDrive(vehicle,autoPlan,autoProgress,dt,memberRoadObstacles());next=result.car;autoProgress=result.state;
       if(result.state.status!=='driving'){const arrived=result.state.status==='arrived';vehicle=next;fleet?.pose(vehicle,dt);autoPlan=null;autoProgress=null;setAutoActive(false);setAutoNotice(arrived?'Destination reached · SUV stopped.':'Autopilot stopped · route obstructed. Take over manually.');if(arrived&&currentRoute){currentRoute={...currentRoute,points:[{x:vehicle.x,z:vehicle.z}],distance:0,instruction:'Arrived · vehicle stopped'};fleet?.navigation(currentRoute);setGps(currentRoute);}else recalc();dirty=true;}
-     }else next=stepVehicle(vehicle,throttle,turn,dt,[],memberRoadObstacles(),boost);
+     }else next=stepVehicle(vehicle,throttle,turn,dt,[],memberRoadObstacles(),boost,garageScene?GARAGE_ROADS:[]);
      const stopped=Boolean(throttle)&&next.x===vehicle.x&&next.z===vehicle.z&&next.speed===0;if(stopped!==lastBlocked){lastBlocked=stopped;setBlocked(stopped);}
      if(next.x!==vehicle.x||next.z!==vehicle.z||next.yaw!==vehicle.yaw||next.speed!==vehicle.speed||next.steer!==vehicle.steer){vehicle=next;fleet?.pose(vehicle,dt);dirty=true;}
      if(gpsRef.current&&time-lastGPS>1000){lastGPS=time;recalc();}
@@ -897,9 +903,9 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
      if(!await confirmOperation()){if(!disposed)setVehicleNotice('Driving requires a current, active and approved member account.');return;}
      if(disposed||!fleet)return;
      await fleet.enter();lastLighting=-Infinity;
-     if(disposed)return;lastAccessCheck=performance.now();inVehicle=true;lookYaw=lookPitch=0;setDriving(true);fleet?.destinations(gpsDestinations(layout,namesRef.current));setVehicleNotice('Drive all connected streets. Steering automatically slows the SUV for tight turns. Sidewalks and building lots remain off limits.');cockpitRef.current=false;setCockpit(false);fleet?.pose(vehicle,0);fleet?.door(true);doorUntil=performance.now()+500;dirty=true;canvas.focus();})().catch(()=>{if(!disposed)setVehicleNotice('Vehicle could not load; walking remains available.');}).finally(()=>{entering=false;if(!disposed)setVehicleBusy(false);});
+     if(disposed)return;lastAccessCheck=performance.now();inVehicle=true;lookYaw=lookPitch=0;setDriving(true);fleet?.destinations(gpsDestinations(layout,namesRef.current));setVehicleNotice(garageScene?'Drive connected streets and TROO Garage near NFT Studio. Park within a marked bay to exit.':'Drive all connected streets. Steering automatically slows the SUV for tight turns. Sidewalks and building lots remain off limits.');cockpitRef.current=false;setCockpit(false);fleet?.pose(vehicle,0);fleet?.door(true);doorUntil=performance.now()+500;dirty=true;canvas.focus();})().catch(()=>{if(!disposed)setVehicleNotice('Vehicle could not load; walking remains available.');}).finally(()=>{entering=false;if(!disposed)setVehicleBusy(false);});
   };
-  leaveCar.current=()=>{if(!inVehicle||entering)return;if(autoPlan||autoPreparing){disengage();return;}const spot=vehicleExit(vehicle,layout,memberRoadObstacles());if(!spot){setVehicleNotice('Stop the vehicle before exiting to a clear sidewalk.');return;}fleet?.door(false);fleet?.exit();inVehicle=false;setDriving(false);gpsRef.current='';pinRef.current=undefined;setPin(undefined);setGpsId('');setGps(null);setAutoNotice('');fleet?.navigation(null);setVehicleNotice('Vehicle parked.');setBlocked(false);position=spot;chooseMode(modeRef.current==='third'?'third':'first');dirty=true;updateUI();};
+  leaveCar.current=()=>{if(!inVehicle||entering)return;if(autoPlan||autoPreparing){disengage();return;}const spot=garageScene&&garageContains(vehicle)?garageExitPoint(vehicle,p=>canWalkVerse(p,walkSolids())):vehicleExit(vehicle,layout,memberRoadObstacles());if(!spot){setVehicleNotice(garageScene&&garageContains(vehicle)?'Stop fully within a marked garage parking bay before exiting.':'Stop the vehicle before exiting to a clear sidewalk.');return;}fleet?.door(false);fleet?.exit();inVehicle=false;setDriving(false);gpsRef.current='';pinRef.current=undefined;setPin(undefined);setGpsId('');setGps(null);setAutoNotice('');fleet?.navigation(null);setVehicleNotice('Vehicle parked.');setBlocked(false);position=spot;chooseMode(modeRef.current==='third'?'third':'first');dirty=true;updateUI();};
   goHeli.current=()=>{if(inVehicle||inFlight||entering)return;refreshTerrain();const spot=helicopterExit(helicopter,terrain.solids,terrain);if(!spot){setFlightNotice('Helicopter is not accessible.');return;}walkingRoof=roofAt(helicopter,terrain);position=spot;setHudTarget('helicopter');setDismissed(null);setFlightNotice(helicopterBoardingMessage(spot,helicopter,canDrive,terrain,walkingRoof?.height??0));yaw=Math.atan2(spot.x-helicopter.x,spot.z-helicopter.z);pitch=0;chooseMode('first');dirty=true;updateUI();host.scrollIntoView({block:'center',behavior:'smooth'});};
   goAircraft.current=()=>{if(inVehicle||inFlight||entering)return;const spot=aircraftViewingPoint(layout,walkSolids());if(!spot){setFlightNotice('No clear path to the airliner viewing apron.');return;}walkingRoof=undefined;position=spot;yaw=spot.yaw;pitch=-.03;chooseMode('first');dirty=true;updateUI();host.scrollIntoView({block:'center',behavior:'smooth'});};
   enterHeli.current=()=>{if(pedestrianAirborne||watchActiveRef.current||inVehicle||inFlight||entering||!heli)return;if(modeRef.current==='orbit'||!canEnterHelicopter(position,helicopter,canDrive,terrain,walkingRoof?.height??0)){setFlightNotice(helicopterBoardingMessage(position,helicopter,canDrive,terrain,walkingRoof?.height??0));return;}
@@ -968,7 +974,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    interiorBuildingRef.current=null;
    setInteriorBuilding(null);
    returnTrooIdRef.current=()=>false;
-   setInteriorOpen(false);autoRequest++;autoStart.current=()=>{};autoStop.current=()=>{};autoPlan=null;autoProgress=null;navOpenRef.current=false;setNavOpen(false);setSettingsOpen(false);setTravelOpen(false);setExpanded(false);setAutoActive(false);setAutoPending(false);setDriving(false);setFlying(false);gpsRef.current='';pinRef.current=undefined;setGpsId('');setGps(null);setPin(undefined);enterCar.current=()=>{};leaveCar.current=()=>{};goCar.current=()=>{};goHeli.current=()=>{};goAircraft.current=()=>{};enterHeli.current=()=>{};leaveHeli.current=()=>{};refreshGPS.current=()=>{};focus.current=()=>{};reset.current=()=>{};wake.current=()=>{};invalidate.current=()=>{};centerLook.current=()=>{};arrive.current=()=>{};cancelAnimationFrame(frame);observer?.disconnect();cleanupInput();resizeGraphics.current=()=>{};engine?.dispose();patrolScene?.dispose();heli?.dispose();fleet?.dispose();expansion?.dispose();world?.dispose();if(maps){Object.values(maps).forEach(t=>t.dispose());maps=undefined;}renderer?.dispose();renderer?.domElement.remove();};
+   setInteriorOpen(false);autoRequest++;autoStart.current=()=>{};autoStop.current=()=>{};autoPlan=null;autoProgress=null;navOpenRef.current=false;setNavOpen(false);setSettingsOpen(false);setTravelOpen(false);setExpanded(false);setAutoActive(false);setAutoPending(false);setDriving(false);setFlying(false);gpsRef.current='';pinRef.current=undefined;setGpsId('');setGps(null);setPin(undefined);enterCar.current=()=>{};leaveCar.current=()=>{};goCar.current=()=>{};goHeli.current=()=>{};goAircraft.current=()=>{};enterHeli.current=()=>{};leaveHeli.current=()=>{};refreshGPS.current=()=>{};focus.current=()=>{};reset.current=()=>{};wake.current=()=>{};invalidate.current=()=>{};centerLook.current=()=>{};arrive.current=()=>{};cancelAnimationFrame(frame);observer?.disconnect();cleanupInput();resizeGraphics.current=()=>{};engine?.dispose();patrolScene?.dispose();garageScene?.dispose();heli?.dispose();fleet?.dispose();expansion?.dispose();world?.dispose();if(maps){Object.values(maps).forEach(t=>t.dispose());maps=undefined;}renderer?.dispose();renderer?.domElement.remove();};
  },[running,canDrive,layout]);
  const activeHud=hudTarget;
  const hudVisible=running&&!interiorOpen&&!loading&&!driving&&!flying&&activeHud!==null&&dismissed!==activeHud;

@@ -42,10 +42,10 @@ export function bodyOverlapsRect(p:OrientedBody,r:Rect){
   Math.abs(dx*c-dz*s)<p.halfWidth+hx*ac+hz*as-eps&&
   Math.abs(dx*s+dz*c)<p.halfLength+hx*as+hz*ac-eps;
 }
-export function roadCoversBody(p:OrientedBody){
+export function roadCoversBody(p:OrientedBody,extraRoads:readonly Rect[]=[]){
  if(![p.x,p.z,p.yaw,p.halfWidth,p.halfLength].every(Number.isFinite)||p.halfWidth<=0||p.halfLength<=0)return false;
  const b=bodyBounds(p);
- const roads=ROAD_RECTS.filter(r=>r.minX<b.maxX&&r.maxX>b.minX&&r.minZ<b.maxZ&&r.maxZ>b.minZ);
+ const roads=(extraRoads.length?[...ROAD_RECTS,...extraRoads]:ROAD_RECTS).filter(r=>r.minX<b.maxX&&r.maxX>b.minX&&r.minZ<b.maxZ&&r.maxZ>b.minZ);
  if(roads.some(r=>b.minX>=r.minX&&b.maxX<=r.maxX&&b.minZ>=r.minZ&&b.maxZ<=r.maxZ))return true;
  const xs=[...new Set([b.minX,b.maxX,...roads.flatMap(r=>[r.minX,r.maxX]).filter(x=>x>b.minX&&x<b.maxX)])].sort((a,b)=>a-b);
  const zs=[...new Set([b.minZ,b.maxZ,...roads.flatMap(r=>[r.minZ,r.maxZ]).filter(z=>z>b.minZ&&z<b.maxZ)])].sort((a,b)=>a-b);

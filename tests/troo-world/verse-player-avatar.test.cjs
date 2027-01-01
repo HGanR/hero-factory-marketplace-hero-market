@@ -106,7 +106,7 @@ test('proximity and occupied vehicle actions delegate to the existing guarded en
  assert.match(w,/quickVehicle==='exit-suv'\)leaveCar\.current\(\)/);
  assert.match(w,/else leaveHeli\.current\(\)/);
  assert.match(w,/if\(!await confirmOperation\(\)\)/);
- assert.match(w,/const spot=vehicleExit\(vehicle,layout/);
+ assert.match(w,/const spot=garageScene&&garageContains\(vehicle\)\?garageExitPoint\(vehicle,p=>canWalkVerse\(p,walkSolids\(\)\)\):vehicleExit\(vehicle,layout,memberRoadObstacles\(\)\)/);
  assert.match(w,/const spot=helicopterExit\(helicopter,terrain.solids,terrain\)/);
  assert.match(w,/aria-label="Directional pad"/);
  assert.match(w,/aria-label="Graphics settings"/);

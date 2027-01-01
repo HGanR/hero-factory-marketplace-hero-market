@@ -235,8 +235,9 @@ function helipadSupport(group:THREE.Group,maps:DistrictMaps){
 }
 /** Street furniture is derived from the same road rectangles as the driving graph.
  * Sign faces are instanced per name, with both sides correctly oriented. */
-export function addStreetFurniture(group:THREE.Group,layout:VerseLayout){
+export function addStreetFurniture(group:THREE.Group,layout:VerseLayout,extraReserved:readonly ReturnType<typeof placementRect>[]=[]){
  const streets=streetDefinitions(),occupied=layout.placements.filter(p=>p.enabled).map(placementRect);
+ occupied.push(...extraReserved);
  const clear=(x:number,z:number)=>x>-204&&x<204&&z>-217&&z<224&&![...ROAD_RECTS,...occupied,...STREET_SOLIDS].some(r=>inside({minX:r.minX-.25,maxX:r.maxX+.25,minZ:r.minZ-.25,maxZ:r.maxZ+.25},{x,z}));
  const posts:number[][]=[],lampPosts:number[][]=[],signs=new Map<string,{street:typeof streets[number];x:number;z:number}[]>();
  const used=new Set<string>();
@@ -614,7 +615,7 @@ export async function loadMemberModel(asset:MemberAsset,signal:AbortSignal,loade
 export async function checkMemberModel(asset:MemberAsset,signal:AbortSignal){const model=await loadMemberModel(asset,signal);resources(model).dispose();}
 /** Load the complete prepared expansion into the same scene BEFORE rendering.
  * Never start a second renderer or silently fall back to an empty district. */
-export async function attachPopulatedExpansion(scene:THREE.Scene,signal:AbortSignal,report:(message:string)=>void,maps:DistrictMaps,layout:VerseLayout):Promise<PreviewSession>{
+export async function attachPopulatedExpansion(scene:THREE.Scene,signal:AbortSignal,report:(message:string)=>void,maps:DistrictMaps,layout:VerseLayout,extraReserved:readonly ReturnType<typeof placementRect>[]=[]):Promise<PreviewSession>{
  const group=new THREE.Group();group.name='TROO-VERSE original asset expansion';
  const models:{model:THREE.Object3D;bounds:ReturnType<typeof placementRect>}[]=[];
  let disposed=false,bytes=0,triangles=0,draws=0,pixels=0;
@@ -655,7 +656,7 @@ export async function attachPopulatedExpansion(scene:THREE.Scene,signal:AbortSig
    try{const model=await loadMemberModel(asset,signal,loader);const root=new THREE.Group();root.name=asset.name;root.userData.verseAssetId=id;root.position.set(parcel.x,0,parcel.z);root.add(model);group.add(root);root.applyMatrix4(placementMatrix(p));models.push({model:root,bounds:placementRect(p)});}
    catch(e){check(signal);const notice=new THREE.Group();notice.position.set(parcel.x,0,parcel.z);airportSign(notice,'Unavailable member model',asset.name,'MODEL TEMPORARILY UNAVAILABLE',0,2,0,8,2);group.add(notice);notice.applyMatrix4(placementMatrix(p));}
   }
-  check(signal);addExpansionTerrain(group,maps,layout);const updateCoast=addCoastalFrontage(group,maps);const updateStreetLightView=addStreetFurniture(group,layout);helipadSupport(group,maps);scene.add(group);
+  check(signal);addExpansionTerrain(group,maps,layout);const updateCoast=addCoastalFrontage(group,maps);const updateStreetLightView=addStreetFurniture(group,layout,extraReserved);helipadSupport(group,maps);scene.add(group);
   const sky=scene.getObjectByName('Atmospheric sky');if(sky)sky.scale.setScalar(4);
   const overviewFog=new THREE.Fog('#dfcbb0',260,700),streetFog=new THREE.Fog('#dfcbb0',118,180);scene.fog=overviewFog;
   report(enabled.length+' original model placements loaded together.');
