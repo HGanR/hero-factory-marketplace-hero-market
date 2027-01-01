@@ -18,6 +18,13 @@ import VerseDepartures from './VerseDepartures';
 import VerseTrooIdInterior from './VerseTrooIdInterior';
 import VerseSmartTrustInterior from './VerseSmartTrustInterior';
 import VerseNftInterior from './VerseNftInterior';
+import VerseStadiumInterior from './VerseStadiumInterior';
+import {
+ crossesVerseStadiumEntrance,
+ resolveVerseStadiumReturn,
+ verseStadiumDoorway,
+ verseStadiumArrival
+} from '../../../lib/troo-world/verse-stadium-interior';
 
 import {
  crossesNftEntrance,
@@ -53,14 +60,14 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
  const [interiorOpen,setInteriorOpen]=useState(false);
  const interiorOpenRef=useRef(false);
  const [interiorBuilding,setInteriorBuilding]=
-   useState<'sovereign'|'smart-trust'|'nft'|null>(null);
+   useState<'sovereign'|'smart-trust'|'nft'|'stadium'|null>(null);
  const interiorBuildingRef=
-   useRef<'sovereign'|'smart-trust'|'nft'|null>(null);
+   useRef<'sovereign'|'smart-trust'|'nft'|'stadium'|null>(null);
  const returnTrooIdRef=useRef<()=>boolean>(()=>false);
  const [interiorExitNotice,setInteriorExitNotice]=useState('');
 
  function openBuildingInterior(
-   building:'sovereign'|'smart-trust'|'nft'
+   building:'sovereign'|'smart-trust'|'nft'|'stadium'
  ){
    if(!findPlacement(layout,building)?.enabled)return;
    if(interiorOpenRef.current)return;
@@ -137,6 +144,34 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
  function enterNft(){
    if(!canEnterNft())return;
    openBuildingInterior('nft');
+ }
+
+ function canEnterStadium(){
+   if(!running||loading||driving||flying||
+      vehicleBusy||mode==='orbit'||
+      interiorOpenRef.current||
+      view.interior?.startsWith('Rooftop'))
+     return false;
+
+   const door=verseStadiumDoorway(layout);
+   if(!door)return false;
+
+   const dx=view.x-door.threshold.x;
+   const dz=view.z-door.threshold.z;
+
+   const forward=dx*door.inward.x+
+     dz*door.inward.z;
+
+   const lateral=-dx*door.inward.z+
+     dz*door.inward.x;
+
+   return forward>=-3&&forward<=.08&&
+     Math.abs(lateral)<=door.halfWidth;
+ }
+
+ function enterStadium(){
+   if(!canEnterStadium())return;
+   openBuildingInterior('stadium');
  }
 
  function enterTrooId(){
@@ -474,6 +509,13 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
        !interiorOpenRef.current&&
        crossesNftEntrance(position,next,layout);
 
+     const crossedStadium=
+       !walkingRoof&&!firstFrame&&
+       !interiorOpenRef.current&&
+       crossesVerseStadiumEntrance(
+         position,next,layout
+       );
+
      position=next;
      dirty=true;
 
@@ -492,6 +534,12 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
      if(crossedNft){
        keys.clear();
        openBuildingInterior('nft');
+       return;
+     }
+
+     if(crossedStadium){
+       keys.clear();
+       openBuildingInterior('stadium');
        return;
      }
     }}}
@@ -530,7 +578,9 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
      ?resolveSmartTrustReturn
      :building==='nft'
        ?resolveNftReturn
-       :resolveTrooIdReturn;
+       :building==='stadium'
+         ?resolveVerseStadiumReturn
+         :resolveTrooIdReturn;
 
    const spot=resolveReturn(
      layout,p=>canWalkVerse(p,solids)
@@ -554,7 +604,11 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   focus.current=(id:string)=>{if(inVehicle||inFlight||entering)return;const p=findPlacement(layout,id);if(!p?.enabled)return;const r=placementRect(p);orbit={yaw:.45,elevation:.72,radius:Math.min(480,Math.max(45,Math.max(r.maxX-r.minX,r.maxZ-r.minZ)*1.6)),x:p.x,z:p.z};chooseMode('orbit');dirty=true;host.scrollIntoView({block:'center',behavior:'smooth'});};
   arrive.current=(id:string)=>{if(inVehicle||inFlight||entering)return;const spot=id==='nft'
     ?nftArrival(layout,p=>canWalkVerse(p,walkSolids()))
-    :assetArrival(id,layout,walkSolids());if(!spot){setVehicleNotice('No clear pedestrian arrival at this building.');return;}walkingRoof=undefined;position={x:spot.x,z:spot.z};setHudTarget(id);setDismissed(null);yaw=spot.yaw;pitch=-.012;chooseMode(id==='nft'&&modeRef.current==='third'?'third':'first');dirty=true;updateUI();canvas.focus();host.scrollIntoView({block:'center',behavior:'smooth'});};
+    :id==='stadium'
+      ?verseStadiumArrival(
+        layout,p=>canWalkVerse(p,walkSolids())
+      )
+      :assetArrival(id,layout,walkSolids());if(!spot){setVehicleNotice('No clear pedestrian arrival at this building.');return;}walkingRoof=undefined;position={x:spot.x,z:spot.z};setHudTarget(id);setDismissed(null);yaw=spot.yaw;pitch=-.012;chooseMode((id==='nft'||id==='stadium')&&modeRef.current==='third'?'third':'first');dirty=true;updateUI();canvas.focus();host.scrollIntoView({block:'center',behavior:'smooth'});};
   window.addEventListener('keydown',down);window.addEventListener('keyup',up);window.addEventListener('blur',blur);document.addEventListener('visibilitychange',blur);canvas.addEventListener('pointerdown',pointerDown);canvas.addEventListener('pointermove',pointerMove);canvas.addEventListener('pointerup',pointerUp);canvas.addEventListener('pointercancel',pointerUp);canvas.addEventListener('lostpointercapture',pointerUp);canvas.addEventListener('webglcontextlost',contextLost);canvas.addEventListener('wheel',wheel,{passive:false});frame=requestAnimationFrame(tick);canvas.focus();updateUI();
   cleanupInput=()=>{window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',blur);document.removeEventListener('visibilitychange',blur);canvas.removeEventListener('pointerdown',pointerDown);canvas.removeEventListener('pointermove',pointerMove);canvas.removeEventListener('pointerup',pointerUp);canvas.removeEventListener('pointercancel',pointerUp);canvas.removeEventListener('lostpointercapture',pointerUp);canvas.removeEventListener('webglcontextlost',contextLost);canvas.removeEventListener('wheel',wheel);};
   }
@@ -757,6 +811,43 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
         Go to entrance
       </button>
     </div>
+    :activeHud==='stadium'?<div
+      className="mt-3 space-y-3"
+      onFocusCapture={()=>held.current.clear()}
+      onPointerDownCapture={()=>held.current.clear()}
+    >
+      <p className="text-sm text-slate-200">
+        Explore the stadium and public spectator areas.
+      </p>
+
+      <button
+        type="button"
+        disabled={!canEnterStadium()}
+        onClick={enterStadium}
+        className="block w-full rounded-xl border border-cyan-300 bg-cyan-300 px-4 py-3 font-bold text-slate-950 disabled:opacity-40"
+      >
+        Enter stadium
+      </button>
+
+      {!canEnterStadium()&&(
+        <p className="text-xs text-cyan-200">
+          Approach the south-facing stadium entrance.
+        </p>
+      )}
+
+      <button
+        type="button"
+        className={btn}
+        onClick={()=>arrive.current('stadium')}
+      >
+        Go to entrance
+      </button>
+
+      <p className="text-xs text-slate-300">
+        Public venue preview. Live events retain
+        their existing admission requirements.
+      </p>
+    </div>
     :SERVICE_ENTRANCES[activeHud!]?<div className="mt-3 space-y-2"><a className="block rounded-xl border border-cyan-200 bg-cyan-300 px-4 py-3 text-center font-bold text-slate-950 hover:bg-white" href={SERVICE_ENTRANCES[activeHud!].href} target={activeHud==='veritas'?'_blank':undefined} rel={activeHud==='veritas'?'noopener noreferrer':undefined}>Enter building · {SERVICE_ENTRANCES[activeHud!].action} →</a><button className={btn} onClick={()=>arrive.current(activeHud!)}>Walk to entrance</button><p className="text-xs text-slate-300">Opens the existing service or showroom; its own access rules still apply.</p></div>:<button className={btn+' mt-3'} onClick={()=>arrive.current(activeHud!)}>Go to building</button>}
     {canEdit&&activeHud!=='helicopter'&&baseAsset(activeHud!)&&<a className="mt-2 block rounded-lg border border-amber-300 px-3 py-2 text-center text-sm font-bold text-amber-200 hover:bg-amber-300/15" href={'/green-terrain?world=troo-verse&building='+encodeURIComponent(activeHud!)}>Move this building</a>}
    </aside>}
@@ -768,7 +859,9 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
           ?'Smart Trust building interior'
           :interiorBuilding==='nft'
             ?'NFT Studio building interior'
-            :'TROO ID building interior'}
+            :interiorBuilding==='stadium'
+              ?'Stadium building interior'
+              :'TROO ID building interior'}
       >
         {interiorBuilding==='smart-trust'?(
           <VerseSmartTrustInterior
@@ -779,6 +872,13 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
           />
         ):interiorBuilding==='nft'?(
           <VerseNftInterior
+            onExit={exitTrooId}
+            exitNotice={interiorExitNotice}
+            avatarId={avatarId}
+            cameraMode={mode==='third'?'third':'first'}
+          />
+        ):interiorBuilding==='stadium'?(
+          <VerseStadiumInterior
             onExit={exitTrooId}
             exitNotice={interiorExitNotice}
             avatarId={avatarId}
