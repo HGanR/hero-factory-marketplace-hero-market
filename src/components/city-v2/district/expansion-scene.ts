@@ -19,10 +19,19 @@ async function readAsset(url:string,signal:AbortSignal,budget:number){
  const buffer=new Uint8Array(size);let at=0;for(const chunk of chunks){buffer.set(chunk,at);at+=chunk.byteLength;}
  return buffer.buffer;
 }
+function textureDimensions(image:unknown){
+ if(!image||typeof image!=='object'||
+    !('width' in image)||!('height' in image)||
+    typeof image.width!=='number'||
+    typeof image.height!=='number')
+  return {w:NaN,h:NaN};
+ return {w:image.width,h:image.height};
+}
+
 function resources(root:THREE.Object3D){
  const geometries=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>(),textures=new Set<THREE.Texture>();
  root.traverse(o=>{if((o as THREE.Mesh).isMesh){const mesh=o as THREE.Mesh;geometries.add(mesh.geometry);for(const m of (Array.isArray(mesh.material)?mesh.material:[mesh.material])){materials.add(m);for(const v of Object.values(m))if(v instanceof THREE.Texture)textures.add(v);}}});
- return {textures,dispose(){for(const g of geometries)g.dispose();for(const m of materials)m.dispose();for(const t of textures){t.dispose();const image=t.image;if(image&&typeof image.close==='function')image.close();}}};
+ return {textures,dispose(){for(const g of geometries)g.dispose();for(const m of materials)m.dispose();for(const t of textures){t.dispose();const image=t.image;if(image&&typeof image==='object'&&'close' in image&&typeof image.close==='function')image.close();}}};
 }
 /** Strengthen the actual authored luminous strips and ceiling fixtures in imported
  * buildings. No bounding-box overlays, no material recoloring, no extra draw calls.
@@ -604,7 +613,7 @@ export async function loadMemberModel(asset:MemberAsset,signal:AbortSignal,loade
  try{
   check(signal);if(gltf.animations.length)throw Error('Member model needs a static world export.');
   model.traverse(o=>{if(o instanceof THREE.Light||o instanceof THREE.Camera)throw Error('Unexpected member scene object.');});
-  let pixels=0;for(const t of resources(model).textures){const w=t.image?.width,h=t.image?.height;if(!Number.isFinite(w)||!Number.isFinite(h)||w<1||h<1||w>2048||h>2048)throw Error('Member model texture exceeds budget.');pixels+=w*h;}
+  let pixels=0;for(const t of resources(model).textures){const {w,h}=textureDimensions(t.image);if(!Number.isFinite(w)||!Number.isFinite(h)||w<1||h<1||w>2048||h>2048)throw Error('Member model texture exceeds budget.');pixels+=w*h;}
   if(pixels>8*1024*1024)throw Error('Member model exceeds texture budget.');
   const b=new THREE.Box3().setFromObject(model),size=b.getSize(new THREE.Vector3()),center=b.getCenter(new THREE.Vector3());
   if(b.isEmpty()||![size.x,size.y,size.z,center.x,center.y,center.z].every(Number.isFinite)||Math.min(size.x,size.y,size.z)<=.001)throw Error('Invalid member model bounds.');
@@ -629,7 +638,7 @@ export async function attachPopulatedExpansion(scene:THREE.Scene,signal:AbortSig
    const info=inspectExpansionGlb(data);bytes+=data.byteLength;triangles+=info.triangles;draws+=info.draws;
    if(bytes>POPULATED_BUDGET.bytes||triangles>POPULATED_BUDGET.triangles||draws>POPULATED_BUDGET.draws)throw Error('Expansion exceeds geometry budget.');
    const gltf=await loader.parseAsync(data,'');const model=gltf.scene;model.userData.verseAssetId=asset.id;group.add(model);check(signal);
-   for(const t of resources(model).textures){const img=t.image,w=img?.width,h=img?.height;if(!Number.isFinite(w)||!Number.isFinite(h)||w<1||h<1||w>512||h>512)throw Error('Expansion texture exceeds dimensions.');pixels+=w*h;}
+   for(const t of resources(model).textures){const {w,h}=textureDimensions(t.image);if(!Number.isFinite(w)||!Number.isFinite(h)||w<1||h<1||w>512||h>512)throw Error('Expansion texture exceeds dimensions.');pixels+=w*h;}
    if(pixels>POPULATED_BUDGET.imagePixels)throw Error('Expansion exceeds texture budget.');
    if(gltf.animations.length)throw Error('Expansion must use static overview models.');
    model.traverse(o=>{if(o instanceof THREE.Light||o instanceof THREE.Camera)throw Error('Unexpected expansion scene object.');});

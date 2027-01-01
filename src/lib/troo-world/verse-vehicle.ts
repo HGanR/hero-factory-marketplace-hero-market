@@ -12,8 +12,19 @@ export const VERSE_PARKED_CARS=PARKED_CARS.map((p,i)=>({x:i===VEHICLE_START_INDE
 export const DRIVE_START:VehicleState={...VERSE_PARKED_CARS[VEHICLE_START_INDEX],yaw:Math.PI,speed:0,steer:0};
 // The supplied DriverSeat marker is (.4,.76,.1), with +Z forward.
 export const SUV_DRIVER_EYE={x:.4,y:1.64,z:-.10,pitch:-.20} as const;
-export function driverCameraPose(p:VehicleState){
- const c=Math.cos(p.yaw),s=Math.sin(p.yaw),eye=SUV_DRIVER_EYE;
+export const IMPERIAL_DRIVER_EYE={
+ x:.40,y:1.35,z:-.35,pitch:-.12
+} as const;
+
+export type DriverEye={
+ x:number;y:number;z:number;pitch:number
+};
+
+export function driverCameraPose(
+ p:VehicleState,
+ eye:DriverEye=SUV_DRIVER_EYE
+){
+ const c=Math.cos(p.yaw),s=Math.sin(p.yaw);
  const x=p.x+eye.x*c+eye.z*s,z=p.z-eye.x*s+eye.z*c,y=eye.y+.02;
  return {x,y,z,targetX:x+8*s,targetY:y+8*eye.pitch,targetZ:z+8*c};
 }

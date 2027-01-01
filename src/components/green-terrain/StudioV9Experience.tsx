@@ -7,15 +7,8 @@ import * as THREE from 'three';
 import StudioReservations,{studioCanUse,useStudioAvailability} from './StudioReservations';
 
 const Workbench=lazy(()=>import('./StudioWorkbench'));
-type Station='keys'|'console'|'booth';
-type Near='reception'|Station|null;
-const STATIONS:{type:Exclude<Near,null>;x:number;y:number;z:number;radius:number}[]=[
- {type:'reception',x:-3.85,y:0,z:-3.25,radius:3},
- {type:'keys',x:4.8,y:4.2,z:4.7,radius:2.6},
- {type:'console',x:-5,y:4.2,z:3.3,radius:2.2},
- {type:'booth',x:-4.62,y:4.2,z:-5.08,radius:1.7},
-];
-const names={reception:'Reception',keys:'Synth & percussion',console:'Production console',booth:'Vocal booth'};
+import {nearestStudioStation,names,type Station,type Near} from '@/lib/troo-world/studio-v9-interactions';
+
 const style={border:'1px solid #78cceb',background:'rgba(10,20,42,.94)',boxShadow:'0 0 22px #785aff55',color:'#eaf4ff',borderRadius:9,padding:'10px 14px',fontFamily:'system-ui, sans-serif',fontSize:13,textAlign:'center' as const};
 const button={background:'#123a50',border:'1px solid #77daec',borderRadius:6,padding:'6px 12px',color:'#d5fbff',fontWeight:600,cursor:'pointer'};
 /** Original physical concierge, anchored behind the actual V9 reception desk. */
@@ -56,9 +49,8 @@ export default function StudioV9Experience({visitorCamera,onPanelChange,onAccess
  useEffect(()=>()=>onPanelChange?.(false),[onPanelChange]);
  useFrame(()=>{
   if(!group.current||openRef.current)return;
-  local.copy(visitorCamera.position);group.current.worldToLocal(local);const floor=local.y-1.7;
-  let closest:Near=null,distance=Infinity;
-  for(const p of STATIONS){const d=Math.hypot(local.x-p.x,local.z-p.z);if(Math.abs(floor-p.y)<.85&&d<p.radius&&d<distance){closest=p.type;distance=d}}
+  local.copy(visitorCamera.position);group.current.worldToLocal(local);
+  const closest=nearestStudioStation(local.x,local.y,local.z);
   if(closest!==nearRef.current){nearRef.current=closest;setNear(closest)}
  });
  useEffect(()=>{const key=(event:KeyboardEvent)=>{const n=nearRef.current;if(event.code==='KeyE'&&!event.repeat&&!openRef.current&&n&&!(event.target instanceof HTMLElement&&(/^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)||event.target.isContentEditable))){event.preventDefault();event.stopImmediatePropagation();if(n==='reception')book();else void enter(n)}};window.addEventListener('keydown',key,true);return()=>window.removeEventListener('keydown',key,true)},[enter,book]);

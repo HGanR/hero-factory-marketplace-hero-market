@@ -1,6 +1,25 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const ts=require('typescript');const fs=require('node:fs');const THREE=require('three');
-function load(path,deps={}){const code=ts.transpileModule(fs.readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;const m={exports:{}};new Function('module','exports','require',code)(m,m.exports,k=>deps[k]??require(k));return m.exports;}
-const layout=load('src/lib/troo-world/district-layout.ts');const expansion=load('src/lib/troo-world/verse-expansion.ts');const placed=load('src/lib/troo-world/verse-layout.ts',{'./district-layout':layout,'./verse-expansion':expansion});const {createDistrictEnvironment,buildDistrict,localDaylight,applyLocalLighting,DISTRICT_MATERIALS,materialUrl,loadDistrictMaps}=load('src/components/city-v2/district/district-scene.ts',{'../../../lib/troo-world/district-layout':layout,'../../../lib/troo-world/verse-layout':placed});
+const path=require('node:path');
+
+require.extensions['.ts']=(module,file)=>{
+ const code=ts.transpileModule(
+  fs.readFileSync(file,'utf8'),
+  {compilerOptions:{
+   module:ts.ModuleKind.CommonJS,
+   target:ts.ScriptTarget.ES2022,
+   esModuleInterop:true
+  }}
+ ).outputText;
+ module._compile(code,file);
+};
+
+function load(file){
+ return require(path.resolve(file));
+}
+const layout=load('src/lib/troo-world/district-layout.ts');
+const expansion=load('src/lib/troo-world/verse-expansion.ts');
+const placed=load('src/lib/troo-world/verse-layout.ts');
+const {createDistrictEnvironment,buildDistrict,localDaylight,applyLocalLighting,DISTRICT_MATERIALS,materialUrl,loadDistrictMaps}=load('src/components/city-v2/district/district-scene.ts');
 test('all eight local original texture assets are present and bounded',()=>{assert.equal(DISTRICT_MATERIALS.length,8);let total=0;for(const name of DISTRICT_MATERIALS){const file='public'+materialUrl(name);const data=fs.readFileSync(file);assert.equal(data.readUInt16BE(0),0xffd8);assert.ok(data.length<160000);total+=data.length;}assert.ok(total<800000);});
 test('district uses bounded batched geometry, individual leaf surfaces and curved car meshes, and releases resources',()=>{const original=global.document;let canvases=0;const drawn=[];const noop=()=>{};const c={fillRect:noop,clearRect:noop,strokeRect:noop,beginPath:noop,moveTo:noop,lineTo:noop,fill:noop,ellipse:noop,fillText:(value)=>drawn.push(value)};global.document={createElement(tag){assert.equal(tag,'canvas');canvases++;return {width:0,height:0,getContext:()=>c};}};try{
 const maps=Object.fromEntries(DISTRICT_MATERIALS.map(name=>{const t=new THREE.Texture({width:512,height:512});t.name=name;return [name,t];}));

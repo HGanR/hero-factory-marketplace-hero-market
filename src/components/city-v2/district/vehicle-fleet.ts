@@ -81,7 +81,7 @@ export function prepareCockpit(model:THREE.Object3D){
  return wheel;
 }
 type GPSDestination={id:string;name:string};
-export type Fleet={enter:()=>Promise<void>;pose:(state:VehicleState,delta:number)=>void;exit:()=>void;door:(open:boolean)=>void;navigation:(route:GPSRoute|null)=>void;destinations:(items:GPSDestination[])=>void;gpsHit:(u:number,v:number)=>string|null;dispose:()=>void};
+export type Fleet={enter:()=>Promise<void>;pose:(state:VehicleState,delta:number)=>void;exit:()=>void;door:(open:boolean)=>void;navigation:(route:GPSRoute|null)=>void;destinations:(items:GPSDestination[])=>void;gpsHit:(u:number,v:number)=>string|null;cockpit?:(enabled:boolean)=>void;gpsScreen:()=>THREE.Object3D|undefined;dispose:()=>void};
 export async function attachVehicleFleet(scene:THREE.Scene,signal:AbortSignal):Promise<Fleet>{
  const root=new THREE.Group();root.name='Original luxury SUV fleet';let disposed=false,rig:THREE.Object3D|undefined,detailLoading=false,screenUpdate:(speed:number)=>void=()=>{},navUpdate:(route:GPSRoute|null)=>void=()=>{},painted:THREE.Object3D[]=[];
  let cockpitWheel:THREE.Group|undefined;let wheelAngle=0,doorOpen=false,lastSpeed=0,navItems:GPSDestination[]=[],navPage=0,menuOpen=true,lastRoute:GPSRoute|null=null,redrawNav=()=>{};const brakes=new Set<THREE.MeshStandardMaterial>();
@@ -124,7 +124,9 @@ export async function attachVehicleFleet(scene:THREE.Scene,signal:AbortSignal):P
   redrawNav=drawNav;navUpdate=(route)=>{if(route&&route.id!==lastRoute?.id)menuOpen=false;lastRoute=route;if(!route)menuOpen=true;drawNav();};navUpdate(null);
   let previous='';return (speed:number)=>{const mph=Math.round(Math.abs(speed)*2.23694),key=(speed<0?'R':'D')+mph;if(previous===key)return;previous=key;ctx.fillStyle='#071923';ctx.fillRect(0,0,512,192);ctx.strokeStyle='#1eaec9';ctx.lineWidth=5;ctx.strokeRect(7,7,498,178);ctx.fillStyle='#c8f9ff';ctx.font='bold 88px sans-serif';ctx.fillText(String(mph).padStart(2,'0'),34,113);ctx.font='bold 25px sans-serif';ctx.fillText('MPH',42,153);ctx.fillStyle='#7eecaf';ctx.fillText(speed<0?'R':'D',420,45);ctx.fillStyle='#d5f6ff';ctx.font='20px sans-serif';ctx.fillText('READY',348,150);texture.needsUpdate=true;};
  }
- return {async enter(){
+ return {
+ gpsScreen(){return rig?.getObjectByName('TROO GPS display');},
+ async enter(){
   if(disposed||detailLoading)return;detailLoading=true;
   try{if(!rig){const model=await readModel(SUV_ROUTE,signal,1500000);if(disposed){disposeGroup(model);throw Error('SUV review closed.');}
    try{model.position.set(DRIVE_START.x,.02,DRIVE_START.z);model.rotation.y=DRIVE_START.yaw;recolor(model,SUV_PALETTES[0]);cockpitWheel=prepareCockpit(model);screenUpdate=dashboard(model);screenUpdate(0);

@@ -152,7 +152,16 @@ test('airborne visitor cannot enter buildings or board vehicles',()=>{
  assert.ok(w.includes('interiorOpenRef.current||pedestrianAirborneRef.current'));
  assert.ok(w.includes('enterCar.current=()=>{if(pedestrianAirborne||'));
  assert.ok(w.includes('enterHeli.current=()=>{if(pedestrianAirborne||'));
- assert.equal((w.match(/!walkingRoof&&!pedestrianAirborne&&/g)||[]).length,5);
+ assert.equal((w.match(/!walkingRoof&&!pedestrianAirborne&&/g)||[]).length,6);
+
+ // Native Recording Studio adds a sixth protected entrance.
+ const recording=w.match(/const crossedRecording=([\s\S]*?);/);
+ assert.ok(recording,'Recording Studio doorway must be connected');
+ assert.ok(recording[1].includes('!walkingRoof&&!pedestrianAirborne&&'));
+ assert.ok(recording[1].includes('!firstFrame'));
+ assert.ok(recording[1].includes('!interiorOpenRef.current'));
+ assert.ok(recording[1].includes('!watchActiveRef.current'));
+ assert.ok(recording[1].includes('crossesRecordingEntrance(position,next,layout)'));
 });
 
 test('mobile sprint and dedicated jump controls remain connected',()=>{

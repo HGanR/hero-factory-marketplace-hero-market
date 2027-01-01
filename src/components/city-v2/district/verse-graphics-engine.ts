@@ -63,7 +63,17 @@ export function createVerseGraphics(renderer:THREE.WebGLRenderer,scene:THREE.Sce
   try{
    const canvas=document.createElement('canvas');canvas.width=canvas.height=256;
    const ctx=canvas.getContext('2d',{willReadFrequently:true});if(!ctx)throw Error('No canvas');
-   ctx.drawImage(map.image,0,0,256,256);
+   const image=map.image;
+   const drawable=
+    (typeof HTMLImageElement!=='undefined'&&image instanceof HTMLImageElement)||
+    (typeof HTMLCanvasElement!=='undefined'&&image instanceof HTMLCanvasElement)||
+    (typeof HTMLVideoElement!=='undefined'&&image instanceof HTMLVideoElement)||
+    (typeof SVGImageElement!=='undefined'&&image instanceof SVGImageElement)||
+    (typeof ImageBitmap!=='undefined'&&image instanceof ImageBitmap)||
+    (typeof OffscreenCanvas!=='undefined'&&image instanceof OffscreenCanvas)||
+    (typeof VideoFrame!=='undefined'&&image instanceof VideoFrame);
+   if(!drawable)throw Error('Unsupported texture image source.');
+   ctx.drawImage(image,0,0,256,256);
    const data=deriveNormalPixels(ctx.getImageData(0,0,256,256).data,256,256);
    result=new THREE.DataTexture(data,256,256);result.name='Derived surface normal · '+map.name;result.wrapS=map.wrapS;result.wrapT=map.wrapT;result.flipY=map.flipY;result.generateMipmaps=true;result.minFilter=THREE.LinearMipmapLinearFilter;result.magFilter=THREE.LinearFilter;result.needsUpdate=true;
   }catch{/* Source assets remain usable if a browser cannot derive a normal map. */}

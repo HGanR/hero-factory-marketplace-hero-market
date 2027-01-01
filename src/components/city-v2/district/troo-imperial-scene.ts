@@ -4,6 +4,8 @@ import {inspectExpansionGlb} from '../../../lib/troo-world/verse-expansion';
 import {TROO_IMPERIAL_MODEL} from '../../../lib/troo-world/troo-garage-geometry';
 import type {VehicleState} from '../../../lib/troo-world/verse-vehicle';
 import type {Fleet} from './vehicle-fleet';
+import {createImperialCockpit} from './troo-imperial-cockpit';
+import {createImperialVisibility} from './troo-imperial-visibility';
 function release(root:THREE.Object3D){
  const geometries=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>(),textures=new Set<THREE.Texture>();
  root.traverse(o=>{if(o instanceof THREE.Mesh){geometries.add(o.geometry);for(const m of(Array.isArray(o.material)?o.material:[o.material])){materials.add(m);for(const t of Object.values(m))if(t instanceof THREE.Texture)textures.add(t);}}});
@@ -35,6 +37,18 @@ export async function attachTrooImperial(scene:THREE.Scene,initial:VehicleState,
    const frontLens=new THREE.Mesh(new THREE.SphereGeometry(.045,8,6),lensMaterial);frontLens.position.z=.025;head.add(frontLens);
    const rearLens=new THREE.Mesh(new THREE.SphereGeometry(.055,8,6),tailMaterial);rearLens.position.z=-.025;tail.add(rearLens);
   }
+  const body=gltf.scene.getObjectByName('Imperial_Body');
+  if(!(body instanceof THREE.Mesh))
+   throw Error('Imperial body mesh unavailable.');
+
+  const cockpit=createImperialCockpit();
+  const visibility=createImperialVisibility(body);
+
+  function setCockpit(enabled:boolean){
+   visibility.setCockpit(enabled);
+   cockpit.setVisible(enabled);
+  }
+  root.add(cockpit.root);
   let disposed=false,wheelAngle=0,lastSpeed=0;
   function pose(state:VehicleState,delta:number){
    if(disposed)return;
@@ -42,8 +56,20 @@ export async function attachTrooImperial(scene:THREE.Scene,initial:VehicleState,
    wheelAngle=(wheelAngle+state.speed*delta/.402)%(2*Math.PI);
    wheels.forEach(({steer,wheel},i)=>{steer.rotation.y=i<2?state.steer:0;wheel.rotation.x=wheelAngle;});
    tailMaterial.emissiveIntensity=Math.abs(state.speed)<Math.abs(lastSpeed)-.01?3:.7;lastSpeed=state.speed;
+   cockpit.pose(state.speed,state.steer);
   }
   pose(initial,0);scene.add(root);
-  return {async enter(){if(disposed||signal.aborted)throw Error('Imperial unavailable.');},pose,exit(){},door(){},navigation(){},destinations(){},gpsHit(){return null;},dispose(){if(!disposed){disposed=true;release(root);}}};
+  return {async enter(){if(disposed||signal.aborted)throw Error('Imperial unavailable.');},pose,exit(){setCockpit(false);},
+   cockpit(enabled:boolean){
+    if(!disposed)setCockpit(enabled);
+   },
+   door(){},
+   navigation(route){cockpit.displays.navigation(route);},
+   destinations(items){cockpit.displays.destinations(items);},
+   gpsScreen(){
+    return cockpit.root.visible?
+     cockpit.root.getObjectByName('TROO GPS display'):undefined;
+   },
+   gpsHit(u,v){return cockpit.displays.gpsHit(u,v);},dispose(){if(!disposed){disposed=true;visibility.dispose();release(root);}}};
  }catch(error){release(root);throw error;}
 }

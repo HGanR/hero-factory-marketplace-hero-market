@@ -41,7 +41,10 @@ test('inactive member cars remain physical obstacles and garage has room for bot
  // Departure starts from the actual bay: reverse out without moving the parked neighbor.
  let car={...imperial};
  for(let i=0;i<30;i++)car=v.stepVehicle(car,-1,0,.05,[],[...g.GARAGE_WALLS,v.vehicleFootprint(parkSUV)],false,g.GARAGE_ROADS);
- assert.ok(car.x>imperial.x+1.5);assert.ok(v.canDriveAt(car,[],[...g.GARAGE_WALLS,v.vehicleFootprint(parkSUV)],g.GARAGE_ROADS));
+ const departure=(car.x-imperial.x)*Math.sin(g.TROO_GARAGE_SITE.yaw)
+  +(car.z-imperial.z)*Math.cos(g.TROO_GARAGE_SITE.yaw);
+ assert.ok(departure>1.5,'Reverse departure must move toward the garage entrance');
+ assert.ok(Math.abs(car.z-imperial.z)<.01,'Straight departure must preserve lane alignment');assert.ok(v.canDriveAt(car,[],[...g.GARAGE_WALLS,v.vehicleFootprint(parkSUV)],g.GARAGE_ROADS));
  assert.deepEqual(parkSUV,g.GARAGE_BAYS[3].pose);
 });
 test('both vehicles use the guarded world entry path and keep independent scene cleanup',()=>{
@@ -50,7 +53,12 @@ test('both vehicles use the guarded world entry path and keep independent scene 
  assert.match(w,/!reachableMemberCar\(memberCarId,vehicle\)/);
  assert.match(w,/suvFleet\?\.dispose\(\);imperialFleet\?\.dispose\(\)/);
  assert.match(w,/if\(garageScene\)\{\s*setProgress\('Preparing the TROO Imperial/);
- assert.match(w,/activeCarId==='suv'&&<button/);
+ assert.doesNotMatch(w,/activeCarId==='suv'&&<button/);
+ assert.match(w,/aria-pressed=\{cockpit\}/);
+ assert.match(w,/cockpitRef\.current=!cockpitRef\.current/);
+ assert.match(w,/fleet\?\.cockpit\?\.\(cockpitRef\.current\)/);
+ assert.match(w,/memberCarId==='imperial'\?IMPERIAL_DRIVER_EYE/);
+ assert.match(w,/fleet\?\.gpsScreen\(\)/);
  assert.match(w,/goCar.current\('imperial'\)/);
 });
 test('exterior garage camera stays inside walls and below the roof',()=>{

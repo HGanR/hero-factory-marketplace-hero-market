@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {inspectExpansionGlb} from '../../../lib/troo-world/verse-expansion';
-import {GARAGE_APRON,GARAGE_BOUNDS,TROO_GARAGE_MODEL,TROO_GARAGE_SITE,garageSiteClear} from '../../../lib/troo-world/troo-garage-geometry';
+import {GARAGE_LOCAL_APRON,TROO_GARAGE_MODEL,TROO_GARAGE_SITE,garageSiteClear} from '../../../lib/troo-world/troo-garage-geometry';
 import {STREET_SOLIDS,placementRect,type VerseLayout} from '../../../lib/troo-world/verse-layout';
 
 export const canPlaceTrooGarage=(layout:VerseLayout)=>garageSiteClear([
@@ -33,8 +33,8 @@ export async function attachTrooGarage(scene:THREE.Scene,layout:VerseLayout,sign
   // Two non-shadow-casting interior lights keep the parking deck legible day and night.
   for(const x of [-10,10]){const light=new THREE.PointLight('#d9e9ff',140,17,2);light.name='TROO Garage interior lighting';light.position.set(x,4.8,-1);root.add(light);}
   // The asphalt street starts at x=192; only span the half-meter physical gap.
-  const gap=192-GARAGE_BOUNDS.maxX;
-  if(gap>0){const deck=new THREE.Mesh(new THREE.BoxGeometry(GARAGE_APRON.maxZ-GARAGE_APRON.minZ,.09,gap),new THREE.MeshStandardMaterial({color:'#454c53',roughness:.85}));deck.name='TROO Garage entrance apron';deck.position.set(0,-.045,10+gap/2);root.add(deck);}
+  const gap=GARAGE_LOCAL_APRON.maxZ-GARAGE_LOCAL_APRON.minZ;
+  if(gap>0){const deck=new THREE.Mesh(new THREE.BoxGeometry(GARAGE_LOCAL_APRON.maxX-GARAGE_LOCAL_APRON.minX,.09,gap),new THREE.MeshStandardMaterial({color:'#454c53',roughness:.85}));deck.name='TROO Garage entrance apron';deck.position.set(0,-.045,10+gap/2);root.add(deck);}
   scene.add(root);return {dispose:()=>release(root)};
  }catch(e){release(root);throw e;}
 }

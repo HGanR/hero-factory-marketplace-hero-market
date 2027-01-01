@@ -10,13 +10,12 @@ export const SERVICE_ENTRANCES:Readonly<Record<string,{href:string;action:string
  'tax':{href:'/for-tax-professionals',action:'Open tax services'},
  'seal-maker':{href:'/seal-maker',action:'Open Seal Maker'},
  'sovereign':{href:'/troo-town?destination=sovereign-id',action:'Enter Sovereign ID showroom'},
- 'recording':{href:'/troo-town?destination=recording-studio',action:'Enter recording showroom'},
  'ai':{href:'/app/agents',action:'Open AI Agent Studio'},
  'center':{href:'/dashboard',action:'Open service dashboard'},
 };
 export const distanceToFootprint=(point:Point,b:Rect)=>Math.hypot(point.x-Math.max(b.minX,Math.min(b.maxX,point.x)),point.z-Math.max(b.minZ,Math.min(b.maxZ,point.z)));
 export function nearbyEntrance(p:Point,layout:VerseLayout){
- return layout.placements.filter(a=>a.enabled&&(a.id==='airport'||SERVICE_ENTRANCES[a.id]))
+ return layout.placements.filter(a=>a.enabled&&(a.id==='airport'||a.id==='recording'||SERVICE_ENTRANCES[a.id]))
  .map(a=>({id:a.id,distance:distanceToFootprint(p,a.id==='airport'?terminalFootprint(layout):placementRect(a))})).filter(a=>a.distance<=5).sort((a,b)=>a.distance-b.distance)[0]?.id??null;
 }
 /** Terminal only, never treat the entire runway as the passenger entrance. */

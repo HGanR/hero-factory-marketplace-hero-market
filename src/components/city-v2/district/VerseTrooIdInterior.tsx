@@ -668,7 +668,7 @@ export default function VerseTrooIdInterior({
           '09 Reception · Brushed platinum'
         ]);
 
-        const hiddenWallParts=[];
+        const hiddenWallParts:string[]=[];
 
         building.traverse(object=>{
           if(featureWallNames.has(object.name)){

@@ -20,14 +20,17 @@ function load(file){
 const g=load(root+'troo-garage-geometry.ts'),v=load(root+'verse-vehicle.ts'),l=load(root+'verse-layout.ts'),nav=load(root+'verse-navigation.ts');
 const city=l.defaultVerseLayout();
 const {GARAGE_BAYS,GARAGE_LOCAL_WALLS,GARAGE_LOCAL_FLOOR,GARAGE_LOCAL_APRON,GARAGE_BOUNDS,GARAGE_APRON,garageWorldPoint,garageLocalPoint,garageSiteClear,parkedGarageBay}=g;
-const nft={minX:145.76,maxX:168.24,minZ:-75.38,maxZ:-50.62};
-test('fixed dimensions, eight bays, unobstructed default NFT site',()=>{
- assert.deepEqual(GARAGE_BOUNDS,{minX:171.5,maxX:191.5,minZ:-83,maxZ:-43});
- assert.equal(GARAGE_APRON.maxX,197);
- assert.ok(garageSiteClear([nft]));
+const trooId={minX:62.7,maxX:93.3,minZ:-21,maxZ:21};
+test('fixed dimensions, eight bays, unobstructed TROO ID district site',()=>{
+ assert.deepEqual(GARAGE_BOUNDS,{minX:50.5,maxX:70.5,minZ:38.5,maxZ:78.5});
+ assert.equal(GARAGE_APRON.minX,42);
+ assert.equal(GARAGE_APRON.maxX,50.5);
+ assert.deepEqual(g.GARAGE_STREET_APPROACH,{x:42,z:58.5});
+ assert.equal(g.TROO_GARAGE_SITE.yaw,-Math.PI/2);
+ assert.ok(garageSiteClear([trooId]));
  assert.ok(garageSiteClear([...l.STREET_SOLIDS,...city.placements.filter(p=>p.enabled).map(l.placementRect)]));
- assert.ok(!garageSiteClear([{minX:177,maxX:189,minZ:-70,maxZ:-60}]));
- assert.ok(!garageSiteClear([{minX:192,maxX:193,minZ:-64,maxZ:-62}]));
+ assert.ok(!garageSiteClear([{minX:55,maxX:65,minZ:52,maxZ:62}]));
+ assert.ok(!garageSiteClear([{minX:44,maxX:46,minZ:57,maxZ:60}]));
  assert.equal(new Set(GARAGE_BAYS.map(b=>b.id)).size,8);
  for(const b of GARAGE_BAYS){
   const roundtrip=garageLocalPoint(garageWorldPoint(b.local));assert.ok(Math.hypot(roundtrip.x-b.local.x,roundtrip.z-b.local.z)<1e-9);
@@ -38,7 +41,7 @@ test('fixed dimensions, eight bays, unobstructed default NFT site',()=>{
  }
 });
 // Same SAT body-vs-rect/road-union semantics as verse-navigation.ts, in local coordinates.
-const rects=[GARAGE_LOCAL_FLOOR,GARAGE_LOCAL_APRON,{minX:-155,maxX:155,minZ:10.5,maxZ:20.5}];
+const rects=[GARAGE_LOCAL_FLOOR,GARAGE_LOCAL_APRON,{minX:-155,maxX:155,minZ:13.5,maxZ:23.5}];
 const W=1.27,L=3.02,eps=1e-8;
 function hits(p,r) {
  const c=Math.cos(p.yaw),s=Math.sin(p.yaw),dx=(r.minX+r.maxX)/2-p.x,dz=(r.minZ+r.maxZ)/2-p.z,hx=(r.maxX-r.minX)/2,hz=(r.maxZ-r.minZ)/2,ac=Math.abs(c),as=Math.abs(s);
@@ -58,9 +61,9 @@ function safe(p){
 const R=1/.28; // same min turn radius as existing precise autopilot
 function advance(p,d,k){const yaw=p.yaw+d*k;return Math.abs(k)<1e-8?{x:p.x+d*Math.sin(p.yaw),z:p.z+d*Math.cos(p.yaw),yaw}:{x:p.x+(Math.cos(p.yaw)-Math.cos(yaw))/k,z:p.z+(Math.sin(yaw)-Math.sin(p.yaw))/k,yaw};}
 function pathTo(b){
- const dir=Math.sign(b.local.x),a=Math.abs(b.local.x),ps=[{x:-R,z:15.5,yaw:Math.PI/2}];
+ const dir=Math.sign(b.local.x),a=Math.abs(b.local.x),ps=[{x:-R,z:18.5,yaw:Math.PI/2}];
  function drive(distance,curvature=0){const p=ps.at(-1),n=Math.max(1,Math.ceil(Math.abs(distance)/.06));for(let i=1;i<=n;i++)ps.push(advance(p,distance*i/n,curvature));}
- drive(R*Math.PI/2,1/R); // turn off the real East Perimeter Road
+ drive(R*Math.PI/2,1/R); // turn off East Meridian Avenue
  if(a<=2*R){const theta=Math.acos(1-a/(2*R)),length=2*R*Math.sin(theta),start=1.0+length;
   drive(ps.at(-1).z-start);drive(R*theta,-dir/R);drive(R*theta,dir/R);
  }else{const start=7.25;drive(ps.at(-1).z-start);drive(R*Math.PI/2,-dir/R);drive(a-2*R);drive(R*Math.PI/2,dir/R);}
@@ -71,12 +74,12 @@ for(const b of GARAGE_BAYS)test('continuous road-to-bay and reverse departure '+
  const ps=pathTo(b);
  for(const p of ps){
   assert.ok(safe(p),'unsafe local pose '+JSON.stringify(p));
-  assert.ok(v.canDriveAt({...garageWorldPoint(p),yaw:p.yaw+Math.PI/2,speed:0,steer:0},[],g.GARAGE_WALLS,g.GARAGE_ROADS),'actual world engine rejected '+JSON.stringify(p));
+  assert.ok(v.canDriveAt({...garageWorldPoint(p),yaw:p.yaw+g.TROO_GARAGE_SITE.yaw,speed:0,steer:0},[],g.GARAGE_WALLS,g.GARAGE_ROADS),'actual world engine rejected '+JSON.stringify(p));
  }
  const end=ps.at(-1);assert.ok(Math.hypot(end.x-b.local.x,end.z-b.local.z)<1e-6);
- assert.equal(parkedGarageBay({...garageWorldPoint(end),yaw:end.yaw+Math.PI/2,speed:0,steer:0}).id,b.id);
+ assert.equal(parkedGarageBay({...garageWorldPoint(end),yaw:end.yaw+g.TROO_GARAGE_SITE.yaw,speed:0,steer:0}).id,b.id);
  // Same physically checked poses in reverse gear for departure.
- for(const p of ps.slice().reverse())assert.ok(v.canDriveAt({...garageWorldPoint(p),yaw:p.yaw+Math.PI/2,speed:0,steer:0},[],g.GARAGE_WALLS,g.GARAGE_ROADS));
+ for(const p of ps.slice().reverse())assert.ok(v.canDriveAt({...garageWorldPoint(p),yaw:p.yaw+g.TROO_GARAGE_SITE.yaw,speed:0,steer:0},[],g.GARAGE_WALLS,g.GARAGE_ROADS));
  const exit=g.garageExitPoint(b.pose,p=>nav.canWalkVerse(p,[...v.walkingSolidsWithVehicle(b.pose,city),...g.GARAGE_WALLS]));assert.ok(exit);
  assert.ok(v.canEnterVehicle(exit,b.pose,true));assert.equal(v.canEnterVehicle(exit,b.pose,false),false);
 });
@@ -87,13 +90,13 @@ test('rejects wall penetration, off-pavement and through-wall travel',()=>{
 });
 
 test('member-only extra pavement, no invalid parking exit, existing road defaults unchanged',()=>{
- const p={...garageWorldPoint({x:0,z:7}),yaw:-Math.PI/2,speed:0,steer:0};
+ const p={...garageWorldPoint({x:0,z:7}),yaw:Math.PI/2,speed:0,steer:0};
  assert.equal(v.canDriveAt(p),false);assert.equal(v.canDriveAt(p,[],g.GARAGE_WALLS,g.GARAGE_ROADS),true);
  assert.equal(g.garageExitPoint(p,()=>true),null);
  assert.ok(v.canDriveAt(v.DRIVE_START));
  let car=p;
  for(let i=0;i<20;i++){car=v.stepVehicle(car,1,0,.05,[],g.GARAGE_WALLS,true,g.GARAGE_ROADS);assert.ok(car.speed<=3+1e-9);}
- assert.ok(car.x<p.x-1);
+ assert.ok(car.x>p.x+1);
  assert.ok(v.canDriveAt(car,[],g.GARAGE_WALLS,g.GARAGE_ROADS));
 });
 test('bounded self-contained models, emissive garage and four Imperial wheel pivots',()=>{
@@ -112,7 +115,7 @@ test('SUV and Imperial can share the garage and depart independently',()=>{
  const imperial=GARAGE_BAYS[7].pose,suv=GARAGE_BAYS[3].pose;
  for(const [destination,parked] of [[GARAGE_BAYS[3],imperial],[GARAGE_BAYS[7],suv]]){
   const obstacles=[...g.GARAGE_WALLS,v.vehicleFootprint(parked)];
-  const poses=pathTo(destination).map(p=>({...garageWorldPoint(p),yaw:p.yaw+Math.PI/2,speed:0,steer:0}));
+  const poses=pathTo(destination).map(p=>({...garageWorldPoint(p),yaw:p.yaw+g.TROO_GARAGE_SITE.yaw,speed:0,steer:0}));
   for(const p of poses)assert.ok(v.canDriveAt(p,[],obstacles,g.GARAGE_ROADS),'blocked two-car path '+JSON.stringify(p));
   for(const p of poses.reverse())assert.ok(v.canDriveAt(p,[],obstacles,g.GARAGE_ROADS));
  }
@@ -144,6 +147,6 @@ test('garage marker and controls are connected to the actual runtime status',()=
  assert.match(runtime,/Go to Imperial/);
  assert.match(runtime,/<VerseNavHud[^>]* garage=\{garageMap\}/);
  assert.match(runtime,/<VerseLayoutMap[^>]* garage=\{garageMap\}/);
- assert.match(atlas,/TROO Garage near NFT Studio/);
+ assert.match(atlas,/TROO Garage near TROO ID/);
  assert.match(hud,/<VerseLayoutMap atlas[^>]* garage=\{p.garage\}/);
 });
