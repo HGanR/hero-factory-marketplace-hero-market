@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import * as THREE from 'three';
+import {loadPlayerAvatar,defaultAvatar,MAX_WALKING_AVATAR_BYTES,type AvatarChoice} from './verse-player-avatar';
 import {ChevronUp,ChevronDown,ChevronLeft,ChevronRight,Plus,Minus,Settings} from 'lucide-react';
 import VerseGraphicsPanel from './VerseGraphicsPanel';
 import VerseNavHud from './VerseNavHud';
@@ -70,6 +71,29 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
  const [mode,setMode]=useState<CameraMode>('orbit'),[names,setNames]=useState<BuildingNames>(defaultNames),[selected,setSelected]=useState('troo-exchange'),[editName,setEditName]=useState('TROO EXCHANGE'),[planNotice,setPlanNotice]=useState(''),[ready,setReady]=useState(false),[importing,setImporting]=useState(false);
  const [driving,setDriving]=useState(false),[vehicleBusy,setVehicleBusy]=useState(false),[vehicleNotice,setVehicleNotice]=useState(''),[car,setCar]=useState<VehicleState>(DRIVE_START),[cockpit,setCockpit]=useState(false),[blocked,setBlocked]=useState(false);
  const [timeLabel,setTimeLabel]=useState('Local time');
+ const [avatarChoices,setAvatarChoices]=useState<AvatarChoice[]>([]),[avatarId,setAvatarId]=useState(''),[avatarCatalogNotice,setAvatarCatalogNotice]=useState(''),[avatarNotice,setAvatarNotice]=useState('');
+ const avatarChoiceRef=useRef(''),avatarCatalogLoaded=useRef(false);
+ function chooseAvatar(id:string){avatarChoiceRef.current=id;setAvatarId(id);setAvatarNotice('');held.current.clear();wake.current();}
+ useEffect(()=>{
+  if((mode!=='third'&&!travelOpen)||avatarCatalogLoaded.current)return;
+  const controller=new AbortController();
+  setAvatarCatalogNotice('Looking for your Agency characters…');
+  void (async()=>{
+   try{
+    const response=await fetch('/api/troo-world/avatar-catalog',{credentials:'same-origin',cache:'no-store',signal:controller.signal});
+    if(controller.signal.aborted)return;
+    if(!response.ok){avatarCatalogLoaded.current=true;setAvatarCatalogNotice(response.status===401?'Sign in to use your Agency character.':response.status===403?'Your account does not have character access.':'Saved characters are currently unavailable.');return;}
+    const data=await response.json();
+    if(controller.signal.aborted)return;
+    if(!Array.isArray(data.items))throw Error('Invalid catalog');
+    const items:AvatarChoice[]=data.items.filter((v:AvatarChoice)=>typeof v?.id==='string'&&typeof v.name==='string'&&Number.isSafeInteger(v.byteLength)&&v.byteLength>0);
+    avatarCatalogLoaded.current=true;setAvatarChoices(items);
+    const initial=defaultAvatar(items);if(initial&&!avatarChoiceRef.current){avatarChoiceRef.current=initial;setAvatarId(initial);wake.current();}
+    setAvatarCatalogNotice(items.length?'':'No finalized characters found in Your Agents.');
+   }catch{if(!controller.signal.aborted)setAvatarCatalogNotice('Character catalog could not load. Reopen Travel to retry.');}
+  })();
+  return()=>controller.abort();
+ },[mode,travelOpen]);
  const [graphics,setGraphics]=useState<GraphicsSettings>(()=>graphicsPreset('balanced')),[graphicsNotice,setGraphicsNotice]=useState('');
  const graphicsRef=useRef<GraphicsSettings>(graphics),resizeGraphics=useRef<()=>void>(()=>{});
  const [settingsOpen,setSettingsOpen]=useState(false),[travelOpen,setTravelOpen]=useState(false),[expanded,setExpanded]=useState(false);
@@ -184,6 +208,29 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    }).catch(()=>{if(!disposed&&request===autoRequest){autoPreparing=false;setAutoPending(false);setAutoNotice('Unable to engage autopilot. Manual driving remains available.');}});
   };
   const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(64,1,.12,1000);camera.rotation.order='YXZ';
+  let avatar:Awaited<ReturnType<typeof loadPlayerAvatar>>|undefined,requestedAvatar='',avatarAbort:AbortController|undefined;
+  function syncAvatar(visible:boolean,dt:number,before:{x:number;z:number}){
+   const selected=avatarChoiceRef.current;
+   if(requestedAvatar&&selected!==requestedAvatar){avatarAbort?.abort();avatar?.dispose();avatar=undefined;requestedAvatar='';dirty=true;}
+   if(visible&&selected&&selected!==requestedAvatar){
+    requestedAvatar=selected;
+    const controller=new AbortController();avatarAbort=controller;
+    setAvatarNotice('Restoring selected Agency character…');
+    void loadPlayerAvatar(selected,controller.signal).then(model=>{
+     if(disposed||controller.signal.aborted||avatarChoiceRef.current!==selected){model.dispose();return;}
+     avatar=model;scene.add(model.root);dirty=true;
+     setAvatarNotice(model.animated?'Character loaded.':'Character loaded; locomotion clips were not found.');
+    }).catch(error=>{if(!disposed&&!controller.signal.aborted){setAvatarNotice(error instanceof Error?error.message:'Character could not load.');dirty=true;}});
+   }
+   if(avatar){
+    const show=visible&&selected===requestedAvatar;
+    if(!show){if(avatar.root.visible){avatar.root.visible=false;dirty=true;}return;}
+    const moving=Math.hypot(position.x-before.x,position.z-before.z)>.0001;
+    const heading=moving?Math.atan2(-(position.x-before.x),-(position.z-before.z)):yaw;
+    const motion=moving?(keys.has('shift')?'run':'walk'):'idle';
+    if(avatar.pose(position.x,walkingElevation(position),position.z,heading,motion,dt,true))dirty=true;
+   }
+  }
   const updateUI=()=>{setFlightStatus(flightMessage(helicopter,terrain));setBoardable(canEnterHelicopter(position,helicopter,canDrive,terrain,walkingRoof?.height??0));setNearTarget(!inVehicle&&!inFlight&&modeRef.current!=='orbit'?(canEnterHelicopter(position,helicopter,true,terrain,walkingRoof?.height??0)?'helicopter':nearbyEntrance(position,layout)):null);setCar({...vehicle});setAircraft({...helicopter});const b=BLOCKS.find(b=>{if(!b.interior)return false;const p=findPlacement(layout,b.id),r=placementRect(p);return p.enabled&&position.x>r.minX+.35&&position.x<r.maxX-.35&&position.z>r.minZ+.35&&position.z<r.maxZ-.35;});setView(inFlight?{x:helicopter.x,z:helicopter.z,heading:helicopter.yaw+Math.PI,interior:null}:inVehicle?{x:vehicle.x,z:vehicle.z,heading:vehicle.yaw+Math.PI,interior:null}:{x:position.x,z:position.z,heading:yaw,interior:walkingRoof?'Rooftop · '+baseAsset(walkingRoof.id)?.name:b?buildingName(b,namesRef.current):null});};
   const render=()=>{if(disposed||!renderer||interiorOpenRef.current)return;
    if(inFlight){
@@ -272,6 +319,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    }
    if(time-lastLighting>=10000){lastLighting=time;const now=new Date(),lighting=applyLocalLighting(scene,now);horizon=lighting.horizon;daylight=lighting.day;try{engine?.configure(graphicsRef.current,daylight);}catch{fail('Graphics settings could not initialize. Switch to Mobile before reopening.',true);return;}setTimeLabel(lighting.phase+' · '+now.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}));dirty=true;}
    if(time-lastRender<1000/GRAPHICS_BUDGETS[graphicsRef.current.profile].fps-1)return;const dt=Math.min(.06,(time-lastRender)/1000);lastRender=time;
+   const avatarBefore={...position};
    if(inFlight){
     if(flightDoorUntil&&time>=flightDoorUntil){flightDoorUntil=0;heli?.door(false);}
     if(!flightDoorUntil){
@@ -295,6 +343,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    }else if(!entering&&modeRef.current==='orbit'){const zoom=Number(keys.has('f'))-Number(keys.has('r'));if(zoom){orbit.radius=THREE.MathUtils.clamp(orbit.radius+zoom*dt*100,24,620);dirty=true;}const turn=Number(keys.has('arrowleft'))-Number(keys.has('arrowright'));if(turn){orbit.yaw+=turn*dt*1.25;dirty=true;}}else if(!entering&&modeRef.current!=='orbit'){const left=Number(keys.has('q')||keys.has('arrowleft')),right=Number(keys.has('e')||keys.has('arrowright'));if(left!==right){yaw+=(left-right)*dt*1.55;dirty=true;}
    const f=Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'));const s=Number(keys.has('d'))-Number(keys.has('a'));
    if(f||s){const length=Math.hypot(f,s),speed=WALK_SPEED*(keys.has('shift')?1.65:1)*dt;const dx=(-Math.sin(yaw)*f+Math.cos(yaw)*s)/length*speed,dz=(-Math.cos(yaw)*f-Math.sin(yaw)*s)/length*speed;const next=walkingRoof?(canWalk({x:position.x+dx,z:position.z+dz})?{x:position.x+dx,z:position.z+dz}:position):moveVerseWalker(position,dx,dz,walkSolids());if(next.x!==position.x||next.z!==position.z){position=next;dirty=true;}}}
+   syncAvatar(!inFlight&&!inVehicle&&!entering&&modeRef.current==='third',dt,avatarBefore);
    const stadium=findPlacement(layout,'stadium');if(stadium?.enabled&&!inFlight&&!inVehicle&&modeRef.current!=='orbit'&&Math.hypot(position.x-stadium.x,position.z-stadium.z)<75)dirty=true;
    if(dirty){try{render();if(renderer?.getContext().isContextLost()){fail('Graphics context lost. Use the city map or retry in Mobile mode.',true);return;}if(firstFrame&&!entryFailed){firstFrame=false;if(autoEnter)finishVerseEntry(entryStorage());setLoading(false);}}catch{fail('3D rendering stopped. Use the city map or retry in Mobile mode.',true);return;}if(time-lastUI>100){updateUI();lastUI=time;}}
   };
@@ -323,7 +372,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   cleanupInput=()=>{window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',blur);document.removeEventListener('visibilitychange',blur);canvas.removeEventListener('pointerdown',pointerDown);canvas.removeEventListener('pointermove',pointerMove);canvas.removeEventListener('pointerup',pointerUp);canvas.removeEventListener('pointercancel',pointerUp);canvas.removeEventListener('lostpointercapture',pointerUp);canvas.removeEventListener('webglcontextlost',contextLost);canvas.removeEventListener('wheel',wheel);};
   }
   void start().catch(()=>fail('Could not initialize the city graphics. Use the city map or try Mobile mode.',true));
-  return()=>{disposed=true;abort.abort();keys.clear();
+  return()=>{disposed=true;abort.abort();avatarAbort?.abort();avatar?.dispose();keys.clear();
    interiorOpenRef.current=false;
    setInteriorOpen(false);autoRequest++;autoStart.current=()=>{};autoStop.current=()=>{};autoPlan=null;autoProgress=null;navOpenRef.current=false;setNavOpen(false);setSettingsOpen(false);setTravelOpen(false);setExpanded(false);setAutoActive(false);setAutoPending(false);setDriving(false);setFlying(false);gpsRef.current='';pinRef.current=undefined;setGpsId('');setGps(null);setPin(undefined);enterCar.current=()=>{};leaveCar.current=()=>{};goCar.current=()=>{};goHeli.current=()=>{};goAircraft.current=()=>{};enterHeli.current=()=>{};leaveHeli.current=()=>{};refreshGPS.current=()=>{};focus.current=()=>{};reset.current=()=>{};wake.current=()=>{};invalidate.current=()=>{};centerLook.current=()=>{};arrive.current=()=>{};cancelAnimationFrame(frame);observer?.disconnect();cleanupInput();resizeGraphics.current=()=>{};engine?.dispose();heli?.dispose();fleet?.dispose();expansion?.dispose();world?.dispose();if(maps){Object.values(maps).forEach(t=>t.dispose());maps=undefined;}renderer?.dispose();renderer?.domElement.remove();};
  },[running,canDrive,layout]);
@@ -342,7 +391,13 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
     {canEdit&&<a href="/green-terrain?world=troo-verse" className="block rounded-xl border border-amber-300 bg-amber-300 px-4 py-3 text-center font-bold text-slate-950 shadow-[0_0_20px_rgba(253,224,71,.28)]">Move / add buildings · Open World Editor →</a>}
     <p className="text-xs text-slate-400">{publishedLayout?'Showing the published city layout.':'Showing the available city layout.'} Existing service operations and member ownership remain in original TROO Town.</p>
    </div>;
- const travelPanel=<div className="space-y-2">  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700 bg-[#101d29] p-3"><div className="flex flex-wrap gap-2">{([['orbit','Orbit'],['first','First person'],['third','Third-person camera']] as const).map(([value,label])=><button key={value} className={`${btn} ${mode===value?'border-cyan-300 bg-cyan-950 text-cyan-100':''}`} aria-pressed={mode===value} disabled={driving||flying||vehicleBusy} onClick={()=>chooseMode(value)}>{label}</button>)}</div><p className="text-xs text-slate-300">{mode==='orbit'?'Entire city · drag to orbit · scroll to zoom':mode==='third'?'City follow camera · character model pending':'Walk the expanded city at human eye level'}</p></div>
+ const travelPanel=<div className="space-y-2">  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700 bg-[#101d29] p-3"><div className="flex flex-wrap gap-2">{([['orbit','Orbit'],['first','First person'],['third','Third-person camera']] as const).map(([value,label])=><button key={value} className={`${btn} ${mode===value?'border-cyan-300 bg-cyan-950 text-cyan-100':''}`} aria-pressed={mode===value} disabled={driving||flying||vehicleBusy} onClick={()=>chooseMode(value)}>{label}</button>)}</div><p className="text-xs text-slate-300">{mode==='orbit'?'Entire city · drag to orbit · scroll to zoom':mode==='third'?'City follow camera · your selected Agency character':'Walk the expanded city at human eye level'}</p></div>
+  {!driving&&!flying&&<section className="rounded-xl border border-violet-400/40 bg-[#102338]/90 p-3 space-y-2">
+   <label className="block text-sm font-semibold text-cyan-100">Your Agency avatar<select className="mt-1 w-full rounded-lg border border-cyan-700 bg-[#081522] p-2 text-slate-100" value={avatarId} onChange={e=>chooseAvatar(e.target.value)}><option value="">No character selected</option>{avatarChoices.map(a=><option key={a.id} value={a.id} disabled={a.byteLength>MAX_WALKING_AVATAR_BYTES}>{a.name}{a.byteLength>MAX_WALKING_AVATAR_BYTES?' (too large for city)':''}</option>)}</select></label>
+   {avatarCatalogNotice&&<p role="status" className="text-xs text-slate-300">{avatarCatalogNotice}</p>}
+   {avatarNotice&&<p role="status" className="text-xs text-cyan-200">{avatarNotice}</p>}
+   {avatarId&&mode!=='third'&&<p className="text-xs text-slate-300">Choose Third-person camera to see this character.</p>}
+  </section>}
   {running&&!loading&&!driving&&!flying&&<section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cyan-700/70 bg-[#10232c] p-3"><div><strong>TROO Airport</strong><p className="text-xs text-slate-300">Open pedestrian apron · aircraft viewing for all visitors · operating vehicles for approved members only</p></div><div className="flex flex-wrap gap-2"><button className={btn} disabled={vehicleBusy||!findPlacement(layout,'airport').enabled} onClick={()=>arrive.current('airport')}>Terminal</button><button className={btn} disabled={vehicleBusy||!findPlacement(layout,'airport').enabled} onClick={()=>goAircraft.current()}>View airplane</button><button className={btn} disabled={vehicleBusy} onClick={()=>goHeli.current()}>View helicopter</button></div></section>}
   {running&&!loading&&<section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cyan-800/60 bg-[#101d29] p-3"><div><strong>Luxury SUV fleet</strong><p className="text-xs text-slate-300">{canDrive?'Approved member driving · connected city streets':'Visitors may walk and view vehicles. Driving requires sign-in and an active, approved member account.'}</p>{!canDrive&&<a href="/?auth=login&returnTo=%2Ftroo-verse" className="mt-1 inline-block text-sm font-semibold text-cyan-200 underline">Sign in to drive</a>}{vehicleNotice&&<p role="status" className="mt-1 text-xs text-cyan-200">{vehicleNotice}</p>}</div><div className="flex flex-wrap gap-2">{driving?<><button className={btn} onClick={()=>{cockpitRef.current=!cockpitRef.current;setCockpit(cockpitRef.current);wake.current();}}>{cockpit?'Exterior camera':'Cockpit camera'}</button><button className={btn} onClick={()=>leaveCar.current()}>Exit vehicle</button></>:<><button className={btn} disabled={vehicleBusy||flying} onClick={()=>{closePanels();goCar.current();}}>Go to SUV</button><button className={btn} disabled={flying||vehicleBusy||mode==='orbit'||!canEnterVehicle(view,car,canDrive)} onClick={()=>{closePanels();enterCar.current();}}>{vehicleBusy?'Loading SUV…':'Enter SUV'}</button></>}</div></section>}
   {running&&!loading&&driving&&<section className="rounded-xl border border-cyan-500/70 bg-[#10232c] p-3"><div className="flex items-center justify-between gap-3"><div><h2 className="font-semibold text-cyan-100">SUV · TROO GPS</h2><p className="text-xs text-slate-300">Choose a building, airport terminal or helicopter helipad here or on the cockpit display. Select the dashboard display to open the map.</p></div><button className={btn} disabled={!gpsId} onClick={()=>{selectDestination('');wake.current();}}>Clear route</button></div><div className="mt-2 flex flex-wrap gap-2"><button className={btn} onClick={openNavigation}>Open navigation map</button>{autoActive||autoPending?<button className="rounded-lg border border-amber-300 px-3 py-2 text-sm font-bold text-amber-100" onClick={()=>autoStop.current()}>Stop autopilot</button>:<button className="rounded-lg bg-cyan-300 px-3 py-2 text-sm font-bold text-slate-950 disabled:opacity-40" disabled={!gps||Math.abs(car.speed)>.3} onClick={()=>autoStart.current()}>Engage autopilot</button>}</div>{autoNotice&&<p role="status" className="mt-2 text-sm text-cyan-200">{autoNotice}</p>}<label className="mt-2 block text-sm">Destination<select className="mt-1 w-full rounded-lg border border-cyan-800 bg-[#06141e] p-2 text-cyan-100" value={gpsId} onChange={e=>{if(e.target.value!==MAP_PIN_DESTINATION)selectDestination(e.target.value);wake.current();}}><option value="">Choose a destination</option>{gpsId===MAP_PIN_DESTINATION&&<option value={MAP_PIN_DESTINATION}>Selected map pin</option>}{gpsDestinations(layout,names).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>{gps?<div className="mt-2 flex flex-wrap items-center justify-between gap-2"><strong className="text-lg text-[#89f7cf]">{gps.instruction}</strong><span className="text-sm">{Math.round(gps.distance)} m · {gps.name}</span></div>:gpsId?<p className="mt-2 text-sm text-amber-200">No clear route from this position. Return to the road.</p>:null}</section>}
