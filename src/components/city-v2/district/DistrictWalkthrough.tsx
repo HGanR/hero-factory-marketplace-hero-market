@@ -72,6 +72,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
  const [mode,setMode]=useState<CameraMode>('orbit'),[names,setNames]=useState<BuildingNames>(defaultNames),[selected,setSelected]=useState('troo-exchange'),[editName,setEditName]=useState('TROO EXCHANGE'),[planNotice,setPlanNotice]=useState(''),[ready,setReady]=useState(false),[importing,setImporting]=useState(false);
  const [driving,setDriving]=useState(false),[vehicleBusy,setVehicleBusy]=useState(false),[vehicleNotice,setVehicleNotice]=useState(''),[car,setCar]=useState<VehicleState>(DRIVE_START),[cockpit,setCockpit]=useState(false),[blocked,setBlocked]=useState(false);
  const [timeLabel,setTimeLabel]=useState('Local time');
+ const [settingsOpen,setSettingsOpen]=useState(false),[travelOpen,setTravelOpen]=useState(false),[expanded,setExpanded]=useState(false);
  const [avatarChoices,setAvatarChoices]=useState<AvatarChoice[]>([]),[avatarId,setAvatarId]=useState(''),[avatarCatalogNotice,setAvatarCatalogNotice]=useState(''),[avatarNotice,setAvatarNotice]=useState('');
  const avatarChoiceRef=useRef(''),avatarCatalogLoaded=useRef(false);
  function chooseAvatar(id:string){avatarChoiceRef.current=id;setAvatarId(id);setAvatarNotice('');held.current.clear();wake.current();}
@@ -97,7 +98,6 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
  },[mode,travelOpen]);
  const [graphics,setGraphics]=useState<GraphicsSettings>(()=>graphicsPreset('balanced')),[graphicsNotice,setGraphicsNotice]=useState('');
  const graphicsRef=useRef<GraphicsSettings>(graphics),resizeGraphics=useRef<()=>void>(()=>{});
- const [settingsOpen,setSettingsOpen]=useState(false),[travelOpen,setTravelOpen]=useState(false),[expanded,setExpanded]=useState(false);
  const [brightness,setBrightness]=useState(100),[fogDensity,setFogDensity]=useState(35),[freeLook,setFreeLook]=useState(true);
  const visual=useRef({brightness:100,fogDensity:35,freeLook:true}),centerLook=useRef<()=>void>(()=>{}),invalidate=useRef<()=>void>(()=>{});
  const [flightCockpit,setFlightCockpit]=useState(true),flightCockpitRef=useRef(true);
