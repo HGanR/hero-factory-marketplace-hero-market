@@ -61,3 +61,14 @@ test('blocked exit never releases guards into an occupied door area',()=>{
  const blocked=[...solids,{minX:s.car.x-5,maxX:s.car.x+5,minZ:s.car.z-5,maxZ:s.car.z+5}];
  assert.equal(d.stepSecurityDispatch(occupied,visitor,.1,layout,blocked),occupied);
 });
+
+test('outward door sweep is blocked even if outside boarding positions remain clear',()=>{
+ const s=d.createSecurityDispatch(layout,solids);
+ const {x,z,yaw}=s.car;
+ const a=.75,p={x:x+1.7*Math.cos(yaw)+a*Math.sin(yaw),z:z-1.7*Math.sin(yaw)+a*Math.cos(yaw)};
+ const obstruction={minX:p.x-.1,maxX:p.x+.1,minZ:p.z-.1,maxZ:p.z+.1};
+ assert.equal(d.securityDoors(s.car,[...solids,obstruction],layout),null);
+ const base={...s,phase:'exiting',elapsed:1.2};
+ assert(d.securityDoorSolids(base).length>0);
+ assert.equal(d.securityDoorSolids({...base,phase:'outbound'}).length,0);
+});

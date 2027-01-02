@@ -60,3 +60,19 @@ test('blocked or airborne visitor pauses without dismissing or teleporting',()=>
  s=stepSecurityEscort(s,point(5,5),100,()=>false);
  assert.ok(dist(s.ace,old.ace)===0&&dist(s.brent,old.brent)===0);
 });
+
+test('escort heading follows actual travel and aligns with visitor at a settled formation',()=>{
+ const v=point(0,0,0);
+ let s=start(v);
+ for(let i=0;i<200;i++){
+  const before=s;
+  s=stepSecurityEscort(s,v,.05,open);
+  for(const id of ['ace','brent']){
+   const dx=s[id].x-before[id].x,dz=s[id].z-before[id].z;
+   if(Math.hypot(dx,dz)>1e-6)assert(dx*Math.sin(s[id].yaw)+dz*Math.cos(s[id].yaw)>0,'moving forward');
+  }
+ }
+ assert.equal(s.phase,'escorting');
+ assert.equal(s.ace.motion,'idle');assert.equal(s.brent.motion,'idle');
+ assert.equal(s.ace.yaw,v.yaw);assert.equal(s.brent.yaw,v.yaw);
+});

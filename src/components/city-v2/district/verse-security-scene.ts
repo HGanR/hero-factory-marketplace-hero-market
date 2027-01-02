@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {splitSentinelBody,SENTINEL_HINGE,SENTINEL_DOOR_ANGLE,type DoorVertex,type DoorMeshPart} from '../../../lib/troo-world/verse-sentinel-door-mesh';
+import {sentinelTransfer} from '../../../lib/troo-world/verse-sentinel-transfer';
 import {securityOccupied,type SecurityDispatch} from '../../../lib/troo-world/verse-security-dispatch';
 import type {
  SecurityGuardId,
@@ -197,6 +199,11 @@ async function loadGuard(
    const parent=bone.parent.getWorldQuaternion(new THREE.Quaternion());
    bone.quaternion.copy(parent.clone().invert().multiply(delta).multiply(parent).multiply(bone.quaternion));
   }
+  const hips=boneMap.get('hips');
+  const hipBind=bind.find(saved=>saved.b===hips);
+  if(!hips||!hipBind)throw Error('Security hips missing');
+  root.updateWorldMatrix(true,true);
+  const standingHip=hips.getWorldPosition(new THREE.Vector3()).y;
   let seated=false;
   let motion:GuardMotion|undefined;
   let active:THREE.AnimationAction|undefined;
@@ -216,10 +223,13 @@ async function loadGuard(
     if(![state.x,state.z,state.yaw,elevation].every(Number.isFinite))
      return;
 
+    const snap=!root.visible||seated||dt<=0;
     root.visible=true;
     if(seated){restore();seated=false;motion=undefined;}
     root.position.set(state.x,elevation,state.z);
-    root.rotation.y=state.yaw+Math.PI;
+    // Both inspected Mixamo rigs face +Z, which is also the controller's forward axis.
+    const delta=Math.atan2(Math.sin(state.yaw-root.rotation.y),Math.cos(state.yaw-root.rotation.y));
+    root.rotation.y=snap?state.yaw:root.rotation.y+THREE.MathUtils.clamp(delta,-14*dt,14*dt);
 
     if(state.motion!==motion){
      if(state.motion==='idle'){
@@ -228,7 +238,7 @@ async function loadGuard(
       restore();
       for(const side of ['left','right']){
        aim(side+'arm',side+'forearm',new THREE.Vector3(side==='left'?.12:-.12,-1,0));
-       aim(side+'forearm',side+'hand',new THREE.Vector3(0,-1,-.07));
+       aim(side+'forearm',side+'hand',new THREE.Vector3(0,-1,.07));
       }
      }else{
       const next=actions[state.motion];
@@ -251,19 +261,21 @@ async function loadGuard(
 
     if(Number.isFinite(dt)&&dt>0)
      mixer?.update(Math.min(dt,.1));
+    // World movement owns horizontal travel: clip root drift must not slide the guard.
+    if(hipBind&&hips){hips.position.x=hipBind.p.x;hips.position.z=hipBind.p.z;}
    },
 
    sit(x:number,z:number,yaw:number,hipY:number){
     root.visible=true;
     root.position.set(x,0,z);
-    root.rotation.y=yaw+Math.PI;
+    root.rotation.y=yaw;
     if(!seated){
      mixer?.stopAllAction();active=undefined;restore();
      for(const side of ['left','right']){
-      aim(side+'upleg',side+'leg',new THREE.Vector3(0,-.08,-1));
-      aim(side+'leg',side+'foot',new THREE.Vector3(0,-1,.15));
-      aim(side+'arm',side+'forearm',new THREE.Vector3(side==='left'?.18:-.18,-.6,-.75));
-      aim(side+'forearm',side+'hand',new THREE.Vector3(0,id==='ace'?.1:-.6,-1));
+      aim(side+'upleg',side+'leg',new THREE.Vector3(0,-.08,1));
+      aim(side+'leg',side+'foot',new THREE.Vector3(0,-1,-.15));
+      aim(side+'arm',side+'forearm',new THREE.Vector3(side==='left'?.18:-.18,-.6,.75));
+      aim(side+'forearm',side+'hand',new THREE.Vector3(0,id==='ace'?.1:-.6,1));
      }
      seated=true;
     }
@@ -271,12 +283,66 @@ async function loadGuard(
     const hips=boneMap.get('hips');
     if(hips)root.position.y+=hipY-hips.getWorldPosition(new THREE.Vector3()).y;
    },
+   transfer(x:number,z:number,yaw:number,ground:number,stand:number,step:number,side:number){
+    // Procedural sit-to-stand and outward step on the existing rig. This is
+    // driven by the door clock, not by an independent root motion clip.
+    root.visible=true;
+    root.position.set(x,0,z);
+    root.rotation.y=yaw;
+    mixer?.stopAllAction();active=undefined;
+    restore();
+    for(const limb of ['left','right']){
+     const lead=(limb==='left'?1:-1)===side;
+     const stride=lead?step:-step*.5;
+     aim(limb+'upleg',limb+'leg',new THREE.Vector3(0,-(.08+.92*stand),1-stand+stride*.32*stand));
+     aim(limb+'leg',limb+'foot',new THREE.Vector3(0,-1,-.15*(1-stand)-Math.max(0,stride)*.23));
+     aim(limb+'arm',limb+'forearm',new THREE.Vector3(limb==='left'?.18:-.18,-(.6+.4*stand),.75*(1-stand)+stride*.22));
+     aim(limb+'forearm',limb+'hand',new THREE.Vector3(0,THREE.MathUtils.lerp(id==='ace'?.1:-.6,-1,stand),1-stand+.07*stand));
+    }
+    const hipY=THREE.MathUtils.lerp(.91,ground+standingHip,stand);
+    root.updateWorldMatrix(true,true);
+    root.position.y+=hipY-hips!.getWorldPosition(new THREE.Vector3()).y;
+    seated=true;
+   },
    dispose
   };
  }catch(error){
   dispose();
   throw error;
  }
+}
+
+function articulateSentinelFrontDoors(car:THREE.Object3D){
+ const mesh=car.getObjectByName('Sentinel_Body');
+ if(!(mesh instanceof THREE.Mesh))throw Error('Sentinel body missing');
+ const original=mesh.geometry;
+ const p=original.getAttribute('position'),n=original.getAttribute('normal'),uv=original.getAttribute('uv'),idx=original.index;
+ if(!p||!n||!uv||!idx||idx.count!==13074*3)throw Error('Unexpected Sentinel body revision');
+ const vertex=(i:number):DoorVertex=>({position:[p.getX(i),p.getY(i),p.getZ(i)],normal:[n.getX(i),n.getY(i),n.getZ(i)],uv:[uv.getX(i),uv.getY(i)]});
+ const triangles:DoorVertex[][]=[];
+ for(let i=0;i<idx.count;i+=3)triangles.push([vertex(idx.getX(i)),vertex(idx.getX(i+1)),vertex(idx.getX(i+2))]);
+ const {body,left,right}=splitSentinelBody(triangles);
+ if(left.position.length<900||right.position.length<900)throw Error('Sentinel door panel split incomplete');
+ function geometry(part:DoorMeshPart){
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(part.position,3));
+  g.setAttribute('normal',new THREE.Float32BufferAttribute(part.normal,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(part.uv,2));
+  g.computeBoundingSphere();return g;
+ }
+ const doors=[left,right].map((part,i)=>{
+  const side=i===0?1:-1;
+  const hinge=new THREE.Group();
+  hinge.name=i===0?'Sentinel_DriverDoorHinge':'Sentinel_PassengerDoorHinge';
+  hinge.position.set(side*SENTINEL_HINGE.x,SENTINEL_HINGE.y,SENTINEL_HINGE.z);
+  const panel=geometry(part);
+  panel.translate(-hinge.position.x,-hinge.position.y,-hinge.position.z);
+  const door=new THREE.Mesh(panel,mesh.material);door.name=hinge.name+'_panel';
+  door.castShadow=mesh.castShadow;door.receiveShadow=mesh.receiveShadow;
+  hinge.add(door);mesh.add(hinge);return hinge;
+ });
+ mesh.geometry=geometry(body);original.dispose();
+ return doors;
 }
 
 export async function attachSecurityScene(scene:THREE.Scene,signal:AbortSignal){
@@ -288,6 +354,7 @@ export async function attachSecurityScene(scene:THREE.Scene,signal:AbortSignal){
   brent=await loadGuard('brent',signal);
   const car=await loadAsset('/troo-verse/vehicles/troo-sentinel-wheel-rig.glb',signal);
   vehicle.add(car.scene);
+  const doors=articulateSentinelFrontDoors(car.scene);
   const wheelNames=['FL','FR','RL','RR'];
   const wheels=wheelNames.map(id=>car.scene.getObjectByName('Wheel_'+id));
   const pivots=wheelNames.map(id=>car.scene.getObjectByName('Steer_'+id));
@@ -306,16 +373,23 @@ export async function attachSecurityScene(scene:THREE.Scene,signal:AbortSignal){
     spin+=car.speed*dt/.518;
     wheels.forEach(w=>{if(w)w.rotation.x=spin;});
     pivots.forEach((w,i)=>{if(w)w.rotation.y=i<2?car.steer:0;});
-    const fraction=securityOccupied(state)?1:state.phase==='entering'?Math.min(1,state.elapsed/.7):
-      state.phase==='exiting'||state.phase==='unloading'?Math.max(0,1-state.elapsed/.7):0;
+    const entering=state.phase==='entering',exiting=state.phase==='exiting'||state.phase==='unloading';
+    const transfer=entering||exiting?sentinelTransfer(state.elapsed,entering):null;
+    doors.forEach((hinge,i)=>{hinge.rotation.y=(i===0?-1:1)*SENTINEL_DOOR_ANGLE*(transfer?.door??0);});
     for(const [id,guard,side] of [['ace',ace,1],['brent',passenger,-1]] as const){
-     if(fraction<=0){guard.pose(escort[id],elevation(escort[id]),dt);continue;}
-     // Seat_FL is the steering side of the original model. Seat_FR is Brent's.
      const x=side*.47,z=.15,c=Math.cos(car.yaw),s=Math.sin(car.yaw);
      const seat={x:car.x+x*c+z*s,z:car.z-x*s+z*c};
-     const from=state.phase==='entering'?escort[id]:state.doors[id];
-     guard.sit(THREE.MathUtils.lerp(from.x,seat.x,fraction),THREE.MathUtils.lerp(from.z,seat.z,fraction),
-       car.yaw,THREE.MathUtils.lerp(elevation(from)+.95,.91,fraction));
+     if(securityOccupied(state)){guard.sit(seat.x,seat.z,car.yaw,.91);continue;}
+     if(transfer&&(entering||transfer.outside<1||transfer.door>0)){
+      const from=entering?escort[id]:state.doors[id];
+      const outward=car.yaw+side*Math.PI/2;
+      const startDelta=Math.atan2(Math.sin(escort[id].yaw-outward),Math.cos(escort[id].yaw-outward));
+      const heading=car.yaw+side*Math.PI/2*transfer.turn+(entering?startDelta*(1-THREE.MathUtils.smoothstep(state.elapsed,0,.6)):0);
+      guard.transfer(THREE.MathUtils.lerp(seat.x,from.x,transfer.outside),THREE.MathUtils.lerp(seat.z,from.z,transfer.outside),
+       heading,elevation(from),transfer.stand,transfer.step,side);
+      continue;
+     }
+     guard.pose(escort[id],elevation(escort[id]),dt);
     }
    },
    dispose(){ace.dispose();passenger.dispose();disposeModel(vehicle);}

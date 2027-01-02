@@ -98,6 +98,8 @@ export function stepSecurityEscort(s:SecurityEscort,visitor:SecurityVisitor,elap
   const canStand:Stand=p=>finite(p)&&walkable(p)&&distance(p,visitor)>=MIN_VISITOR&&distance(p,other)>=MIN_TEAM;
   const goal=returning?s.posts[id]:goalFor(id,visitor,canStand,other);
   next[id]=advance(pose,goal,dt,canStand);
+  // At the formation slot, align with the visitor rather than retaining the arrival heading.
+  if(!returning&&goal&&settled(next[id],goal)&&next[id].motion==='idle')next[id]={...next[id],yaw:visitor.yaw};
  }
  if(returning&&ids.every(id=>settled(next[id],s.posts[id])))return {...next,phase:'standby',ace:idle(next.ace),brent:idle(next.brent)};
  if(s.phase==='approaching'&&ids.every(id=>distance(next[id],visitor)<3.7))return {...next,phase:'escorting'};

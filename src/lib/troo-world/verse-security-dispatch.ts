@@ -1,3 +1,5 @@
+import {SENTINEL_HINGE,SENTINEL_DOOR_ANGLE} from './verse-sentinel-door-mesh';
+import {SENTINEL_TRANSFER_SECONDS,sentinelTransfer} from './verse-sentinel-transfer';
 import type {Point,Rect} from './district-layout';
 import type {VerseLayout} from './verse-layout';
 import {createSecurityEscort,beginSecurityEscort,stepSecurityEscort,type SecurityEscort,type SecurityVisitor,type SecurityWatchRequest} from './verse-security-escort';
@@ -30,6 +32,15 @@ export const securityOccupied=(s:SecurityDispatch)=>['outbound','returning'].inc
 export const securityActive=(s:SecurityDispatch)=>!s.cancelled&&['boarding','entering','outbound','exiting','escorting'].includes(s.phase);
 export function securityDoors(car:VehicleState,solids:readonly Rect[],layout:VerseLayout):Pair|null{
  if(Math.abs(car.speed)>.01)return null;
+ const environment=[...walkingSolidsWithVehicle(car,layout).slice(0,-1),...solids];
+ // Check the swept door panels themselves, not merely the guard's endpoint.
+ for(const side of [1,-1])for(let i=0;i<=6;i++){
+  const angle=SENTINEL_DOOR_ANGLE*i/6;
+  for(const length of [.3,.6,.9,1.22]){
+   const p=local(car,side*(SENTINEL_HINGE.x+Math.sin(angle)*length),SENTINEL_HINGE.z-Math.cos(angle)*length);
+   if(!canWalkVerse(p,environment))return null;
+  }
+ }
  const walk=[...walkingSolidsWithVehicle(car,layout),...solids];
  // Front left (+X, the model's steering wheel side), front right (-X).
  // Stay beside the actual vehicle footprint; do not exit onto remote sidewalks.
@@ -38,6 +49,14 @@ export function securityDoors(car:VehicleState,solids:readonly Rect[],layout:Ver
   if(canEnterVehicle(ace,car,true)&&canEnterVehicle(brent,car,true)&&canWalkVerse(ace,walk)&&canWalkVerse(brent,walk))return {ace,brent};
  }
  return null;
+}
+// Other actors and traffic see the moving panels in addition to the vehicle.
+export function securityDoorSolids(state:SecurityDispatch):Rect[]{
+ if(state.phase!=='entering'&&state.phase!=='exiting'&&state.phase!=='unloading')return [];
+ const angle=SENTINEL_DOOR_ANGLE*sentinelTransfer(state.elapsed,state.phase==='entering').door;
+ if(angle<.001)return [];
+ return [1,-1].flatMap(side=>[.35,.7,1.05,1.22].map(length=>
+  rect(local(state.car,side*(SENTINEL_HINGE.x+Math.sin(angle)*length),SENTINEL_HINGE.z-Math.cos(angle)*length),.16)));
 }
 export function createSecurityDispatch(layout:VerseLayout,solids:readonly Rect[]):SecurityDispatch|null{
  // Reserve a central garage bay, not Imperial's TG-08.
@@ -104,8 +123,8 @@ function foot(s:SecurityDispatch,v:SecurityVisitor,dt:number,layout:VerseLayout,
 }
 function atDoors(s:SecurityDispatch){return dist(s.escort.ace,s.doors.ace)<.48&&dist(s.escort.brent,s.doors.brent)<.48;}
 function seatedExit(s:SecurityDispatch,doors:Pair,phase:Phase):SecurityDispatch{
- const pose=(p:Point)=>({...p,yaw:s.car.yaw,motion:'idle' as const});
- return {...s,doors,phase,elapsed:0,escort:{...s.escort,phase:'standby',ace:pose(doors.ace),brent:pose(doors.brent)}};
+ const pose=(p:Point,side:number)=>({...p,yaw:s.car.yaw+side*Math.PI/2,motion:'idle' as const});
+ return {...s,doors,phase,elapsed:0,escort:{...s.escort,phase:'standby',ace:pose(doors.ace,1),brent:pose(doors.brent,-1)}};
 }
 /** Service uses exactly the same continuous car primitives as Imperial and patrol.
  * No instantaneous car repositioning. A blocked plan is retried from its actual pose. */
@@ -120,8 +139,9 @@ export function stepSecurityDispatch(s:SecurityDispatch,v:SecurityVisitor,dt:num
   return {...next,phase:'entering',elapsed:0};
  }
  if(s.phase==='entering'){
-  if(!securityDoors(s.car,drivingSolids,layout))return s;
-  if(s.elapsed+dt<.7)return {...s,elapsed:s.elapsed+dt};
+  const doors=securityDoors(s.car,drivingSolids,layout);
+  if(!doors||dist(doors.ace,s.doors.ace)>.01||dist(doors.brent,s.doors.brent)>.01)return s;
+  if(s.elapsed+dt<SENTINEL_TRANSFER_SECONDS)return {...s,elapsed:s.elapsed+dt};
   return {...s,phase:s.cancelled?'returning':'outbound',elapsed:0,legs:[],index:0,progress:null,retry:0};
  }
  if(s.phase==='outbound'||s.phase==='returning'){
@@ -148,8 +168,9 @@ export function stepSecurityDispatch(s:SecurityDispatch,v:SecurityVisitor,dt:num
   return seatedExit(next,doors,next.phase==='outbound'?'exiting':'unloading');
  }
  if(s.phase==='exiting'||s.phase==='unloading'){
-  if(!securityDoors(s.car,drivingSolids,layout))return s;
-  if(s.elapsed+dt<.7)return {...s,elapsed:s.elapsed+dt};
+  const doors=securityDoors(s.car,drivingSolids,layout);
+  if(!doors||dist(doors.ace,s.doors.ace)>.01||dist(doors.brent,s.doors.brent)>.01)return s;
+  if(s.elapsed+dt<SENTINEL_TRANSFER_SECONDS)return {...s,elapsed:s.elapsed+dt};
   if(s.phase==='exiting'&&!s.cancelled){
    if(!v.grounded)return s;
    const escort=beginSecurityEscort({...s.escort,phase:'standby'}, {source:'watch',approvedMember:true,assetsReady:true,onFoot:true},v);
@@ -159,7 +180,7 @@ export function stepSecurityDispatch(s:SecurityDispatch,v:SecurityVisitor,dt:num
   const next=foot(s,v,dt,layout,solids,s.posts);
   if(dist(next.escort.ace,s.posts.ace)<.48&&dist(next.escort.brent,s.posts.brent)<.48)
    return {...next,phase:'standby',cancelled:false,legs:[],progress:null,elapsed:0};
-  return {...next,elapsed:.7};
+  return {...next,elapsed:SENTINEL_TRANSFER_SECONDS};
  }
  if(s.phase==='escorting'){
   return {...s,escort:stepSecurityEscort(s.escort,v,dt,p=>canWalkVerse(p,[...walkingSolidsWithVehicle(s.car,layout),...solids]))};

@@ -6,7 +6,7 @@ import {attachTrooGarage,canPlaceTrooGarage,type GarageScene} from './troo-garag
 import {GARAGE_BAYS,GARAGE_BOUNDS,GARAGE_STREET_APPROACH,garageVisitPoint,GARAGE_ROADS,GARAGE_WALLS,TROO_GARAGE_SITE,garageContains,garageExitPoint} from '../../../lib/troo-world/troo-garage-geometry';
 import {loadPlayerAvatar} from './verse-player-avatar';
 import {attachSecurityScene} from './verse-security-scene';
-import {createSecurityDispatch,summonSecurity,dismissSecurity,recallSecurity,stepSecurityDispatch,securityActive,securityOccupied,type SecurityDispatch} from '../../../lib/troo-world/verse-security-dispatch';
+import {createSecurityDispatch,summonSecurity,dismissSecurity,recallSecurity,stepSecurityDispatch,securityActive,securityOccupied,securityDoorSolids,type SecurityDispatch} from '../../../lib/troo-world/verse-security-dispatch';
 import {createWatchHologram} from './verse-watch-hologram';
 import {initialChauffeurState} from '../../../lib/troo-world/verse-chauffeur';
 import {
@@ -531,6 +531,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
 
    return [
     vehicleFootprint(securityEscort.car),
+    ...securityDoorSolids(securityEscort),
     ...(!securityOccupied(securityEscort)?[
      actorRect(securityEscort.escort.ace),
      actorRect(securityEscort.escort.brent)
