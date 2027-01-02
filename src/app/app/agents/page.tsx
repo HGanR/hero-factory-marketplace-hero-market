@@ -31,6 +31,9 @@ import {
   type IndustryKey,
 } from "@/lib/agents/industry-mapper";
 import { AgentIdentityCard } from "@/components/agents/AgentIdentityCard";
+import { TROO_STUDIO_CHARACTERS, trooStudioCharacter, type TrooStudioCharacter } from "@/lib/agents/troo-studio-characters";
+import { characterEndpoint, characterScope, saveAgencyCharacter } from "@/lib/agents/agency-character-storage";
+import type { AnimationClip } from "three";
 import { AgentCapabilitiesPanel } from "@/components/agents/AgentCapabilitiesPanel";
 import { ActiveClientIndicator } from "@/components/client-context/ActiveClientIndicator";
 import { AGENT_RUNTIME_TYPES, resolveAgentRuntimeType, type AgentRuntimeType } from "@/lib/agents/agent-runtime-types";
@@ -1158,6 +1161,36 @@ function AgentsPageContent() {
   const [platformNpcs, setPlatformNpcs] = useState<PlatformNpcListItem[]>([]);
   const [platformNpcsLoading, setPlatformNpcsLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [addingTroo,setAddingTroo]=useState("");
+  const addingTrooRef=useRef(false);
+  async function addTrooCharacter(character:TrooStudioCharacter){
+    if(addingTrooRef.current||workspaceId)return;
+    addingTrooRef.current=true;setAddingTroo(character.name);
+    let createdId="";
+    try{
+      const check=await fetch("/api/app/agents",{credentials:"include",cache:"no-store"});
+      if(!check.ok)throw Error("Could not verify your existing agents.");
+      const {items}=await check.json();
+      if(!Array.isArray(items))throw Error("Agent list unavailable.");
+      const existing=items.filter((a:Agent)=>trooStudioCharacter(a.name)===character);
+      if(existing.length>1)throw Error("Multiple matching agents exist. Select the desired record from Your Agents.");
+      if(existing.length===1){await loadAgents();setSelectedId(existing[0].id);return;}
+      const {loadTrooStudioCharacter}=await import("@/lib/agents/troo-studio-characters");
+      const file=await loadTrooStudioCharacter(character);
+      const response=await fetch("/api/app/agents",{method:"POST",headers:{"Content-Type":"application/json"},credentials:"include",body:JSON.stringify({name:character.name,description:character.description,systemPrompt:"You are "+character.name+", a TROO VERSE character. No autonomous operational authority is granted.",status:"draft",workspaceId:null,toolsJson:{crm:false,tasks:false,automations:false,siteContext:false}})});
+      if(!response.ok)throw Error("Agent creation failed.");
+      const data=await response.json();if(typeof data.id!=="string"||!data.id)throw Error("Agent creation could not be confirmed.");
+      createdId=data.id;
+      const scope=await characterScope(createdId);
+      await saveAgencyCharacter(createdId,file,null,scope);
+      toast.success(character.name+" added to Your Agents with its character model.");
+    }catch(e){toast.error((e instanceof Error?e.message:"Character import failed")+(createdId?" Draft retained; select it and use Load TROO model to retry.":""));}
+    finally{
+      if(createdId){try{await loadAgents();}catch{}setSelectedId(createdId);}
+      addingTrooRef.current=false;setAddingTroo("");
+    }
+  }
+
 
   const [tab, setTab] = useState<
     "prompt" | "knowledge" | "tools" | "capabilities" | "industry" | "voice" | "deploy" | null
@@ -2022,6 +2055,11 @@ function AgentsPageContent() {
                 ) : null}
               </div>
 
+              <div className="space-y-2 border-t border-white/10 p-3">
+                <div className="text-xs font-semibold text-cyan-100">Add TROO VERSE characters</div>
+                {workspaceId&&<p className="text-xs text-white/60">Open your personal Studio to add these characters.</p>}
+                {TROO_STUDIO_CHARACTERS.filter(c=>!agents.some(a=>trooStudioCharacter(a.name)===c)).map(c=><button type="button" key={c.name} disabled={!!addingTroo||!!workspaceId} onClick={()=>void addTrooCharacter(c)} className="w-full rounded-lg border border-yellow-300/70 bg-yellow-400 px-3 py-2 text-left text-xs font-bold text-black hover:bg-yellow-300 disabled:opacity-50">{addingTroo===c.name?"Adding "+c.name+"…":"Add "+c.name}</button>)}
+              </div>
               <div className="p-3">
                 <button
                   onClick={deleteAgent}
@@ -2053,7 +2091,7 @@ function AgentsPageContent() {
           <div id="agency-left-controls" className="space-y-3 min-w-0"/>
 </div>
 
-          <div className="col-span-12 min-w-0 lg:col-span-5"><AgentCharacterDraft key={selectedId || "new-agent"} agentId={selectedId || ""} avatarUrl={agentAvatarImageUrl || ""} agentName={name} agentDescription={description} agentStatus={status} /></div>
+          <div className="col-span-12 min-w-0 lg:col-span-5"><AgentCharacterDraft key={selectedId || "new-agent"} agentId={selectedId || ""} preset={trooStudioCharacter(selectedAgent?.name??"")} avatarUrl={agentAvatarImageUrl || ""} agentName={name} agentDescription={description} agentStatus={status} /></div>
           <div className="col-span-12 min-w-0 lg:col-span-5 space-y-3">
             <section className={cx("studio-stage", tab === "prompt" && "studio-stage-open")}>
               <button type="button" className="studio-stage-trigger" aria-expanded={tab === "prompt"} aria-controls="stage-prompt" onClick={() => setTab(tab === "prompt" ? null : "prompt")}>
@@ -3044,7 +3082,7 @@ function WorldDeploymentPanel({agentId}:{agentId:string}){
  async function assign(assetId:string){setBusy(true);setMessage("");try{const r=await fetch("/api/world-assets/property-agent",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({assetId,agentId})});const j=await r.json();if(!r.ok)throw Error(j.error||"Assignment failed");await load();setMessage("Property assignment saved.");}catch(e){setMessage(e instanceof Error?e.message:"Assignment failed");}finally{setBusy(false);}}
  return <details className="agency-glass-panel" onToggle={e=>{if(e.currentTarget.open&&agentId){setBusy(true);load().catch(e=>setMessage(String(e.message))).finally(()=>setBusy(false));}}}><summary>World Deployment & Permissions</summary><div className="space-y-3 text-sm"><p>Which owned properties should this agent operate in?</p>{!agentId?<p>Save your agent first.</p>:<>{items.map(item=><div key={item.assetId} className="flex items-center justify-between gap-2"><span>{item.sign||item.assetName}</span><button type="button" disabled={busy||!!item.agentId} onClick={()=>void assign(item.assetId)}>{item.agentId===agentId?"Assigned":item.agentId?"Another agent assigned":"Assign"}</button></div>)}{!items.length&&!busy&&<p>No saved owned properties. Save a property in World Explorer first.</p>}<p className="text-xs text-cyan-200">Private property assignment only. Public deployment consent is not granted.</p></>}{message&&<p role="status">{message}</p>}</div></details>;
 }
-function AgentCharacterDraft({agentId,avatarUrl,agentName,agentDescription,agentStatus}: {agentId:string;avatarUrl:string;agentName:string;agentDescription:string;agentStatus:string}) {
+function AgentCharacterDraft({agentId,preset,avatarUrl,agentName,agentDescription,agentStatus}: {agentId:string;preset?:TrooStudioCharacter;avatarUrl:string;agentName:string;agentDescription:string;agentStatus:string}) {
   const [rail,setRail]=useState<HTMLElement|null>(null);
   useEffect(()=>{setRail(document.getElementById("agency-left-controls"));},[]);
   const [file, setFile] = useState<File | null>(null);
@@ -3053,13 +3091,76 @@ function AgentCharacterDraft({agentId,avatarUrl,agentName,agentDescription,agent
   const [notice,setNotice]=useState("");
   const [defaultClip,setDefaultClip]=useState<number|null>(null);
   const [animationNames,setAnimationNames]=useState<string[]>([]);
-  const endpoint="/api/app/agents/"+encodeURIComponent(agentId)+"/character";
-  async function restore(){setBusy(true);setError("");setNotice("");try{const res=await fetch(endpoint+"/model",{cache:"no-store"});if(!res.ok)throw new Error("No saved character available");const blob=await res.blob();const next=new File([blob],"saved-character.glb",{type:"model/gltf-binary"});const info=(await import("@/lib/agents/character-glb")).inspectCharacterGlb(await next.arrayBuffer());setAnimationNames(info.animationNames);const meta=await fetch(endpoint,{cache:"no-store"});if(!meta.ok)throw new Error("Character metadata unavailable");const {result}=await meta.json();const rows=Array.isArray(result?.[0])?result[0]:result?.rows??result;const saved=rows?.[0]?.defaultClip;setDefaultClip(Number.isInteger(saved)&&saved>=0&&saved<info.animationNames.length?saved:null);setFile(next);setNotice("Saved character restored.");}catch(e){setError(e instanceof Error?e.message:"Restore failed");}finally{setBusy(false);}}
-  async function save(){if(!file||!agentId)return;setBusy(true);setError("");setNotice("");try{const {inspectCharacterGlb}=await import("@/lib/agents/character-glb");inspectCharacterGlb(await file.arrayBuffer());const {upload}=await import("@vercel/blob/client");const assetId=crypto.randomUUID();const {pathname}=await upload("agent-characters/"+scope+"/"+assetId+".glb",file,{access:"private",handleUploadUrl:endpoint+"-upload",contentType:"model/gltf-binary"});const res=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pathname,assetId,defaultClip})});if(!res.ok)throw new Error("Character could not be saved");setNotice("Character saved.");}catch(e){setError(e instanceof Error?e.message:"Save failed");}finally{setBusy(false);}}
+  const endpoint=characterEndpoint(agentId);
   const [scope,setScope]=useState("");
-  useEffect(()=>{if(!agentId)return;let active=true;fetch(endpoint+"-upload",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(v=>{if(active&&typeof v?.scope==="string")setScope(v.scope);}).catch(()=>{});return()=>{active=false;};},[agentId,endpoint]);
+  const [unsaved,setUnsaved]=useState(false);
+  const [missing,setMissing]=useState(false);
+  const operation=useRef(false);
+  async function restore(signal?:AbortSignal){
+    if(operation.current)return;
+    operation.current=true;setBusy(true);setError("");setNotice("");
+    try{
+      const res=await fetch(endpoint+"/model",{cache:"no-store",signal});
+      if(res.status===404){if(!signal?.aborted){setMissing(true);setFile(null);setAnimationNames([]);setDefaultClip(null);setUnsaved(false);setNotice("No saved character yet.");}return;}
+      if(!res.ok)throw Error("Saved character could not be restored.");
+      const blob=await res.blob(),next=new File([blob],"saved-character.glb",{type:"model/gltf-binary"});
+      const info=(await import("@/lib/agents/character-glb")).inspectCharacterGlb(await next.arrayBuffer());
+      const meta=await fetch(endpoint,{cache:"no-store",signal});if(!meta.ok)throw Error("Character metadata unavailable.");
+      const {result}=await meta.json(),rows=Array.isArray(result?.[0])?result[0]:result?.rows??result;
+      const saved=rows?.[0]?.defaultClip;
+      if(signal?.aborted)return;
+      setAnimationNames(info.animationNames);setDefaultClip(Number.isInteger(saved)&&saved>=0&&saved<info.animationNames.length?saved:null);setFile(next);setMissing(false);setUnsaved(false);setNotice("Saved character restored.");
+    }catch(e){if(!signal?.aborted)setError(e instanceof Error?e.message:"Restore failed");}
+    finally{operation.current=false;if(!signal?.aborted)setBusy(false);}
+  }
+  useEffect(()=>{
+    if(!agentId)return;
+    const controller=new AbortController();
+    setBusy(true);
+    void (async()=>{
+      try{
+        const value=await characterScope(agentId,controller.signal);
+        if(controller.signal.aborted)return;
+        setScope(value);
+        if(value)await restore(controller.signal);
+        else setNotice("Private character storage is unavailable for this agent.");
+      }catch{if(!controller.signal.aborted)setError("Character storage unavailable.");}
+      finally{if(!controller.signal.aborted)setBusy(false);}
+    })();
+    return()=>controller.abort();
+  },[agentId,endpoint]);
+  async function save(){
+    if(!file||!agentId||!scope||operation.current)return;
+    operation.current=true;setBusy(true);setError("");setNotice("");
+    try{await saveAgencyCharacter(agentId,file,defaultClip,scope);setUnsaved(false);setMissing(false);setNotice("Character and embedded animations saved.");}
+    catch(e){setError(e instanceof Error?e.message:"Save failed");}
+    finally{operation.current=false;setBusy(false);}
+  }
+  async function loadPreset(){
+    if(!preset||operation.current)return;
+    if(file&&!window.confirm("Replace the current preview with the original TROO model? Save character to apply the replacement."))return;
+    operation.current=true;setBusy(true);setError("");setNotice("");
+    try{
+      const {loadTrooStudioCharacter}=await import("@/lib/agents/troo-studio-characters");
+      const next=await loadTrooStudioCharacter(preset),info=(await import("@/lib/agents/character-glb")).inspectCharacterGlb(await next.arrayBuffer());
+      setFile(next);setAnimationNames(info.animationNames);setDefaultClip(null);setUnsaved(true);setNotice("TROO model ready. Save character to keep it.");
+    }catch(e){setError(e instanceof Error?e.message:"TROO model unavailable.");}
+    finally{operation.current=false;setBusy(false);}
+  }
+  async function addAnimation(animation:AnimationClip){
+    if(!file||operation.current)throw Error("Character is busy.");
+    operation.current=true;setBusy(true);setError("");
+    try{
+      const {appendCharacterMotions,motionFromClip}=await import("@/lib/agents/character-motion-glb");
+      const {inspectCharacterGlb}=await import("@/lib/agents/character-glb");
+      const bytes=appendCharacterMotions(await file.arrayBuffer(),[motionFromClip(animation)]);
+      const info=inspectCharacterGlb(bytes);
+      setFile(new File([bytes],file.name,{type:"model/gltf-binary"}));setAnimationNames(info.animationNames);setUnsaved(true);setNotice("Animation added. Select Save character to keep it in your account.");
+    }finally{operation.current=false;setBusy(false);}
+  }
   return <section className="character-studio relative overflow-hidden rounded-2xl border border-cyan-300/80 bg-[radial-gradient(ellipse_at_top,#164e63_0%,#071525_45%,#020617_80%)] p-5 space-y-4 shadow-[0_0_35px_#0891b240,inset_0_0_25px_#22d3ee20]">
-    <AgentIdentityCard name={agentName} description={agentDescription} status={agentStatus} avatarUrl={avatarUrl} model={file ? <AgentGlbPreview animationImport file={file} heightClassName="h-[clamp(420px,60vh,680px)]" /> : undefined} />
+    <AgentIdentityCard name={agentName} description={agentDescription} status={agentStatus} avatarUrl={avatarUrl} model={file ? <AgentGlbPreview animationImport file={file} onAddAnimation={addAnimation} disabled={busy} heightClassName="h-[clamp(420px,60vh,680px)]" /> : undefined} />
+    {unsaved&&<p role="status" className="text-xs text-yellow-300">Unsaved character changes. Use Save character to keep them.</p>}
     {rail && createPortal(<div className="space-y-3 agency-left-content"><WorldDeploymentPanel key={agentId} agentId={agentId}/>
     <details className="agency-glass-panel"><summary>Character import & storage</summary><div className="space-y-3"><label className="block text-sm font-semibold text-cyan-200">01 / Import 3D character</label>
     <input type="file" accept=".glb,model/gltf-binary" aria-label="Select GLB character" disabled={busy} onChange={async e => {
@@ -3067,15 +3168,18 @@ function AgentCharacterDraft({agentId,avatarUrl,agentName,agentDescription,agent
       const next = input.files?.[0];
       input.value = "";
       if (!next) return;
-      setFile(null); setError(""); setDefaultClip(null); setAnimationNames([]);
+      if (unsaved && !window.confirm("Discard unsaved character changes?")) return;
+      setError("");
       if (!next.name.toLowerCase().endsWith(".glb") || next.size < 12 || next.size > 50 * 1024 * 1024) { setError("Choose a GLB file up to 50 MB."); return; }
       const header = new DataView(await next.slice(0, 12).arrayBuffer());
       if (header.getUint32(0, true) !== 0x46546c67 || header.getUint32(4, true) !== 2 || header.getUint32(8, true) !== next.size) { setError("Invalid GLB 2.0 header."); return; }
-      try { const {inspectCharacterGlb}=await import("@/lib/agents/character-glb"); const info=inspectCharacterGlb(await next.arrayBuffer()); setAnimationNames(info.animationNames); setFile(next); } catch(e) {setError(e instanceof Error?e.message:"Invalid character");}
+      try { const {inspectCharacterGlb}=await import("@/lib/agents/character-glb"); const info=inspectCharacterGlb(await next.arrayBuffer()); setAnimationNames(info.animationNames); setDefaultClip(null); setFile(next); setUnsaved(true); } catch(e) {setError(e instanceof Error?e.message:"Invalid character");}
     }} className="block text-xs text-white/70" />
     {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
-    {file && <><button type="button" onClick={() => setFile(null)} className="text-xs text-cyan-200">Remove preview</button></>}
-    {file && animationNames.length>0 && <label className="block text-sm text-cyan-200">02 / Default animation <select disabled={busy} className="ml-2 rounded bg-slate-900 p-2 text-white" value={defaultClip??""} onChange={e=>setDefaultClip(e.target.value===""?null:Number(e.target.value))}><option value="">None</option>{animationNames.map((name,index)=><option key={index} value={index}>{name}</option>)}</select></label>}
-    <div className="flex gap-2"><button type="button" disabled={busy||!file||!scope} onClick={save} className="rounded-lg bg-cyan-500 px-3 py-2 text-black disabled:opacity-40">Save character</button><button type="button" disabled={busy||!agentId||!scope} onClick={restore} className="rounded-lg border border-cyan-400 px-3 py-2 disabled:opacity-40">Restore character</button></div>{notice && <p role="status">{notice}</p>}<p className="text-xs text-white/60">{scope?"Private character storage enabled.": "Local preview only. Private storage is not enabled for this agent."}</p></div></details></div>,rail)}
+    {file && <><button type="button" disabled={busy} onClick={() => {if(!unsaved||window.confirm("Discard unsaved character changes?")){setFile(null);setUnsaved(false);}}} className="text-xs text-cyan-200">Remove preview</button></>}
+    {file && animationNames.length>0 && <label className="block text-sm text-cyan-200">02 / Default animation <select disabled={busy} className="ml-2 rounded bg-slate-900 p-2 text-white" value={defaultClip??""} onChange={e=>{setDefaultClip(e.target.value===""?null:Number(e.target.value));setUnsaved(true);}}><option value="">None</option>{animationNames.map((name,index)=><option key={index} value={index}>{name}</option>)}</select></label>}
+    {preset&&<button type="button" disabled={busy} onClick={()=>void loadPreset()} className="rounded-lg border border-cyan-400 px-3 py-2 text-xs">{missing?"Load TROO model":"Load original "+preset.name+" model"}</button>}
+    {unsaved&&<p role="status" className="text-xs text-yellow-300">Unsaved character changes — save before selecting another agent.</p>}
+    <div className="flex gap-2"><button type="button" disabled={busy||!file||!scope} onClick={save} className="rounded-lg bg-cyan-500 px-3 py-2 text-black disabled:opacity-40">Save character</button><button type="button" disabled={busy||!agentId||!scope} onClick={()=>{if(!unsaved||window.confirm("Discard unsaved character changes and restore the saved model?"))void restore();}} className="rounded-lg border border-cyan-400 px-3 py-2 disabled:opacity-40">Restore character</button></div>{notice && <p role="status">{notice}</p>}<p className="text-xs text-white/60">{scope?"Private character storage enabled.": "Local preview only. Private storage is not enabled for this agent."}</p></div></details></div>,rail)}
   </section>;
 }
