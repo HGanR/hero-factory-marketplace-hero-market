@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type WatchAction='dashboard'|'close';
+export type WatchAction='dashboard'|'close'|'summon-imperial';
 
 function hologramLabel(
   text:string,
@@ -103,6 +103,15 @@ export function createWatchHologram(){
   dashboard.mesh.position.set(0,-.015,.035);
   root.add(dashboard.mesh);
 
+  const summon=hologramLabel(
+    'Summon Imperial',1.22,.18,'#22d3ee'
+  );
+
+  summon.mesh.name='Watch Summon Imperial action';
+  summon.mesh.position.set(0,-.145,.035);
+  summon.mesh.visible=false;
+  root.add(summon.mesh);
+
   const close=hologramLabel(
     'Close',.48,.18,'#67e8f9'
   );
@@ -139,6 +148,20 @@ export function createWatchHologram(){
   const localWrist=new THREE.Vector3();
 
   let ready=false;
+  let summonAvailable=false;
+
+  function setSummonAvailable(enabled:boolean){
+    summonAvailable=enabled;
+    summon.mesh.visible=enabled;
+
+    dashboard.mesh.position.y=enabled?.055:-.015;
+    dashboard.mesh.scale.y=enabled?.58:1;
+
+    close.mesh.position.y=enabled?-.325:-.275;
+    close.mesh.scale.y=enabled?.78:1;
+
+    root.updateMatrixWorld(true);
+  }
 
   function hide(){
     ready=false;
@@ -189,7 +212,7 @@ export function createWatchHologram(){
     edgeMaterial.opacity=.95*reveal;
     beamMaterial.opacity=.8*reveal;
 
-    for(const label of [title,dashboard,close]){
+    for(const label of [title,dashboard,summon,close]){
       label.material.opacity=reveal;
     }
 
@@ -210,10 +233,16 @@ export function createWatchHologram(){
     if(!root.visible||!ready)return null;
 
     const result=raycaster.intersectObjects(
-      [dashboard.mesh,close.mesh],false
+      summonAvailable
+       ?[dashboard.mesh,summon.mesh,close.mesh]
+       :[dashboard.mesh,close.mesh],
+      false
     )[0];
 
     if(result?.object===dashboard.mesh)return 'dashboard';
+    if(summonAvailable&&result?.object===summon.mesh)
+      return 'summon-imperial';
+
     if(result?.object===close.mesh)return 'close';
 
     return null;
@@ -231,7 +260,7 @@ export function createWatchHologram(){
     beamGeometry.dispose();
     beamMaterial.dispose();
 
-    for(const label of [title,dashboard,close]){
+    for(const label of [title,dashboard,summon,close]){
       label.mesh.geometry.dispose();
       label.material.dispose();
       label.texture.dispose();
@@ -243,6 +272,7 @@ export function createWatchHologram(){
 
   return {
     root,
+    setSummonAvailable,
     update,
     hit,
     hide,

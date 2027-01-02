@@ -1,3 +1,5 @@
+import type {CamilleDriver} from './verse-chauffeur-driver';
+import type {ImperialDoorController} from './troo-imperial-doors';
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {SUV_ROUTE,SUV_PARKED_ROUTE,SUV_PALETTES,VERSE_PARKED_CARS,DRIVE_START,type VehicleState} from '../../../lib/troo-world/verse-vehicle';
@@ -81,7 +83,7 @@ export function prepareCockpit(model:THREE.Object3D){
  return wheel;
 }
 type GPSDestination={id:string;name:string};
-export type Fleet={enter:()=>Promise<void>;pose:(state:VehicleState,delta:number)=>void;exit:()=>void;door:(open:boolean)=>void;navigation:(route:GPSRoute|null)=>void;destinations:(items:GPSDestination[])=>void;gpsHit:(u:number,v:number)=>string|null;cockpit?:(enabled:boolean)=>void;gpsScreen:()=>THREE.Object3D|undefined;dispose:()=>void};
+export type Fleet={enter:()=>Promise<void>;pose:(state:VehicleState,delta:number)=>void;exit:()=>void;door:(open:boolean)=>void;navigation:(route:GPSRoute|null)=>void;destinations:(items:GPSDestination[])=>void;gpsHit:(u:number,v:number)=>string|null;cockpit?:(enabled:boolean)=>void;chauffeurReady?:()=>boolean;imperialDoors?:ImperialDoorController;chauffeur?:CamilleDriver;gpsScreen:()=>THREE.Object3D|undefined;dispose:()=>void};
 export async function attachVehicleFleet(scene:THREE.Scene,signal:AbortSignal):Promise<Fleet>{
  const root=new THREE.Group();root.name='Original luxury SUV fleet';let disposed=false,rig:THREE.Object3D|undefined,detailLoading=false,screenUpdate:(speed:number)=>void=()=>{},navUpdate:(route:GPSRoute|null)=>void=()=>{},painted:THREE.Object3D[]=[];
  let cockpitWheel:THREE.Group|undefined;let wheelAngle=0,doorOpen=false,lastSpeed=0,navItems:GPSDestination[]=[],navPage=0,menuOpen=true,lastRoute:GPSRoute|null=null,redrawNav=()=>{};const brakes=new Set<THREE.MeshStandardMaterial>();

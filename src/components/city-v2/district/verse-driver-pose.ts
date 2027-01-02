@@ -3,8 +3,13 @@ import * as THREE from 'three';
 // uses the SUV's measured DriverSeat and steering-wheel coordinates.
 // Unsupported rigs fall back to the normal private walking character.
 type Chain=[THREE.Bone,THREE.Bone,THREE.Bone];
-export function drivingRig(model:THREE.Object3D,root:THREE.Group){
- const bones:THREE.Bone[]=[];model.traverse(o=>{if(o instanceof THREE.Bone)bones.push(o as THREE.Bone);});
+export function drivingRig(
+ model:THREE.Object3D,
+ root:THREE.Group,
+ profile:'suv'|'imperial'='suv'
+){
+ const imperial=profile==='imperial';
+ const bones:THREE.Bone[]=[];model.traverse(o=>{if((o as THREE.Bone).isBone)bones.push(o as THREE.Bone);});
  const rest=bones.map(b=>({b,p:b.position.clone(),q:b.quaternion.clone(),s:b.scale.clone()}));
  const name=(b:THREE.Bone)=>b.name.toLowerCase().replace(/[^a-z0-9]/g,'');
  const find=(aliases:string[])=>{for(const alias of aliases){const exact=bones.find(b=>name(b)===alias);if(exact)return exact;const suffix=bones.find(b=>name(b).endsWith(alias));if(suffix)return suffix;}return undefined;};
@@ -45,21 +50,44 @@ export function drivingRig(model:THREE.Object3D,root:THREE.Group){
   if(!supported||!hips||!head)return false;
   restore();root.position.set(x,.02,z);root.rotation.y=yaw;root.updateMatrixWorld(true);
   const car=(lx:number,ly:number,lz:number)=>new THREE.Vector3(x+lx*Math.cos(yaw)+lz*Math.sin(yaw),ly+.02,z-lx*Math.sin(yaw)+lz*Math.cos(yaw));
-  root.position.add(car(.4,.82,.14).sub(world(hips)));root.updateMatrixWorld(true);
+  if(imperial){
+   root.position.add(car(.4,.78,.09).sub(world(hips)));
+  }else{
+   root.position.add(car(.4,.82,.14).sub(world(hips)));
+  }root.updateMatrixWorld(true);
   const angle=steer*1.6;
   arms.forEach(chain=>{if(!chain)return;
    const side=world(chain[0]).sub(car(.4,0,0)).dot(new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw)))>=0?1:-1;
    // Hands follow the same pivot angle as the visible steering rim.
-   const dx=side*.15,dy=.075;
-   solve(chain,car(.4+dx*Math.cos(angle)-dy*Math.sin(angle),.99+dx*Math.sin(angle)+dy*Math.cos(angle),.625),car(.4+side*.34,.95,.18));
+   if(imperial){
+    const dx=side*.125,dy=.075;
+    solve(
+     chain,
+     car(
+      .4+dx*Math.cos(angle)-dy*Math.sin(angle),
+      .99+dx*Math.sin(angle)+dy*Math.cos(angle),
+      .34
+     ),
+     car(.4+side*.34,.90,.05)
+    );
+   }else{
+    const dx=side*.15,dy=.075;
+    solve(chain,car(.4+dx*Math.cos(angle)-dy*Math.sin(angle),.99+dx*Math.sin(angle)+dy*Math.cos(angle),.625),car(.4+side*.34,.95,.18));
+   }
   });
   legs.forEach(chain=>{if(!chain)return;
    const side=world(chain[0]).sub(car(.4,0,0)).dot(new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw)))>=0?1:-1;
-   solve(chain,car(.4+side*.11,.59,.63),car(.4+side*.11,1.04,.63));
+   if(imperial){
+    solve(chain,car(.4+side*.11,.59,.73),car(.4+side*.11,.98,.63));
+   }else{
+    solve(chain,car(.4+side*.11,.59,.63),car(.4+side*.11,1.04,.63));
+   }
   });
   // In cockpit view the camera occupies the driver's eyes; suppress only
   // the head bone during this temporary pose to prevent interior clipping.
-  if(cockpit)head.scale.multiplyScalar(.001);
+  if(!imperial){
+   if(cockpit)head.scale.multiplyScalar(.001);
+  }
   root.visible=true;root.updateMatrixWorld(true);return true;
  }
  return {supported,pose,restore};

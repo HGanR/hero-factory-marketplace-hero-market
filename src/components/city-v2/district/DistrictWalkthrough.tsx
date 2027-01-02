@@ -6,6 +6,22 @@ import {attachTrooGarage,canPlaceTrooGarage,type GarageScene} from './troo-garag
 import {GARAGE_BAYS,GARAGE_BOUNDS,GARAGE_STREET_APPROACH,garageVisitPoint,GARAGE_ROADS,GARAGE_WALLS,TROO_GARAGE_SITE,garageContains,garageExitPoint} from '../../../lib/troo-world/troo-garage-geometry';
 import {loadPlayerAvatar} from './verse-player-avatar';
 import {createWatchHologram} from './verse-watch-hologram';
+import {initialChauffeurState} from '../../../lib/troo-world/verse-chauffeur';
+import {
+ createChauffeurDoorService,type ChauffeurDoorService
+} from './verse-chauffeur-service';
+import {
+ planChauffeurWalking
+} from '../../../lib/troo-world/verse-chauffeur-walking';
+import {verseSolids} from '../../../lib/troo-world/verse-navigation';
+import {
+ beginChauffeurPickup,
+ beginChauffeurDestination,
+ beginChauffeurSafeExit,
+ stepChauffeurDispatch,
+ stopChauffeurDispatch,
+ type ChauffeurDispatch
+} from '../../../lib/troo-world/verse-chauffeur-dispatch';
 import {initialPedestrianMotion,stepPedestrianMotion} from '../../../lib/troo-world/verse-pedestrian-motion';
 import {defaultAvatar,walkingMotion,MAX_WALKING_AVATAR_BYTES,type AvatarChoice} from '../../../lib/troo-world/verse-avatar-motion';
 import {ChevronUp,ChevronDown,ChevronLeft,ChevronRight,Plus,Minus,Settings} from 'lucide-react';
@@ -67,7 +83,7 @@ import {attachTrooImperial} from './troo-imperial-scene';
 import {MEMBER_CAR_NAMES,selectMemberCar,inactiveMemberFootprints,nearestMemberCar,memberCarReachable,memberGarageCamera,type MemberCarId,type ParkedMemberCars} from '../../../lib/troo-world/verse-member-fleet';
 import {attachPatrolScene,type PatrolScene} from './troo-pd-scene';
 import {createPatrolController,stepPatrolController} from '../../../lib/troo-world/troo-pd-controller';
-import {DRIVE_START,IMPERIAL_DRIVER_EYE,driverCameraPose,canDriveAt,canEnterVehicle,stepVehicle,vehicleBoardingPoint,vehicleExit,walkingSolidsWithVehicle,vehicleFootprint,type VehicleState} from '../../../lib/troo-world/verse-vehicle';
+import {DRIVE_START,IMPERIAL_DRIVER_EYE,imperialPassengerCameraPose,driverCameraPose,canDriveAt,canEnterVehicle,stepVehicle,vehicleBoardingPoint,vehicleExit,walkingSolidsWithVehicle,vehicleFootprint,type VehicleState} from '../../../lib/troo-world/verse-vehicle';
 import {attachHelicopter,type HelicopterRig} from './helicopter-scene';
 import {HELICOPTER_START,CRUISE_CLEARANCE,canEnterHelicopter,helicopterBoardingMessage,helicopterInput,helicopterCameraPose,flightMessage,helicopterExit,helicopterGroundSolid,stepHelicopter,flightTerrain,roofAt,canWalkRoof,type RoofSurface,type FlightTerrain,type HelicopterState} from '../../../lib/troo-world/verse-helicopter';
 import {gpsDestinations,routeToBuilding,routeToPin,MAP_PIN_DESTINATION,type GPSRoute} from '../../../lib/troo-world/verse-gps';
@@ -84,6 +100,19 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
  const pedestrianAirborneRef=useRef(false);
  const watchActiveRef=useRef(false);
  const [watchOpen,setWatchOpen]=useState(false);
+ const [chauffeurNotice,setChauffeurNotice]=useState('');
+ const [chauffeuredPassenger,setChauffeuredPassenger]=useState(false);
+ const [chauffeurBoardable,setChauffeurBoardable]=useState(false);
+ const boardChauffeur=useRef<()=>void>(()=>{});
+ const chooseChauffeurDestination=useRef<(id:string)=>void>(()=>{});
+ const exitChauffeur=useRef<()=>void>(()=>{});
+ const requestChauffeurSafeExit=useRef<()=>void>(()=>{});
+ const resumeChauffeurDoorService=useRef<()=>void>(()=>{});
+ const [chauffeurServicePaused,setChauffeurServicePaused]=useState(false);
+ const [chauffeurRecoveryReady,setChauffeurRecoveryReady]=useState(false);
+ const [chauffeurDestinationReady,setChauffeurDestinationReady]=useState(false);
+ const [chauffeurDestinationBusy,setChauffeurDestinationBusy]=useState(false);
+ const [chauffeurExitReady,setChauffeurExitReady]=useState(false);
  const watchToggle=useRef<()=>void>(()=>{});
  const watchReset=useRef<()=>void>(()=>{});
  const [interiorBuilding,setInteriorBuilding]=
@@ -375,7 +404,14 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    const next=graphicsRef.current.profile===profile?graphicsRef.current:graphicsPreset(profile);graphicsRef.current=next;setGraphics(next);
   }
   setEntryPending(false);
-  setFailed('');setHudTarget(null);setDismissed(null);setNearTarget(null);setView(startView);setDriving(false);setFlying(false);setAircraft(HELICOPTER_START);setFlightNotice('');gpsRef.current='';setGpsId('');setGps(null);setVehicleBusy(false);setCar(DRIVE_START);setActiveCarId("suv");setImperialAvailable(false);setMemberCarNear(false);setVehicleNotice('');setBlocked(false);chooseMode('first');setGarageStatus('pending');setImperialNotice('Loading TROO Imperial…');setLoading(true);setRunning(true);
+  setFailed('');setHudTarget(null);setDismissed(null);setNearTarget(null);setView(startView);setDriving(false);setFlying(false);setAircraft(HELICOPTER_START);setFlightNotice('');gpsRef.current='';setGpsId('');setGps(null);setVehicleBusy(false);setCar(DRIVE_START);setChauffeuredPassenger(false);
+  setChauffeurBoardable(false);
+  setChauffeurDestinationReady(false);
+  setChauffeurDestinationBusy(false);
+  setChauffeurExitReady(false);
+  setChauffeurRecoveryReady(false);
+  setChauffeurServicePaused(false);
+  setActiveCarId("suv");setImperialAvailable(false);setMemberCarNear(false);setVehicleNotice('');setBlocked(false);chooseMode('first');setGarageStatus('pending');setImperialNotice('Loading TROO Imperial…');setLoading(true);setRunning(true);
  }
  function leaveWorld(){if(autoEnter)finishVerseEntry(entryStorage());setLoading(false);setRunning(false);}
  useEffect(()=>{
@@ -394,10 +430,24 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
  useEffect(()=>{
   if(!running||!viewport.current)return;
   const host=viewport.current;let renderer:THREE.WebGLRenderer|undefined,engine:ReturnType<typeof createVerseGraphics>|undefined,world:ReturnType<typeof buildDistrict>|undefined,maps:DistrictMaps|undefined,expansion:PreviewSession|undefined,fleet:Fleet|undefined,suvFleet:Fleet|undefined,imperialFleet:Fleet|undefined,heli:HelicopterRig|undefined,frame=0,observer:ResizeObserver|undefined,disposed=false,cleanupInput=()=>{};
+  setChauffeuredPassenger(false);
+  setChauffeurBoardable(false);
+  setChauffeurDestinationReady(false);
+  setChauffeurDestinationBusy(false);
+  setChauffeurExitReady(false);
+  setChauffeurRecoveryReady(false);
+  setChauffeurServicePaused(false);
   setActiveCarId("suv");setImperialAvailable(false);setMemberCarNear(false);setGarageStatus('pending');setImperialNotice('Loading TROO Imperial…');
   const abort=new AbortController();const keys=held.current;keys.clear();let position={x:SPAWN.x,z:SPAWN.z},yaw=SPAWN.yaw,pitch=-.012,orbit={...ORBIT_START},drag=false,pointerId=-1,lastX=0,lastY=0,startX=0,startY=0,lastRender=0,lastUI=0,dirty=true;
   let vehicle={...DRIVE_START},inVehicle=false,entering=false,doorUntil=0,lastBlocked=false;
   let memberCarId:MemberCarId="suv",parkedMemberCars:ParkedMemberCars={};
+  let chauffeurDispatch:ChauffeurDispatch|null=null;
+  let chauffeurService:ChauffeurDoorService|null=null;
+  let passengerOccupied=false;
+  let chauffeurPending=false,chauffeurRequest=0;
+  setChauffeurNotice('');
+
+  const chauffeurBusy=()=>chauffeurPending||chauffeurDispatch!==null;
   let patrol:ReturnType<typeof createPatrolController>=null;
   let patrolScene:PatrolScene|undefined;
   let garageScene:GarageScene|null=null;
@@ -457,6 +507,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   ];
 
   const patrolObstacles=()=>[
+   ...chauffeurActorSolids(),
    ...(garageScene?[GARAGE_BOUNDS]:[]),
    vehicleFootprint(vehicle),
    ...inactiveMemberFootprints(parkedMemberCars),
@@ -466,7 +517,18 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
      :[])
   ];
 
+  const chauffeurActorSolids=()=>{
+   const actor=imperialFleet?.chauffeur;
+
+   return actor?.root.visible&&!actor.isSeated()?
+    [actorRect({
+     x:actor.root.position.x,
+     z:actor.root.position.z
+    })]:[];
+  };
+
   const walkSolids=()=>[
+   ...chauffeurActorSolids(),
    ...walkingSolidsWithVehicle(vehicle,layout),
    ...memberRoadObstacles()
   ];
@@ -475,6 +537,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    ...Object.entries({...parkedMemberCars,[memberCarId]:vehicle}).filter(([other])=>other!==id).map(([,p])=>vehicleFootprint(p))
   ]);
   const chooseMemberCar=(id:MemberCarId)=>{
+   if(id==='imperial'&&chauffeurBusy())return false;
    if(id===memberCarId)return true;
    const rig=id==='suv'?suvFleet:imperialFleet;
    const next=selectMemberCar(memberCarId,vehicle,parkedMemberCars,id,inVehicle||inFlight||entering);
@@ -491,8 +554,11 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    const wasActive=Boolean(autoPlan)||autoPreparing;autoRequest++;autoPreparing=false;autoPlan=null;autoProgress=null;setAutoActive(false);setAutoPending(false);
    if(wasActive){vehicle={...vehicle,speed:0,steer:0};fleet?.pose(vehicle,0);setAutoNotice(reason);setCar({...vehicle});dirty=true;recalc();}
   };
-  autoStop.current=disengage;
+  autoStop.current=()=>{
+   if(!passengerOccupied)disengage();
+  };
   autoStart.current=()=>{
+   if(passengerOccupied)return;
    if(!inVehicle||doorUntil||autoPlan||autoPreparing||!canDrive||!currentRoute||Math.abs(vehicle.speed)>.3)return;
    const request=++autoRequest,id=gpsRef.current;autoPreparing=true;keys.clear();setAutoPending(true);setAutoNotice('Checking membership and planning a collision-free route…');
    void confirmOperation().then(ok=>{
@@ -543,6 +609,168 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    !interiorOpenRef.current&&!navOpenRef.current
   );
 
+  const imperialPose=()=>memberCarId==='imperial'
+   ?vehicle:parkedMemberCars.imperial;
+
+  const chauffeurObstacles=()=>[
+   ...(garageScene?GARAGE_WALLS:[]),
+   ...helicopterGroundSolid(helicopter),
+   ...patrolSolids(),
+   ...Object.entries({
+    ...parkedMemberCars,[memberCarId]:vehicle
+   }).filter(([id])=>id!=='imperial')
+    .map(([,car])=>vehicleFootprint(car))
+  ];
+
+  const chauffeurStaticClear=(p:{x:number;z:number})=>
+   canWalkVerse(p,[
+    ...verseSolids(layout),
+    ...chauffeurObstacles()
+   ]);
+
+  const chauffeurDynamicClear=(p:{x:number;z:number})=>
+   canWalkVerse(p,[
+    ...verseSolids(layout),
+    ...chauffeurObstacles(),
+    ...(inVehicle?[]:[actorRect(position)])
+   ]);
+
+  const canSummonImperial=()=>Boolean(
+   canDrive&&canUseWatch()&&!walkingRoof&&
+   !chauffeurBusy()&&imperialFleet?.chauffeurReady?.()&&
+   imperialPose()&&Math.abs(imperialPose()!.speed)<.01
+  );
+
+  function applyChauffeurVehicle(dispatch:ChauffeurDispatch,dt:number){
+   if(memberCarId==='imperial'){
+    vehicle={...dispatch.car};
+   }else{
+    parkedMemberCars={
+     ...parkedMemberCars,imperial:{...dispatch.car}
+    };
+   }
+
+   imperialFleet?.pose(dispatch.car,dt);
+   dirty=true;
+  }
+
+  function cancelChauffeur(reason:string){
+   chauffeurRequest++;
+   chauffeurPending=false;
+
+   setChauffeurDestinationReady(false);
+   setChauffeurDestinationBusy(false);
+   setChauffeurExitReady(false);
+
+   if(chauffeurDispatch){
+    const stopped=stopChauffeurDispatch(chauffeurDispatch);
+    applyChauffeurVehicle(stopped,0);
+
+    const actor=imperialFleet?.chauffeur;
+    const doors=imperialFleet?.imperialDoors;
+
+    if(stopped.lifecycle.passengerOnboard||
+       passengerOccupied||
+       (chauffeurService&&(
+        !actor?.isSeated()||!doors?.allClosed()
+       ))
+    ){
+     // Preserve occupied vehicle and physical driver state.
+     chauffeurDispatch={
+      ...stopped,
+      lifecycle:chauffeurService
+       ?chauffeurService.cancel(stopped.car)
+       :stopped.lifecycle
+     };
+    }else{
+     actor?.hide();
+     chauffeurService=null;
+     chauffeurDispatch=null;
+    }
+   }
+
+   setChauffeurNotice(reason);
+   dirty=true;
+  }
+
+  const summonImperialFromWatch=()=>{
+   if(!watchActiveRef.current||watchClosing||
+      watchProgress<1||!canSummonImperial())
+    return;
+
+   const request=++chauffeurRequest;
+   chauffeurPending=true;
+   hologram?.setSummonAvailable(false);
+   keys.clear();
+
+   setChauffeurNotice('Confirming chauffeur access…');
+
+   void confirmOperation().then(approved=>{
+    if(disposed||request!==chauffeurRequest)return;
+
+    chauffeurPending=false;
+
+    if(!approved){
+     setChauffeurNotice('Approved membership required.');
+     dirty=true;
+     return;
+    }
+
+    if(!watchActiveRef.current||watchClosing||
+       !canSummonImperial()){
+     setChauffeurNotice('Chauffeur request cancelled.');
+     dirty=true;
+     return;
+    }
+
+    const car=imperialPose();
+    if(!car)return;
+
+    const dispatch=beginChauffeurPickup(
+     initialChauffeurState(),{
+      source:'watch',
+      approved:true,
+      outdoors:true,
+      available:true,
+      visitor:{...position},
+      vehicle:{...car},
+      request
+     },
+     layout,
+     chauffeurObstacles(),
+     Boolean(garageScene),
+     true
+    );
+
+    if(!dispatch){
+     setChauffeurNotice('No safe pickup route from this location.');
+     dirty=true;
+     return;
+    }
+
+    const actor=imperialFleet?.chauffeur;
+    const doors=imperialFleet?.imperialDoors;
+
+    if(!actor||!doors?.allClosed()||!actor.seat(car)){
+     setChauffeurNotice('Camille is not ready to depart.');
+     dirty=true;
+     return;
+    }
+
+    chauffeurDispatch=dispatch;
+    chauffeurService=null;
+    lastAccessCheck=performance.now();
+    retractWatch();
+
+    setChauffeurNotice('Camille is on her way.');
+    dirty=true;
+   }).catch(()=>{
+    if(!disposed&&request===chauffeurRequest){
+     cancelChauffeur('Chauffeur request could not be completed.');
+    }
+   });
+  };
+
   const openDashboardFromWatch=()=>{
    if(!watchActiveRef.current||watchClosing||
       watchProgress<1||!canUseWatch())return;
@@ -552,6 +780,14 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   };
 
   function syncAvatar(visible:boolean,dt:number,before:{x:number;z:number}){
+   // Camille occupies the driver seat, never the passenger avatar.
+   if(passengerOccupied){
+    if(avatar?.root.visible){
+     avatar.root.visible=false;
+     dirty=true;
+    }
+    return;
+   }
    const selected=avatarChoiceRef.current;
    if(requestedAvatar&&selected!==requestedAvatar){avatarAbort?.abort();avatar?.dispose();avatar=undefined;requestedAvatar='';dirty=true;}
    if((visible||inVehicle)&&selected&&selected!==requestedAvatar){
@@ -574,8 +810,100 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
      pedestrian.velocity))dirty=true;
    }
   }
+  const canBoardChauffeur=(preparing=false)=>{
+   const service=chauffeurService;
+   const dispatch=chauffeurDispatch;
+   const car=imperialPose();
+
+   if(!service||!dispatch||!car||!imperialFleet||
+      disposed||!canDrive||inVehicle||inFlight||
+      passengerOccupied||pedestrianAirborne||
+      walkingRoof||watchActiveRef.current||
+      interiorOpenRef.current||
+      modeRef.current==='orbit'||
+      (entering&&!preparing))
+    return false;
+
+   if(!service.canBoard(car,position))
+    return false;
+
+   const target=service.plan.passengerBoarding;
+   const solids=walkSolids();
+
+   for(let i=0;i<=8;i++){
+    const t=i/8;
+    const point={
+     x:position.x+(target.x-position.x)*t,
+     z:position.z+(target.z-position.z)*t
+    };
+
+    if(!canWalkVerse(point,solids))
+     return false;
+   }
+
+   return true;
+  };
+
+  const canChooseChauffeurDestination=(preparing=false)=>
+   Boolean(
+    !disposed&&canDrive&&inVehicle&&passengerOccupied&&
+    memberCarId==='imperial'&&!entering&&
+    (!chauffeurPending||preparing)&&
+    chauffeurDispatch?.lifecycle.passengerOnboard&&
+    (
+     (chauffeurDispatch.lifecycle.phase==='awaiting-destination'&&
+      chauffeurService?.phase()==='done')||
+     (chauffeurDispatch.lifecycle.phase==='blocked'&&
+      (!chauffeurService||
+       chauffeurService.phase()==='blocked'))
+    )&&
+    imperialFleet?.chauffeur?.isSeated()&&
+    imperialFleet?.imperialDoors?.allClosed()&&
+    Math.abs(vehicle.speed)<.01
+   );
+
+  const canResumeChauffeurService=()=>{
+   const car=imperialPose();
+
+   return Boolean(
+    !disposed&&canDrive&&!entering&&!inFlight&&
+    !interiorOpenRef.current&&!watchActiveRef.current&&
+    chauffeurDispatch&&car&&
+    chauffeurService?.canResume(car)
+   );
+  };
+
+  const canExitChauffeur=()=>{
+   const service=chauffeurService;
+
+   return Boolean(
+    !disposed&&inVehicle&&passengerOccupied&&
+    memberCarId==='imperial'&&!entering&&
+    chauffeurDispatch?.lifecycle.phase==='awaiting-exit'&&
+    service?.canExit(vehicle)&&
+    canWalkVerse(
+     service.plan.passengerBoarding,
+     walkSolids()
+    )
+   );
+  };
+
   const updateUI=()=>{
-   const mayBoard=!inVehicle&&!inFlight&&!entering&&!pedestrianAirborne&&!walkingRoof&&modeRef.current!=='orbit';
+   setChauffeurBoardable(canBoardChauffeur());
+   setChauffeurDestinationReady(
+    canChooseChauffeurDestination()
+   );
+
+   setChauffeurRecoveryReady(
+    canChooseChauffeurDestination()&&
+    chauffeurDispatch?.lifecycle.phase==='blocked'
+   );
+   setChauffeurExitReady(canExitChauffeur());
+
+   setChauffeurServicePaused(
+    canResumeChauffeurService()
+   );
+   const mayBoard=!chauffeurBusy()&&!inVehicle&&!inFlight&&!entering&&!pedestrianAirborne&&!walkingRoof&&modeRef.current!=='orbit';
    if(mayBoard){const nearest=nearestMemberCar(position,memberCarId,vehicle,parkedMemberCars,reachableMemberCar);if(nearest)chooseMemberCar(nearest);}
    setMemberCarNear(mayBoard&&reachableMemberCar(memberCarId,vehicle));
    setFlightStatus(flightMessage(helicopter,terrain));setBoardable(canEnterHelicopter(position,helicopter,canDrive,terrain,walkingRoof?.height??0));setNearTarget(!inVehicle&&!inFlight&&modeRef.current!=='orbit'?(canEnterHelicopter(position,helicopter,true,terrain,walkingRoof?.height??0)?'helicopter':nearbyEntrance(position,layout)):null);setCar({...vehicle});setAircraft({...helicopter});const b=BLOCKS.find(b=>{if(!b.interior)return false;const p=findPlacement(layout,b.id),r=placementRect(p);return p.enabled&&position.x>r.minX+.35&&position.x<r.maxX-.35&&position.z>r.minZ+.35&&position.z<r.maxZ-.35;});setView(inFlight?{x:helicopter.x,z:helicopter.z,heading:helicopter.yaw+Math.PI,interior:null}:inVehicle?{x:vehicle.x,z:vehicle.z,heading:vehicle.yaw+Math.PI,interior:null}:{x:position.x,z:position.z,heading:yaw,interior:walkingRoof?'Rooftop · '+baseAsset(walkingRoof.id)?.name:b?buildingName(b,namesRef.current):null});};
@@ -583,9 +911,17 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    if(inFlight){
     if(flightCockpitRef.current){const p=helicopterCameraPose(helicopter);camera.position.set(p.x,p.y,p.z);camera.lookAt(p.targetX,p.targetY,p.targetZ);}else{const dx=Math.sin(helicopter.yaw),dz=Math.cos(helicopter.yaw);camera.position.set(helicopter.x-dx*18,helicopter.altitude+10,helicopter.z-dz*18);camera.lookAt(helicopter.x+dx*6,helicopter.altitude-2,helicopter.z+dz*6);}
    }else if(inVehicle){
-    fleet?.cockpit?.(cockpitRef.current);
+    if(passengerOccupied){
+     fleet?.cockpit?.(true);
+    }else{
+     fleet?.cockpit?.(cockpitRef.current);
+    }
     const direction=new THREE.Vector3(Math.sin(vehicle.yaw),0,Math.cos(vehicle.yaw));
-    if(cockpitRef.current){const p=driverCameraPose(
+    if(passengerOccupied){
+     const p=imperialPassengerCameraPose(vehicle);
+     camera.position.set(p.x,p.y,p.z);
+     camera.lookAt(p.targetX,p.targetY,p.targetZ);
+    }else if(cockpitRef.current){const p=driverCameraPose(
      vehicle,
      memberCarId==='imperial'?IMPERIAL_DRIVER_EYE:undefined
     );camera.position.set(p.x,p.y,p.z);camera.lookAt(p.targetX,p.targetY,p.targetZ);}
@@ -597,6 +933,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    else if(modeRef.current==='third'){const p=followPose(position,yaw,pitch,canWalk,p=>walkingElevation(p)+pedestrian.height);camera.position.set(p.x,p.y,p.z);camera.lookAt(p.targetX,p.targetY,p.targetZ);}
    else {camera.position.set(position.x,EYE_HEIGHT+walkingElevation(position),position.z);camera.rotation.set(pitch,yaw,0,'YXZ');}
    if(watchActiveRef.current&&avatar&&hologram){
+    hologram.setSummonAvailable(canSummonImperial());
     hologram.update(
      avatar.watchOrigin(),
      camera,
@@ -670,6 +1007,9 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   }catch(e){fail(e instanceof Error?'Could not load the city: '+e.message:'Could not load the city safely.',true);return;}
   const canvas=renderer!.domElement;wake.current=()=>{dirty=true;drag=false;pointerId=-1;canvas.focus({preventScroll:true});};
   watchToggle.current=()=>{
+   if(chauffeurPending){
+    cancelChauffeur('Chauffeur request cancelled.');
+   }
    if(watchActiveRef.current){
     retractWatch();
     return;
@@ -703,7 +1043,9 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
 
   const resize=()=>{if(disposed||!renderer)return;const w=Math.max(1,host.clientWidth),h=Math.max(1,host.clientHeight),dimensions=graphicsDimensions(w,h,graphicsRef.current.profile);renderer.setSize(dimensions.width,dimensions.height,false);engine?.resize(dimensions.width,dimensions.height);camera.aspect=w/h;camera.fov=w<h?75:64;camera.updateProjectionMatrix();dirty=true;};
   resizeGraphics.current=resize;observer=new ResizeObserver(resize);observer.observe(host);resize();
-  const blur=()=>{closeWatchImmediately();keys.clear();clearPedestrian();dirty=true;drag=false;pointerId=-1;if(autoPlan||autoPreparing)disengage('Autopilot paused when the preview lost focus.');};
+  const blur=()=>{
+   if(chauffeurBusy())cancelChauffeur('Chauffeur request paused safely.');
+   closeWatchImmediately();keys.clear();clearPedestrian();dirty=true;drag=false;pointerId=-1;if(autoPlan||autoPreparing)disengage('Autopilot paused when the preview lost focus.');};
   const down=(e:KeyboardEvent)=>{
    if(interiorOpenRef.current){
      keys.clear();
@@ -750,7 +1092,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    if(inVehicle&&['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)&&(autoPlan||autoPreparing))disengage('Manual takeover · autopilot disengaged.');keys.add(k);};
   const up=(e:KeyboardEvent)=>{keys.delete(e.key.toLowerCase());};
   const pointerDown=(e:PointerEvent)=>{if(interiorOpenRef.current||e.button!==0||drag)return;
-   if(inVehicle&&cockpitRef.current){const screen=fleet?.gpsScreen(),bounds=canvas.getBoundingClientRect();if(screen){const ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((e.clientX-bounds.left)/bounds.width*2-1,1-(e.clientY-bounds.top)/bounds.height*2),camera);const hit=ray.intersectObject(screen,false)[0];if(hit?.uv){keys.clear();const id=fleet?.gpsHit(hit.uv.x,hit.uv.y);if(id&&!autoPlan&&!autoPreparing)selectDestination(id);dirty=true;openNavigation();return;}}}
+   if(inVehicle&&cockpitRef.current&&!passengerOccupied){const screen=fleet?.gpsScreen(),bounds=canvas.getBoundingClientRect();if(screen){const ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((e.clientX-bounds.left)/bounds.width*2-1,1-(e.clientY-bounds.top)/bounds.height*2),camera);const hit=ray.intersectObject(screen,false)[0];if(hit?.uv){keys.clear();const id=fleet?.gpsHit(hit.uv.x,hit.uv.y);if(id&&!autoPlan&&!autoPreparing)selectDestination(id);dirty=true;openNavigation();return;}}}
    canvas.focus();drag=true;pointerId=e.pointerId;lastX=startX=e.clientX;lastY=startY=e.clientY;canvas.setPointerCapture(e.pointerId);};
   const pointerMove=(e:PointerEvent)=>{if(!drag||e.pointerId!==pointerId||watchActiveRef.current)return;if(inVehicle||inFlight){if(visual.current.freeLook){lookYaw=THREE.MathUtils.clamp(lookYaw-(e.clientX-lastX)*.004,-1.25,1.25);lookPitch=THREE.MathUtils.clamp(lookPitch-(e.clientY-lastY)*.003,-.55,.55);}}else if(modeRef.current==='orbit'){orbit.yaw-=(e.clientX-lastX)*.004;orbit.elevation=THREE.MathUtils.clamp(orbit.elevation+(e.clientY-lastY)*.004,.35,1.48);}
    else if(visual.current.freeLook){yaw-=(e.clientX-lastX)*.004;pitch=THREE.MathUtils.clamp(pitch-(e.clientY-lastY)*.003,-1.05,1.05);}lastX=e.clientX;lastY=e.clientY;dirty=true;};
@@ -761,7 +1103,8 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
     if(!watchClosing&&watchProgress>=1){
      const action=hologram?.hit(ray);
 
-     if(action==='dashboard')openDashboardFromWatch();
+     if(action==='summon-imperial')summonImperialFromWatch();
+     else if(action==='dashboard')openDashboardFromWatch();
      else if(action==='close')retractWatch();
     }
 
@@ -780,6 +1123,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    frame=requestAnimationFrame(tick);
 
    if(interiorOpenRef.current){
+     if(chauffeurBusy())cancelChauffeur('Chauffeur request cancelled when entering a building.');
      closeWatchImmediately();
      keys.clear();
      clearPedestrian();
@@ -790,9 +1134,22 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    }
 
    if(document.hidden){lastRender=time;return;}
-   if((inVehicle||inFlight)&&!checkingAccess&&time-lastAccessCheck>=30000){
+   if((inVehicle||inFlight||Boolean(
+    chauffeurDispatch&&chauffeurDispatch.lifecycle.phase!=='blocked'
+   ))&&!checkingAccess&&time-lastAccessCheck>=30000){
+    const checkedChauffeur=chauffeurDispatch?.lifecycle.request;
     checkingAccess=true;lastAccessCheck=time;
-    void confirmOperation().then(ok=>{if(!disposed&&(inVehicle||inFlight)&&!ok)fail('Vehicle membership access expired or could not be verified. Reopen the walking preview.');}).finally(()=>{checkingAccess=false;});
+    void confirmOperation().then(ok=>{
+     if(disposed||ok)return;
+
+     if(chauffeurDispatch&&
+        chauffeurDispatch.lifecycle.request===checkedChauffeur){
+      cancelChauffeur('Chauffeur stopped: membership could not be verified.');
+     }
+
+     if(inVehicle||inFlight)
+      fail('Vehicle membership access expired or could not be verified. Reopen the walking preview.');
+    }).finally(()=>{checkingAccess=false;});
    }
    if(time-lastLighting>=10000){lastLighting=time;const now=new Date(),lighting=applyLocalLighting(scene,now);horizon=lighting.horizon;daylight=lighting.day;try{engine?.configure(graphicsRef.current,daylight);}catch{fail('Graphics settings could not initialize. Switch to Mobile before reopening.',true);return;}setTimeLabel(lighting.phase+' · '+now.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}));dirty=true;}
    if(time-lastRender<1000/GRAPHICS_BUDGETS[graphicsRef.current.profile].fps-1)return;const dt=Math.min(.06,(time-lastRender)/1000);lastRender=time;
@@ -831,6 +1188,141 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
      patrol=null;
     }
    }
+   if(chauffeurDispatch&&dt>0&&(
+    chauffeurDispatch.lifecycle.phase==='driving-pickup'||
+    chauffeurDispatch.lifecycle.phase==='driving-destination'
+   )){
+    const passengerJourney=
+     chauffeurDispatch.lifecycle.phase==='driving-destination';
+
+    chauffeurDispatch=stepChauffeurDispatch(
+     chauffeurDispatch,dt,[
+      ...chauffeurObstacles(),
+      ...(passengerJourney?[]:[actorRect(position)])
+     ]
+    );
+
+    applyChauffeurVehicle(chauffeurDispatch,dt);
+
+    if(passengerJourney&&time-lastGPS>1000){
+     lastGPS=time;
+
+     const leg=chauffeurDispatch.legs[
+      chauffeurDispatch.index
+     ];
+
+     if(leg){
+      currentRoute={
+       ...leg.plan.route,
+       points:[
+        {x:vehicle.x,z:vehicle.z},
+        ...leg.plan.segments.slice(
+         chauffeurDispatch.progress.index
+        ).map(segment=>segment.end)
+       ],
+       distance:chauffeurDispatch.progress.remaining,
+       instruction:'Camille is following your route'
+      };
+
+      setGps(currentRoute);
+      fleet?.navigation(currentRoute);
+     }
+    }
+
+    if(chauffeurDispatch.lifecycle.phase==='parked-pickup'||
+       chauffeurDispatch.lifecycle.phase==='parked-destination'){
+
+     const dropoff=
+      chauffeurDispatch.lifecycle.phase==='parked-destination';
+
+     const actor=imperialFleet?.chauffeur;
+     const doors=imperialFleet?.imperialDoors;
+
+     const plan=planChauffeurWalking(
+      chauffeurDispatch.car,
+      chauffeurDispatch.boarding,
+      chauffeurStaticClear
+     );
+
+     chauffeurService=actor&&doors&&plan?
+      createChauffeurDoorService(
+       chauffeurDispatch.lifecycle,plan,actor,doors
+      ):null;
+
+     if(!chauffeurService){
+      cancelChauffeur(dropoff
+       ?'Arrival reached, but door clearance is obstructed.'
+       :'Pickup surroundings are obstructed.'
+      );
+     }else{
+      if(dropoff&&currentRoute){
+       currentRoute={
+        ...currentRoute,
+        points:[{x:vehicle.x,z:vehicle.z}],
+        distance:0,
+        instruction:'Destination reached'
+       };
+
+       setGps(currentRoute);
+       fleet?.navigation(currentRoute);
+      }
+
+      setChauffeurNotice(dropoff
+       ?'We have arrived. Camille is preparing your door.'
+       :'Camille has arrived. Preparing your door.'
+      );
+     }
+    }else if(chauffeurDispatch.lifecycle.phase==='blocked'){
+     cancelChauffeur(passengerJourney
+      ?'Camille has stopped safely because the route is obstructed.'
+      :'Chauffeur stopped safely. Summon again when clear.'
+     );
+    }
+   }
+
+   if(chauffeurService&&chauffeurDispatch&&dt>0){
+    const before=chauffeurService.phase();
+
+    const lifecycle=chauffeurService.tick(
+     chauffeurDispatch.car,dt,
+     chauffeurDynamicClear,
+     p=>verseWalkingHeight(p,layout)
+    );
+
+    chauffeurDispatch={...chauffeurDispatch,lifecycle};
+
+    const after=chauffeurService.phase();
+
+    if(after!==before){
+     if(after==='awaiting-passenger'){
+      setChauffeurNotice(
+       lifecycle.phase==='awaiting-exit'
+        ?'Camille is holding your door. You may exit.'
+        :'Camille is holding your rear passenger door.'
+      );
+     }else if(after==='blocked'){
+      setChauffeurNotice(
+       'Chauffeur service paused: path obstructed.'
+      );
+     }else if(after==='done'){
+      if(lifecycle.phase==='complete'){
+       chauffeurService=null;
+       chauffeurDispatch=null;
+
+       setChauffeurNotice(
+        'You have arrived. Camille is available from your watch.'
+       );
+      }else{
+       setChauffeurNotice(
+        'Camille: Where are we going?'
+       );
+      }
+     }
+    }
+
+    if(after!==before||(after!=='blocked'&&after!=='done'))dirty=true;
+   }
+
    const avatarBefore={...position};
    const f=Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'));const s=Number(keys.has('d'))-Number(keys.has('a'));
    for(const key of touchMovement.current){
@@ -880,6 +1372,10 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
      helicopter=stepHelicopter(helicopter,helicopterInput(keys),dt,terrain);
     }
     heli?.pose(helicopter,dt,true);dirty=true;
+   }else if(inVehicle&&passengerOccupied){
+    // Chauffeur dispatch exclusively controls vehicle movement.
+    keys.clear();
+    touchMovement.current.clear();
    }else if(inVehicle){
     if(doorUntil&&time>=doorUntil){doorUntil=0;fleet?.door(false);dirty=true;}
     if(!doorUntil){
@@ -889,7 +1385,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
      if(autoPlan&&autoProgress){
       const result=stepAutoDrive(vehicle,autoPlan,autoProgress,dt,memberRoadObstacles());next=result.car;autoProgress=result.state;
       if(result.state.status!=='driving'){const arrived=result.state.status==='arrived';vehicle=next;fleet?.pose(vehicle,dt);autoPlan=null;autoProgress=null;setAutoActive(false);setAutoNotice(arrived?'Destination reached · vehicle stopped.':'Autopilot stopped · route obstructed. Take over manually.');if(arrived&&currentRoute){currentRoute={...currentRoute,points:[{x:vehicle.x,z:vehicle.z}],distance:0,instruction:'Arrived · vehicle stopped'};fleet?.navigation(currentRoute);setGps(currentRoute);}else recalc();dirty=true;}
-     }else next=stepVehicle(vehicle,throttle,turn,dt,[],memberRoadObstacles(),boost,garageScene?GARAGE_ROADS:[]);
+     }else next=stepVehicle(vehicle,throttle,turn,dt,[],memberRoadObstacles(),boost,garageScene?GARAGE_ROADS:[],memberCarId);
      const stopped=Boolean(throttle)&&next.x===vehicle.x&&next.z===vehicle.z&&next.speed===0;if(stopped!==lastBlocked){lastBlocked=stopped;setBlocked(stopped);}
      if(next.x!==vehicle.x||next.z!==vehicle.z||next.yaw!==vehicle.yaw||next.speed!==vehicle.speed||next.steer!==vehicle.steer){vehicle=next;fleet?.pose(vehicle,dt);dirty=true;}
      if(gpsRef.current&&time-lastGPS>1000){lastGPS=time;recalc();}
@@ -999,21 +1495,409 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    const stadium=findPlacement(layout,'stadium');if(stadium?.enabled&&!inFlight&&!inVehicle&&modeRef.current!=='orbit'&&Math.hypot(position.x-stadium.x,position.z-stadium.z)<75)dirty=true;
    if(dirty){try{render();if(renderer?.getContext().isContextLost()){fail('Graphics context lost. Use the city map or retry in Mobile mode.',true);return;}if(firstFrame&&!entryFailed){firstFrame=false;if(autoEnter)finishVerseEntry(entryStorage());setLoading(false);}}catch{fail('3D rendering stopped. Use the city map or retry in Mobile mode.',true);return;}if(time-lastUI>100){updateUI();lastUI=time;}}
   };
-  goGarage.current=()=>{if(inVehicle||inFlight||entering||pedestrianAirborneRef.current||!garageScene)return false;const spot=garageVisitPoint(p=>canWalkVerse(p,walkSolids()));if(!spot){setVehicleNotice('Garage entrance obstructed. Try again when clear.');return false;}clearPedestrian();walkingRoof=undefined;position=spot;yaw=TROO_GARAGE_SITE.yaw;pitch=0;setHudTarget(null);setDismissed(null);chooseMode(modeRef.current==='third'?'third':'first');dirty=true;updateUI();canvas.focus();host.scrollIntoView({block:'center',behavior:'smooth'});return true;};
-  goCar.current=(id=memberCarId)=>{if(inVehicle||inFlight||entering||!chooseMemberCar(id))return;const spot=vehicleBoardingPoint(vehicle,layout,memberRoadObstacles());if(!spot)return;walkingRoof=undefined;position=spot;yaw=Math.atan2(spot.x-vehicle.x,spot.z-vehicle.z);pitch=0;chooseMode(modeRef.current==='third'?'third':'first');dirty=true;updateUI();host.scrollIntoView({block:'center',behavior:'smooth'});};
-  enterCar.current=()=>{if(pedestrianAirborne||watchActiveRef.current||inVehicle||inFlight||entering||!fleet||walkingRoof||modeRef.current==='orbit'||!reachableMemberCar(memberCarId,vehicle)||!canEnterVehicle(position,vehicle,canDrive))return;entering=true;setVehicleBusy(true);keys.clear();setVehicleNotice(memberCarId==='suv'?'Preparing detailed cockpit…':'Preparing TROO Imperial…');
+  goGarage.current=()=>{if(chauffeurBusy())return false;if(inVehicle||inFlight||entering||pedestrianAirborneRef.current||!garageScene)return false;const spot=garageVisitPoint(p=>canWalkVerse(p,walkSolids()));if(!spot){setVehicleNotice('Garage entrance obstructed. Try again when clear.');return false;}clearPedestrian();walkingRoof=undefined;position=spot;yaw=TROO_GARAGE_SITE.yaw;pitch=0;setHudTarget(null);setDismissed(null);chooseMode(modeRef.current==='third'?'third':'first');dirty=true;updateUI();canvas.focus();host.scrollIntoView({block:'center',behavior:'smooth'});return true;};
+  goCar.current=(id=memberCarId)=>{if(chauffeurBusy())return;if(inVehicle||inFlight||entering||!chooseMemberCar(id))return;const spot=vehicleBoardingPoint(vehicle,layout,memberRoadObstacles());if(!spot)return;walkingRoof=undefined;position=spot;yaw=Math.atan2(spot.x-vehicle.x,spot.z-vehicle.z);pitch=0;chooseMode(modeRef.current==='third'?'third':'first');dirty=true;updateUI();host.scrollIntoView({block:'center',behavior:'smooth'});};
+  chooseChauffeurDestination.current=(id:string)=>{
+   if(!canChooseChauffeurDestination()||!id)return;
+
+   const destination=gpsDestinations(
+    layout,namesRef.current
+   ).find(item=>item.id===id);
+
+   if(!destination||!chauffeurDispatch)return;
+
+   const serviceRequest=chauffeurDispatch.lifecycle.request;
+   const token=++chauffeurRequest;
+
+   chauffeurPending=true;
+   setChauffeurDestinationBusy(true);
+   keys.clear();
+
+   setChauffeurNotice(
+    'Camille is checking your destination route…'
+   );
+
+   void (async()=>{
+    const approved=await confirmOperation();
+
+    if(disposed||token!==chauffeurRequest)return;
+
+    if(!approved){
+     setChauffeurNotice(
+      'Approved membership could not be verified.'
+     );
+     return;
+    }
+
+    if(!canChooseChauffeurDestination(true)||
+       !chauffeurDispatch||
+       chauffeurDispatch.lifecycle.request!==serviceRequest)
+     return;
+
+    const planned=beginChauffeurDestination(
+     chauffeurDispatch,
+     id,
+     layout,
+     chauffeurObstacles(),
+     destination.name
+    );
+
+    if(!planned){
+     setChauffeurNotice(
+      'No clear passenger drop-off is available there. Please choose another destination.'
+     );
+     return;
+    }
+
+    // Retire completed pickup controller before departure.
+    chauffeurService=null;
+    chauffeurDispatch=planned;
+
+    const route=planned.legs[0].plan.route;
+
+    gpsRef.current=id;
+    pinRef.current=undefined;
+    setPin(undefined);
+    setGpsId(id);
+
+    currentRoute=route;
+    setGps(route);
+    fleet?.navigation(route);
+
+    lastGPS=performance.now();
+    lastAccessCheck=performance.now();
+
+    setChauffeurNotice(
+     'Camille is taking you to '+destination.name+'.'
+    );
+
+    closeNavigation();
+    keys.clear();
+    dirty=true;
+    canvas.focus();
+
+   })().catch(()=>{
+    if(!disposed&&token===chauffeurRequest)
+     setChauffeurNotice(
+      'Camille could not prepare that route.'
+     );
+   }).finally(()=>{
+    if(!disposed&&token===chauffeurRequest){
+     chauffeurPending=false;
+     setChauffeurDestinationBusy(false);
+     dirty=true;
+     updateUI();
+    }
+   });
+  };
+
+  resumeChauffeurDoorService.current=()=>{
+   if(!canResumeChauffeurService())return;
+
+   const service=chauffeurService;
+   const dispatch=chauffeurDispatch;
+   const car=imperialPose();
+
+   if(!service||!dispatch||!car)return;
+
+   if(!service.resume(
+    car,chauffeurDynamicClear
+   )){
+    setChauffeurNotice(
+     'Camille is waiting for the obstruction to clear.'
+    );
+
+    dirty=true;
+    return;
+   }
+
+   chauffeurDispatch={
+    ...dispatch,
+    car:{...car},
+    lifecycle:service.lifecycle()
+   };
+
+   setChauffeurServicePaused(false);
+
+   setChauffeurNotice(
+    'Camille is continuing your door service.'
+   );
+
+   dirty=true;
+   updateUI();
+  };
+
+  requestChauffeurSafeExit.current=()=>{
+   if(!canChooseChauffeurDestination()||
+      chauffeurDispatch?.lifecycle.phase!=='blocked')
+    return;
+
+   const actor=imperialFleet?.chauffeur;
+   const doors=imperialFleet?.imperialDoors;
+
+   if(!actor?.isSeated()||!doors?.allClosed())return;
+
+   const planned=beginChauffeurSafeExit(
+    chauffeurDispatch,layout,chauffeurObstacles()
+   );
+
+   if(!planned?.service){
+    setChauffeurNotice(
+     'There is not enough clearance to open your door here. Please wait or try another destination.'
+    );
+
+    dirty=true;
+    return;
+   }
+
+   const service=createChauffeurDoorService(
+    planned.lifecycle,planned.service,actor,doors
+   );
+
+   if(!service){
+    setChauffeurNotice(
+     'Camille cannot prepare a safe exit yet.'
+    );
+
+    dirty=true;
+    return;
+   }
+
+   chauffeurDispatch=planned;
+   chauffeurService=service;
+
+   setChauffeurDestinationReady(false);
+   setChauffeurRecoveryReady(false);
+
+   gpsRef.current='';
+   pinRef.current=undefined;
+   currentRoute=null;
+
+   setGpsId('');
+   setPin(undefined);
+   setGps(null);
+   fleet?.navigation(null);
+
+   keys.clear();
+
+   setChauffeurNotice(
+    'Camille is preparing your rear passenger door.'
+   );
+
+   dirty=true;
+   updateUI();
+  };
+
+  exitChauffeur.current=()=>{
+   if(!canExitChauffeur())return;
+
+   const service=chauffeurService;
+   const dispatch=chauffeurDispatch;
+
+   if(!service||!dispatch)return;
+
+   const spot={...service.plan.passengerBoarding};
+
+   if(!canWalkVerse(spot,walkSolids()))return;
+
+   if(!service.confirmPassenger(
+    dispatch.lifecycle.request,
+    vehicle,false,true
+   ))return;
+
+   chauffeurDispatch={
+    ...dispatch,lifecycle:service.lifecycle()
+   };
+
+   passengerOccupied=false;
+   inVehicle=false;
+
+   setChauffeuredPassenger(false);
+   setChauffeurExitReady(false);
+   setChauffeurDestinationReady(false);
+   setDriving(false);
+
+   cockpitRef.current=false;
+   setCockpit(false);
+   fleet?.cockpit?.(false);
+
+   // Exit at the actual verified rear door.
+   position=spot;
+   walkingRoof=undefined;
+   yaw=Math.atan2(
+    vehicle.x-spot.x,vehicle.z-spot.z
+   );
+   pitch=0;
+   lookYaw=lookPitch=0;
+
+   clearPedestrian();
+   keys.clear();
+
+   gpsRef.current='';
+   pinRef.current=undefined;
+   currentRoute=null;
+   setGpsId('');
+   setPin(undefined);
+   setGps(null);
+   fleet?.navigation(null);
+
+   chooseMode(
+    modeRef.current==='third'?'third':'first'
+   );
+
+   setChauffeurNotice(
+    'Camille is closing your passenger door.'
+   );
+
+   dirty=true;
+   updateUI();
+   canvas.focus();
+  };
+
+  boardChauffeur.current=()=>{
+   if(!canBoardChauffeur())return;
+
+   const service=chauffeurService;
+   const dispatch=chauffeurDispatch;
+   const rig=imperialFleet;
+
+   if(!service||!dispatch||!rig)return;
+
+   const request=dispatch.lifecycle.request;
+
+   entering=true;
+   setVehicleBusy(true);
+   keys.clear();
+
+   void (async()=>{
+    if(!await confirmOperation()){
+     if(!disposed)
+      setChauffeurNotice('Approved membership required.');
+     return;
+    }
+
+    if(disposed||
+       chauffeurService!==service||
+       chauffeurDispatch?.lifecycle.request!==request||
+       !canBoardChauffeur(true))
+     return;
+
+    await rig.enter();
+
+    if(disposed||
+       chauffeurService!==service||
+       chauffeurDispatch?.lifecycle.request!==request||
+       !canBoardChauffeur(true))
+     return;
+
+    const actualCar=imperialPose();
+    if(!actualCar)return;
+
+    const selected=memberCarId==='imperial'
+     ?{
+       id:memberCarId,
+       car:vehicle,
+       parked:parkedMemberCars
+      }
+     :selectMemberCar(
+       memberCarId,vehicle,parkedMemberCars,
+       'imperial',false
+      );
+
+    if(!selected)return;
+
+    if(!service.confirmPassenger(
+      request,actualCar,true,true
+    ))return;
+
+    // Commit verified rear-seat occupancy without opening
+    // the ordinary manual-driving entry path.
+    memberCarId=selected.id;
+    vehicle=selected.car;
+    parkedMemberCars=selected.parked;
+    fleet=rig;
+
+    if(chauffeurDispatch){
+     chauffeurDispatch={
+      ...chauffeurDispatch,
+      lifecycle:service.lifecycle()
+     };
+    }
+
+    passengerOccupied=true;
+    inVehicle=true;
+
+    setActiveCarId('imperial');
+    setCar({...vehicle});
+    setDriving(true);
+    setChauffeuredPassenger(true);
+    setChauffeurBoardable(false);
+
+    clearPedestrian();
+    keys.clear();
+    setBlocked(false);
+    lastBlocked=false;
+    lookYaw=lookPitch=0;
+
+    cockpitRef.current=true;
+    setCockpit(true);
+    rig.cockpit?.(true);
+
+    rig.destinations(
+     gpsDestinations(layout,namesRef.current)
+    );
+
+    lastAccessCheck=performance.now();
+    lastLighting=-Infinity;
+    setVehicleNotice('');
+    setHudTarget(null);
+    setDismissed(null);
+
+    setChauffeurNotice(
+     'Camille is returning to the driver seat.'
+    );
+
+    dirty=true;
+    canvas.focus();
+   })().catch(()=>{
+    if(!disposed)
+     setChauffeurNotice(
+      'Passenger boarding could not be completed.'
+     );
+   }).finally(()=>{
+    entering=false;
+
+    if(!disposed){
+     setVehicleBusy(false);
+     dirty=true;
+     updateUI();
+    }
+   });
+  };
+
+  enterCar.current=()=>{if(pedestrianAirborne||watchActiveRef.current||inVehicle||inFlight||entering||!fleet||walkingRoof||modeRef.current==='orbit'||!reachableMemberCar(memberCarId,vehicle)||!canEnterVehicle(position,vehicle,canDrive)||chauffeurBusy())return;entering=true;setVehicleBusy(true);keys.clear();setVehicleNotice(memberCarId==='suv'?'Preparing detailed cockpit…':'Preparing TROO Imperial…');
    void (async()=>{
      if(!await confirmOperation()){if(!disposed)setVehicleNotice('Driving requires a current, active and approved member account.');return;}
      if(disposed||!fleet)return;
      await fleet.enter();lastLighting=-Infinity;
+     if(!disposed)fleet?.chauffeur?.hide();
      if(disposed)return;lastAccessCheck=performance.now();inVehicle=true;lookYaw=lookPitch=0;setDriving(true);fleet?.destinations(gpsDestinations(layout,namesRef.current));setVehicleNotice(garageScene?'Drive connected streets and TROO Garage near TROO ID. Park within a marked bay to exit.':'Drive all connected streets. Steering automatically slows the SUV for tight turns. Sidewalks and building lots remain off limits.');cockpitRef.current=false;setCockpit(false);fleet?.pose(vehicle,0);fleet?.door(true);doorUntil=performance.now()+500;dirty=true;canvas.focus();})().catch(()=>{if(!disposed)setVehicleNotice('Vehicle could not load; walking remains available.');}).finally(()=>{entering=false;if(!disposed)setVehicleBusy(false);});
   };
-  leaveCar.current=()=>{if(!inVehicle||entering)return;if(autoPlan||autoPreparing){disengage();return;}const spot=garageScene&&garageContains(vehicle)?garageExitPoint(vehicle,p=>canWalkVerse(p,walkSolids())):vehicleExit(vehicle,layout,memberRoadObstacles());if(!spot){setVehicleNotice(garageScene&&garageContains(vehicle)?'Stop fully within a marked garage parking bay before exiting.':'Stop the vehicle before exiting to a clear sidewalk.');return;}fleet?.door(false);fleet?.exit();
+  leaveCar.current=()=>{if(!inVehicle||entering)return;
+   if(passengerOccupied){
+    if(canExitChauffeur())
+     exitChauffeur.current();
+    else
+     setChauffeurNotice(
+      'Camille will open your door at your destination.'
+     );
+    return;
+   }if(autoPlan||autoPreparing){disengage();return;}const spot=garageScene&&garageContains(vehicle)?garageExitPoint(vehicle,p=>canWalkVerse(p,walkSolids())):vehicleExit(vehicle,layout,memberRoadObstacles());if(!spot){setVehicleNotice(garageScene&&garageContains(vehicle)?'Stop fully within a marked garage parking bay before exiting.':'Stop the vehicle before exiting to a clear sidewalk.');return;}fleet?.door(false);fleet?.exit();
    cockpitRef.current=false;setCockpit(false);
    inVehicle=false;setDriving(false);gpsRef.current='';pinRef.current=undefined;setPin(undefined);setGpsId('');setGps(null);setAutoNotice('');fleet?.navigation(null);setVehicleNotice('Vehicle parked.');setBlocked(false);position=spot;chooseMode(modeRef.current==='third'?'third':'first');dirty=true;updateUI();};
-  goHeli.current=()=>{if(inVehicle||inFlight||entering)return;refreshTerrain();const spot=helicopterExit(helicopter,terrain.solids,terrain);if(!spot){setFlightNotice('Helicopter is not accessible.');return;}walkingRoof=roofAt(helicopter,terrain);position=spot;setHudTarget('helicopter');setDismissed(null);setFlightNotice(helicopterBoardingMessage(spot,helicopter,canDrive,terrain,walkingRoof?.height??0));yaw=Math.atan2(spot.x-helicopter.x,spot.z-helicopter.z);pitch=0;chooseMode('first');dirty=true;updateUI();host.scrollIntoView({block:'center',behavior:'smooth'});};
-  goAircraft.current=()=>{if(inVehicle||inFlight||entering)return;const spot=aircraftViewingPoint(layout,walkSolids());if(!spot){setFlightNotice('No clear path to the airliner viewing apron.');return;}walkingRoof=undefined;position=spot;yaw=spot.yaw;pitch=-.03;chooseMode('first');dirty=true;updateUI();host.scrollIntoView({block:'center',behavior:'smooth'});};
-  enterHeli.current=()=>{if(pedestrianAirborne||watchActiveRef.current||inVehicle||inFlight||entering||!heli)return;if(modeRef.current==='orbit'||!canEnterHelicopter(position,helicopter,canDrive,terrain,walkingRoof?.height??0)){setFlightNotice(helicopterBoardingMessage(position,helicopter,canDrive,terrain,walkingRoof?.height??0));return;}
+  goHeli.current=()=>{if(chauffeurBusy())return;if(inVehicle||inFlight||entering)return;refreshTerrain();const spot=helicopterExit(helicopter,terrain.solids,terrain);if(!spot){setFlightNotice('Helicopter is not accessible.');return;}walkingRoof=roofAt(helicopter,terrain);position=spot;setHudTarget('helicopter');setDismissed(null);setFlightNotice(helicopterBoardingMessage(spot,helicopter,canDrive,terrain,walkingRoof?.height??0));yaw=Math.atan2(spot.x-helicopter.x,spot.z-helicopter.z);pitch=0;chooseMode('first');dirty=true;updateUI();host.scrollIntoView({block:'center',behavior:'smooth'});};
+  goAircraft.current=()=>{if(chauffeurBusy())return;if(inVehicle||inFlight||entering)return;const spot=aircraftViewingPoint(layout,walkSolids());if(!spot){setFlightNotice('No clear path to the airliner viewing apron.');return;}walkingRoof=undefined;position=spot;yaw=spot.yaw;pitch=-.03;chooseMode('first');dirty=true;updateUI();host.scrollIntoView({block:'center',behavior:'smooth'});};
+  enterHeli.current=()=>{if(pedestrianAirborne||watchActiveRef.current||inVehicle||inFlight||entering||!heli||chauffeurBusy())return;if(modeRef.current==='orbit'||!canEnterHelicopter(position,helicopter,canDrive,terrain,walkingRoof?.height??0)){setFlightNotice(helicopterBoardingMessage(position,helicopter,canDrive,terrain,walkingRoof?.height??0));return;}
    entering=true;setVehicleBusy(true);keys.clear();
    void confirmOperation().then(ok=>{if(disposed)return;if(!ok||!heli){setFlightNotice('Flying requires a current, active and approved member account.');return;}
     lastAccessCheck=performance.now();refreshTerrain();walkingRoof=undefined;inFlight=true;lookYaw=lookPitch=0;flightCockpitRef.current=true;setFlightCockpit(true);setFlying(true);heli.door(true);flightDoorUntil=performance.now()+500;setFlightNotice('↑ ascend · ↓ land · ←/→ turn · F forward · B reverse. Lift off 2 m before moving.');setHudTarget(null);dirty=true;canvas.focus();
@@ -1059,9 +1943,9 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
 
    return true;
   };
-  reset.current=()=>{if(inVehicle||inFlight||entering)return;walkingRoof=undefined;position={x:SPAWN.x,z:SPAWN.z};yaw=SPAWN.yaw;pitch=-.012;orbit={...ORBIT_START};keys.clear();dirty=true;updateUI();canvas.focus();};
-  focus.current=(id:string)=>{if(inVehicle||inFlight||entering)return;const p=findPlacement(layout,id);if(!p?.enabled)return;const r=placementRect(p);orbit={yaw:.45,elevation:.72,radius:Math.min(480,Math.max(45,Math.max(r.maxX-r.minX,r.maxZ-r.minZ)*1.6)),x:p.x,z:p.z};chooseMode('orbit');dirty=true;host.scrollIntoView({block:'center',behavior:'smooth'});};
-  arrive.current=(id:string)=>{if(inVehicle||inFlight||entering)return;const spot=id==='nft'
+  reset.current=()=>{if(chauffeurBusy())return;if(inVehicle||inFlight||entering)return;walkingRoof=undefined;position={x:SPAWN.x,z:SPAWN.z};yaw=SPAWN.yaw;pitch=-.012;orbit={...ORBIT_START};keys.clear();dirty=true;updateUI();canvas.focus();};
+  focus.current=(id:string)=>{if(chauffeurBusy())return;if(inVehicle||inFlight||entering)return;const p=findPlacement(layout,id);if(!p?.enabled)return;const r=placementRect(p);orbit={yaw:.45,elevation:.72,radius:Math.min(480,Math.max(45,Math.max(r.maxX-r.minX,r.maxZ-r.minZ)*1.6)),x:p.x,z:p.z};chooseMode('orbit');dirty=true;host.scrollIntoView({block:'center',behavior:'smooth'});};
+  arrive.current=(id:string)=>{if(chauffeurBusy())return;if(inVehicle||inFlight||entering)return;const spot=id==='nft'
     ?nftArrival(layout,p=>canWalkVerse(p,walkSolids()))
     :id==='recording'
       ?recordingArrival(layout,p=>canWalkVerse(p,walkSolids()))
@@ -1085,6 +1969,21 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    returnTrooIdRef.current=()=>false;
    setInteriorOpen(false);autoRequest++;autoStart.current=()=>{};autoStop.current=()=>{};autoPlan=null;autoProgress=null;navOpenRef.current=false;setNavOpen(false);setSettingsOpen(false);setTravelOpen(false);setExpanded(false);setAutoActive(false);setAutoPending(false);
    cockpitRef.current=false;setCockpit(false);
+   boardChauffeur.current=()=>{};
+   chooseChauffeurDestination.current=()=>{};
+   exitChauffeur.current=()=>{};
+   requestChauffeurSafeExit.current=()=>{};
+   resumeChauffeurDoorService.current=()=>{};
+
+   setChauffeurServicePaused(false);
+   setChauffeurRecoveryReady(false);
+   setChauffeurDestinationReady(false);
+   setChauffeurDestinationBusy(false);
+   setChauffeurExitReady(false);
+
+   passengerOccupied=false;
+   setChauffeuredPassenger(false);
+   setChauffeurBoardable(false);
    setDriving(false);setFlying(false);gpsRef.current='';pinRef.current=undefined;setGpsId('');setGps(null);setPin(undefined);enterCar.current=()=>{};leaveCar.current=()=>{};goCar.current=()=>{};goGarage.current=()=>false;goHeli.current=()=>{};goAircraft.current=()=>{};enterHeli.current=()=>{};leaveHeli.current=()=>{};refreshGPS.current=()=>{};focus.current=()=>{};reset.current=()=>{};wake.current=()=>{};invalidate.current=()=>{};centerLook.current=()=>{};arrive.current=()=>{};cancelAnimationFrame(frame);observer?.disconnect();cleanupInput();resizeGraphics.current=()=>{};engine?.dispose();patrolScene?.dispose();garageScene?.dispose();heli?.dispose();suvFleet?.dispose();imperialFleet?.dispose();expansion?.dispose();world?.dispose();if(maps){Object.values(maps).forEach(t=>t.dispose());maps=undefined;}renderer?.dispose();renderer?.domElement.remove();};
  },[running,canDrive,layout]);
  const activeHud=hudTarget;
@@ -1143,7 +2042,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
      }}>
      {cockpit?'Exterior camera':'Cockpit camera'}
     </button><button className={btn} onClick={()=>leaveCar.current()}>Exit vehicle</button></>:<><button className={btn} disabled={vehicleBusy||flying} onClick={()=>{closePanels();goCar.current('suv');}}>Go to SUV</button><button className={btn} disabled={flying||vehicleBusy||mode==='orbit'||!memberCarNear||!canEnterVehicle(view,car,canDrive)} onClick={()=>{closePanels();enterCar.current();}}>{vehicleBusy?'Preparing vehicle…':'Enter '+MEMBER_CAR_NAMES[activeCarId]}</button></>}</div></section>}
-  {running&&!loading&&driving&&<section className="rounded-xl border border-cyan-500/70 bg-[#10232c] p-3"><div className="flex items-center justify-between gap-3"><div><h2 className="font-semibold text-cyan-100">{MEMBER_CAR_NAMES[activeCarId]} · TROO GPS</h2><p className="text-xs text-slate-300">Choose a building, airport terminal or helicopter helipad here or on the cockpit display. Select the dashboard display to open the map.</p></div><button className={btn} disabled={!gpsId} onClick={()=>{selectDestination('');wake.current();}}>Clear route</button></div><div className="mt-2 flex flex-wrap gap-2"><button className={btn} onClick={openNavigation}>Open navigation map</button>{autoActive||autoPending?<button className="rounded-lg border border-amber-300 px-3 py-2 text-sm font-bold text-amber-100" onClick={()=>autoStop.current()}>Stop autopilot</button>:<button className="rounded-lg bg-cyan-300 px-3 py-2 text-sm font-bold text-slate-950 disabled:opacity-40" disabled={!gps||Math.abs(car.speed)>.3} onClick={()=>autoStart.current()}>Engage autopilot</button>}</div>{autoNotice&&<p role="status" className="mt-2 text-sm text-cyan-200">{autoNotice}</p>}<label className="mt-2 block text-sm">Destination<select className="mt-1 w-full rounded-lg border border-cyan-800 bg-[#06141e] p-2 text-cyan-100" value={gpsId} onChange={e=>{if(e.target.value!==MAP_PIN_DESTINATION)selectDestination(e.target.value);wake.current();}}><option value="">Choose a destination</option>{gpsId===MAP_PIN_DESTINATION&&<option value={MAP_PIN_DESTINATION}>Selected map pin</option>}{gpsDestinations(layout,names).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>{gps?<div className="mt-2 flex flex-wrap items-center justify-between gap-2"><strong className="text-lg text-[#89f7cf]">{gps.instruction}</strong><span className="text-sm">{Math.round(gps.distance)} m · {gps.name}</span></div>:gpsId?<p className="mt-2 text-sm text-amber-200">No clear route from this position. Return to the road.</p>:null}</section>}
+  {running&&!loading&&driving&&!chauffeuredPassenger&&<section className="rounded-xl border border-cyan-500/70 bg-[#10232c] p-3"><div className="flex items-center justify-between gap-3"><div><h2 className="font-semibold text-cyan-100">{MEMBER_CAR_NAMES[activeCarId]} · TROO GPS</h2><p className="text-xs text-slate-300">Choose a building, airport terminal or helicopter helipad here or on the cockpit display. Select the dashboard display to open the map.</p></div><button className={btn} disabled={!gpsId} onClick={()=>{selectDestination('');wake.current();}}>Clear route</button></div><div className="mt-2 flex flex-wrap gap-2"><button className={btn} onClick={openNavigation}>Open navigation map</button>{autoActive||autoPending?<button className="rounded-lg border border-amber-300 px-3 py-2 text-sm font-bold text-amber-100" onClick={()=>autoStop.current()}>Stop autopilot</button>:<button className="rounded-lg bg-cyan-300 px-3 py-2 text-sm font-bold text-slate-950 disabled:opacity-40" disabled={!gps||Math.abs(car.speed)>.3} onClick={()=>autoStart.current()}>Engage autopilot</button>}</div>{autoNotice&&<p role="status" className="mt-2 text-sm text-cyan-200">{autoNotice}</p>}<label className="mt-2 block text-sm">Destination<select className="mt-1 w-full rounded-lg border border-cyan-800 bg-[#06141e] p-2 text-cyan-100" value={gpsId} onChange={e=>{if(e.target.value!==MAP_PIN_DESTINATION)selectDestination(e.target.value);wake.current();}}><option value="">Choose a destination</option>{gpsId===MAP_PIN_DESTINATION&&<option value={MAP_PIN_DESTINATION}>Selected map pin</option>}{gpsDestinations(layout,names).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>{gps?<div className="mt-2 flex flex-wrap items-center justify-between gap-2"><strong className="text-lg text-[#89f7cf]">{gps.instruction}</strong><span className="text-sm">{Math.round(gps.distance)} m · {gps.name}</span></div>:gpsId?<p className="mt-2 text-sm text-amber-200">No clear route from this position. Return to the road.</p>:null}</section>}
   {running&&!loading&&<section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cyan-800/60 bg-[#101d29] p-3"><div><strong>Airport · Luxury helicopter</strong><p className="text-xs text-slate-300">{flying?'↑/↓ altitude · ←/→ turn · F forward · B reverse · Q/E strafe':canDrive?'Approved member flight access · take off and land on clear ground or supported rooftops.':'Flying requires sign-in and an active, approved member account.'}</p>{flightNotice&&<p role="status" className="text-xs text-cyan-200">{flightNotice}</p>}</div><div className="flex flex-wrap gap-2">{flying?<><button className={btn} onClick={()=>{flightCockpitRef.current=!flightCockpitRef.current;setFlightCockpit(flightCockpitRef.current);wake.current();}}>{flightCockpit?'Exterior camera':'Pilot camera'}</button><button className={btn} onClick={()=>leaveHeli.current()}>Exit helicopter</button></>:<><button className={btn} disabled={driving||vehicleBusy} onClick={()=>goHeli.current()}>Visit helicopter</button><button className={btn} disabled={driving||vehicleBusy||mode==='orbit'||!boardable} onClick={()=>{closePanels();enterHeli.current();}}>Enter helicopter</button></>}</div></section>}
 
 
@@ -1222,20 +2121,96 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
      {watchOpen?'Close watch':'Watch'}
     </button>}
    {running&&!loading&&!travelOpen&&!navOpen&&<button type="button" aria-label="Graphics settings" title="Settings" aria-expanded={settingsOpen} className={'absolute bottom-[7.75rem] right-3 z-20 flex h-11 w-11 items-center justify-center text-cyan-50 drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] hover:text-cyan-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200 sm:bottom-[9rem] sm:right-4 '+(settingsOpen?'text-cyan-300':'')} onClick={()=>showPanel('settings')}><Settings aria-hidden="true" className="h-8 w-8" strokeWidth={2}/></button>}
-   {running&&!loading&&!travelOpen&&!settingsOpen&&!avatarOpen&&!watchOpen&&!navOpen&&directionalPad}
+   {running&&!loading&&!chauffeuredPassenger&&!travelOpen&&!settingsOpen&&!avatarOpen&&!watchOpen&&!navOpen&&directionalPad}
    {running&&!loading&&(travelOpen||settingsOpen||avatarOpen)&&<aside aria-label={avatarOpen?'Choose avatar':travelOpen?'Travel and vehicles':'Graphics settings'} className={'absolute z-30 max-h-[70%] w-[min(94%,420px)] overflow-auto rounded-2xl border border-cyan-400/40 bg-[#0b172b]/95 p-2 shadow-xl backdrop-blur-xl '+(travelOpen?'left-2 top-14':avatarOpen?'right-2 top-14':'right-2 bottom-16')}>
     <div className="sticky top-0 z-10 mb-2 flex items-center justify-between rounded-lg bg-[#102338] p-2"><strong>{avatarOpen?'Your Agency character':travelOpen?'Travel & vehicles':'Graphics settings'}</strong><button className={btn} onClick={closePanels}>Close</button></div>
     {avatarOpen?avatarPanel:travelOpen?travelPanel:<><VerseGraphicsPanel value={graphics} onChange={setQuality} brightness={brightness} fogDensity={fogDensity} onBrightness={v=>{setBrightness(v);visual.current.brightness=v;invalidate.current();}} onFog={v=>{setFogDensity(v);visual.current.fogDensity=v;invalidate.current();}} notice={graphicsNotice}/><div className="mt-2 flex flex-wrap gap-2 rounded-xl border border-cyan-900/70 bg-[#102338] p-2"><button className={btn} onClick={()=>{const v=!freeLook;setFreeLook(v);visual.current.freeLook=v;centerLook.current();}} aria-pressed={freeLook}>Free look {freeLook?'ON':'OFF'}</button>{(driving||flying)&&<button className={btn} onClick={()=>centerLook.current()}>Center view</button>}</div></>}
    </aside>}
-   {!entryPending&&!loading&&<VerseNavHud showMini={running} garage={garageMap} layout={layout} names={names} position={view} heading={view.heading} open={navOpen} onOpen={openNavigation} onClose={closeNavigation} driving={driving} canEdit={canEdit} storageKey={layoutStorageKey} gps={gps} destination={driving?gpsId:selected} pin={pin} onDestination={id=>{if(driving)selectDestination(id);else{chooseBuilding(id);if(findPlacement(layout,id)?.enabled){setHudTarget(id);setDismissed(null);}}}} onPin={selectPin} onClear={()=>selectDestination('')} onStart={()=>autoStart.current()} onStop={()=>autoStop.current()} autoActive={autoActive} autoPending={autoPending} notice={autoNotice} speed={car.speed}/>}
-  {quickVehicle&&!travelOpen&&!settingsOpen&&!avatarOpen&&!navOpen&&!interiorOpen&&<div aria-label="Vehicle interaction" className="absolute bottom-[9rem] left-1/2 z-20 w-[min(76%,280px)] -translate-x-1/2 rounded-xl border border-cyan-300/60 bg-[#0b172b]/95 p-2 text-center text-sm shadow-lg backdrop-blur sm:bottom-5">
+   {!entryPending&&!loading&&<VerseNavHud showMini={running} garage={garageMap} layout={layout} names={names} position={view} heading={view.heading} open={navOpen} onOpen={openNavigation} onClose={closeNavigation} driving={driving&&!chauffeuredPassenger} canEdit={canEdit} storageKey={layoutStorageKey} gps={gps} destination={driving?gpsId:selected} pin={pin} onDestination={id=>{if(chauffeuredPassenger)return;if(driving)selectDestination(id);else{chooseBuilding(id);if(findPlacement(layout,id)?.enabled){setHudTarget(id);setDismissed(null);}}}} onPin={point=>{if(!chauffeuredPassenger)selectPin(point);}} onClear={()=>{if(!chauffeuredPassenger)selectDestination('');}} onStart={()=>autoStart.current()} onStop={()=>autoStop.current()} autoActive={autoActive} autoPending={autoPending} notice={autoNotice} speed={car.speed}/>}
+  {chauffeurNotice&&running&&!loading&&(!driving||(chauffeuredPassenger&&Math.abs(car.speed)<.01))&&!flying&&!interiorOpen&&
+    <div role="status" className="pointer-events-none absolute left-1/2 top-16 z-20 max-w-[75%] -translate-x-1/2 rounded-lg border border-cyan-400/50 bg-slate-950/85 px-3 py-2 text-center text-xs text-cyan-100 shadow-lg backdrop-blur-md">{chauffeurNotice}</div>}
+    {chauffeuredPassenger&&running&&!loading&&
+     (chauffeurDestinationReady||chauffeurDestinationBusy)&&
+     !travelOpen&&!settingsOpen&&!navOpen&&
+     <div className="absolute bottom-5 left-1/2 z-30 w-[min(90%,360px)] -translate-x-1/2 rounded-2xl border border-cyan-300/60 bg-[#0b172b]/90 p-4 shadow-[0_0_24px_rgba(34,211,238,.14)] backdrop-blur-xl">
+      <p className="text-xs font-semibold text-cyan-300">Camille</p>
+      <label className="mt-1 block text-lg font-semibold text-white">
+       {chauffeurRecoveryReady
+        ?'Where should we reroute?'
+        :'Where are we going?'}
+       <select
+        aria-label="Choose your chauffeur destination"
+        className="mt-3 w-full rounded-lg border border-cyan-500/40 bg-slate-950/90 p-3 text-sm text-cyan-50"
+        value=""
+        disabled={chauffeurDestinationBusy}
+        onChange={event=>chooseChauffeurDestination.current(event.target.value)}>
+        <option value="">
+         {chauffeurDestinationBusy
+          ?'Preparing your route…'
+          :'Choose destination'}
+        </option>
+        {gpsDestinations(layout,names).map(destination=>
+         <option key={destination.id} value={destination.id}>
+          {destination.name}
+         </option>
+        )}
+       </select>
+      </label>
+
+      {chauffeurRecoveryReady&&
+       <button type="button"
+        disabled={chauffeurDestinationBusy}
+        className="mt-3 w-full rounded-lg border border-cyan-400/60 bg-slate-950/70 px-3 py-2 text-sm font-semibold text-cyan-100 disabled:opacity-40"
+        onClick={()=>requestChauffeurSafeExit.current()}>
+        Request safe exit
+       </button>}
+
+      {chauffeurRecoveryReady&&chauffeurServicePaused&&
+       <button type="button"
+        className="mt-2 w-full rounded-lg border border-cyan-400/60 px-3 py-2 text-sm font-semibold text-cyan-100"
+        onClick={()=>resumeChauffeurDoorService.current()}>
+        Resume Camille
+       </button>}
+     </div>}
+
+    {chauffeurServicePaused&&!chauffeurRecoveryReady&&
+     running&&!loading&&!watchOpen&&!travelOpen&&
+     !settingsOpen&&!avatarOpen&&!navOpen&&!interiorOpen&&
+     <div className="absolute bottom-[9rem] left-1/2 z-30 w-[min(80%,280px)] -translate-x-1/2 rounded-xl border border-cyan-300/60 bg-[#0b172b]/90 p-2 shadow-lg backdrop-blur-xl sm:bottom-5">
+      <button type="button"
+       className="w-full rounded-lg bg-cyan-300 px-3 py-3 text-sm font-bold text-slate-950"
+       onClick={()=>resumeChauffeurDoorService.current()}>
+       Resume Camille
+      </button>
+     </div>}
+
+    {chauffeurExitReady&&chauffeuredPassenger&&
+     running&&!loading&&!travelOpen&&!settingsOpen&&!navOpen&&
+     <div className="absolute bottom-5 left-1/2 z-30 w-[min(80%,280px)] -translate-x-1/2 rounded-xl border border-cyan-300/60 bg-[#0b172b]/90 p-2 shadow-lg backdrop-blur-xl">
+      <button type="button"
+       className="w-full rounded-lg bg-cyan-300 px-3 py-3 text-sm font-bold text-slate-950"
+       onClick={()=>exitChauffeur.current()}>
+       Exit TROO Imperial
+      </button>
+     </div>}
+
+    {chauffeurBoardable&&running&&!loading&&!chauffeuredPassenger&&
+     !watchOpen&&!travelOpen&&!settingsOpen&&!avatarOpen&&!navOpen&&!interiorOpen&&
+     <div className="absolute bottom-[9rem] left-1/2 z-30 w-[min(76%,280px)] -translate-x-1/2 rounded-xl border border-cyan-300/60 bg-[#0b172b]/95 p-2 shadow-lg backdrop-blur sm:bottom-5">
+      <button type="button"
+       disabled={vehicleBusy}
+       className="w-full rounded-lg bg-cyan-300 px-3 py-2 font-bold text-slate-950 disabled:opacity-50"
+       onClick={()=>boardChauffeur.current()}>
+       {vehicleBusy?'Preparing rear seat…':'Enter rear seat'}
+      </button>
+     </div>}
+    {quickVehicle&&!travelOpen&&!settingsOpen&&!avatarOpen&&!navOpen&&!interiorOpen&&(quickVehicle!=='exit-suv'||Math.abs(car.speed)<.25)&&!chauffeuredPassenger&&!chauffeurServicePaused&&<div aria-label="Vehicle interaction" className="absolute bottom-[9rem] left-1/2 z-20 w-[min(76%,280px)] -translate-x-1/2 rounded-xl border border-cyan-300/60 bg-[#0b172b]/95 p-2 text-center text-sm shadow-lg backdrop-blur sm:bottom-5">
     <button type="button" className="w-full rounded-lg bg-cyan-300 px-3 py-2 font-bold text-slate-950 disabled:opacity-50" disabled={vehicleBusy||((quickVehicle==='enter-suv'||quickVehicle==='enter-helicopter')&&!canDrive)||(quickVehicle==='enter-helicopter'&&!boardable)||(quickVehicle==='exit-suv'&&Math.abs(car.speed)>=.25)} onClick={()=>{closePanels();if(quickVehicle==='enter-suv')enterCar.current();else if(quickVehicle==='enter-helicopter')enterHeli.current();else if(quickVehicle==='exit-suv')leaveCar.current();else leaveHeli.current();}}>{vehicleBusy?'Preparing vehicle…':quickVehicle==='enter-suv'?'Enter '+MEMBER_CAR_NAMES[activeCarId]:quickVehicle==='enter-helicopter'?'Enter helicopter':quickVehicle==='exit-suv'?'Exit '+MEMBER_CAR_NAMES[activeCarId]:'Exit helicopter'}</button>
-    {quickVehicle==='exit-suv'&&Math.abs(car.speed)>=.25&&<p className="mt-1 text-xs text-slate-200">Stop to exit safely.</p>}
     {quickVehicle==='exit-helicopter'&&<p className="mt-1 text-xs text-slate-200">Land on a clear surface before exiting.</p>}
     {(quickVehicle==='enter-suv'||quickVehicle==='enter-helicopter')&&!canDrive&&<p className="mt-1 text-xs text-slate-300">Approved member access required.</p>}
-    {(quickVehicle.includes('suv')?vehicleNotice:flightNotice)&&!/^(Drive all connected|↑ ascend|Vehicle parked)/.test(quickVehicle.includes('suv')?vehicleNotice:flightNotice)&&<p role="status" className="mt-1 text-xs text-slate-200 max-h-16 overflow-auto">{quickVehicle.includes('suv')?vehicleNotice:flightNotice}</p>}
+    {(quickVehicle.includes('suv')?vehicleNotice:flightNotice)&&!/^(Drive all connected|Drive connected streets|↑ ascend|Vehicle parked)/.test(quickVehicle.includes('suv')?vehicleNotice:flightNotice)&&<p role="status" className="mt-1 text-xs text-slate-200 max-h-16 overflow-auto">{quickVehicle.includes('suv')?vehicleNotice:flightNotice}</p>}
    </div>}
-   {hudVisible&&!quickVehicle&&!travelOpen&&!settingsOpen&&!avatarOpen&&!navOpen&&<aside aria-label="World interaction" className="absolute bottom-[10.5rem] left-1/2 z-10 max-h-[44%] lg:bottom-4 lg:max-h-[60%] overflow-y-auto w-[min(92%,420px)] -translate-x-1/2 rounded-2xl border border-cyan-300/70 bg-[#0b1631]/90 p-4 text-white shadow-[0_0_24px_rgba(34,211,238,.25)] backdrop-blur-xl">
+   {hudVisible&&!chauffeurBoardable&&!chauffeuredPassenger&&!chauffeurServicePaused&&!quickVehicle&&!travelOpen&&!settingsOpen&&!avatarOpen&&!navOpen&&<aside aria-label="World interaction" className="absolute bottom-[10.5rem] left-1/2 z-10 max-h-[44%] lg:bottom-4 lg:max-h-[60%] overflow-y-auto w-[min(92%,420px)] -translate-x-1/2 rounded-2xl border border-cyan-300/70 bg-[#0b1631]/90 p-4 text-white shadow-[0_0_24px_rgba(34,211,238,.25)] backdrop-blur-xl">
     <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[.18em] text-violet-300">{activeHud==='helicopter'?'Flight operations':activeHud==='airport'?'TROO international airport':'Building access'}</p><h3 className="text-xl font-semibold text-cyan-100">{activeHud==='helicopter'?'Luxury helicopter':activeHud==='sovereign'?'TROO ID':names[activeHud!]??assetDisplayName(layout,activeHud!)}</h3></div><button className={btn} aria-label="Close interaction" onClick={()=>{setDismissed(activeHud);setHudTarget(null);}}>×</button></div>
     {activeHud==='helicopter'?<div className="mt-2 space-y-2"><p className="text-sm text-slate-200">{flightNotice||(boardable?'Ready to board.':canDrive?'Visit the parked helicopter to board.':'Flying requires an approved member account.')}</p><div className="flex gap-2"><button className={btn} disabled={vehicleBusy} onClick={()=>goHeli.current()}>Visit helicopter</button><button className="flex-1 rounded-lg bg-cyan-300 px-4 py-2 font-bold text-slate-950 shadow-lg disabled:opacity-40" disabled={vehicleBusy||mode==='orbit'||!boardable} onClick={()=>{closePanels();enterHeli.current();}}>Enter helicopter</button></div></div>
     :activeHud==='airport'?<div

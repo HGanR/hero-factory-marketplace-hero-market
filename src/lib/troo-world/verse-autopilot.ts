@@ -16,10 +16,10 @@ function advance(p:Pose,length:number,curvature:number):Pose{
  if(Math.abs(curvature)<1e-8)return{x:p.x+Math.sin(p.yaw)*length,z:p.z+Math.cos(p.yaw)*length,yaw};
  return{x:p.x+(Math.cos(p.yaw)-Math.cos(yaw))/curvature,z:p.z+(Math.sin(yaw)-Math.sin(p.yaw))/curvature,yaw:wrap(yaw)};
 }
-function valid(p:Pose,obstacles:readonly Rect[]){return canDriveAt({...p,speed:0,steer:0},[],obstacles);}
-function segment(p:Pose,length:number,direction:1|-1,curvature:number,obstacles:readonly Rect[]):Segment|null{
+function valid(p:Pose,obstacles:readonly Rect[],extraRoads:readonly Rect[]=[]){return canDriveAt({...p,speed:0,steer:0},[],obstacles,extraRoads);}
+function segment(p:Pose,length:number,direction:1|-1,curvature:number,obstacles:readonly Rect[],extraRoads:readonly Rect[]=[]):Segment|null{
  const count=Math.ceil(length/.3);
- for(let i=1;i<=count;i++)if(!valid(advance(p,direction*length*i/count,curvature),obstacles))return null;
+ for(let i=1;i<=count;i++)if(!valid(advance(p,direction*length*i/count,curvature),obstacles,extraRoads))return null;
  return {start:p,end:advance(p,direction*length,curvature),length,direction,curvature};
 }
 class Heap{
@@ -29,7 +29,7 @@ class Heap{
 }
 // Local motion planner, forward and reverse, used to join the route and to negotiate
 // intersections. Unlike a position tween, every primitive is a car-like circular arc.
-function localPlan(start:Pose,goal:Pose,obstacles:readonly Rect[],budget:{left:number},tolerance=.95,angleTolerance=.25):Segment[]|null{
+function localPlan(start:Pose,goal:Pose,obstacles:readonly Rect[],budget:{left:number},tolerance=.95,angleTolerance=.25,extraRoads:readonly Rect[]=[]):Segment[]|null{
  const key=(p:Pose,d:number)=>Math.round(p.x/.9)+','+Math.round(p.z/.9)+','+Math.round(wrap(p.yaw)/(Math.PI/12))+','+d;
  const h=(p:Pose)=>dist(p,goal)+2.5*Math.abs(wrap(p.yaw-goal.yaw));
  const open=new Heap(),best=new Map<string,number>();open.push({p:start,cost:0,priority:h(start)});
@@ -42,7 +42,7 @@ function localPlan(start:Pose,goal:Pose,obstacles:readonly Rect[],budget:{left:n
    if(q.x<bounds.minX||q.x>bounds.maxX||q.z<bounds.minZ||q.z>bounds.maxZ)continue;
    const cost=n.cost+len*(direction<0?1.6:1)+Math.abs(curvature)*.35+(n.segment&&n.segment.direction!==direction?2:0),k=key(q,direction);
    if((best.get(k)??Infinity)<=cost)continue;
-   const s=segment(p,len,direction,curvature,obstacles);if(!s)continue;
+   const s=segment(p,len,direction,curvature,obstacles,extraRoads);if(!s)continue;
    best.set(k,cost);open.push({p:s.end,cost,priority:cost+1.5*h(s.end),parent:n,segment:s});
   }
  }
@@ -83,6 +83,7 @@ export function planPreciseManeuver(
  goal:Point&{yaw:number},
  layout:VerseLayout,
  obstacles:readonly Rect[]=[],
+ extraRoads:readonly Rect[]=[],
 ):AutoPlan|null{
  if(![car.x,car.z,car.yaw,car.speed,
       goal.x,goal.z,goal.yaw].every(Number.isFinite))
@@ -90,8 +91,8 @@ export function planPreciseManeuver(
 
  if(Math.abs(car.speed)>.01||
     dist(car,goal)>30||
-    !valid(car,obstacles)||
-    !valid(goal,obstacles))
+    !valid(car,obstacles,extraRoads)||
+    !valid(goal,obstacles,extraRoads))
   return null;
 
  const start:Pose={
@@ -99,7 +100,7 @@ export function planPreciseManeuver(
  };
 
  const segments=localPlan(
-  start,goal,obstacles,{left:7000},.65,.14
+  start,goal,obstacles,{left:7000},.65,.14,extraRoads
  );
 
  if(!segments)return null;
@@ -138,19 +139,24 @@ export function planPreciseManeuver(
 
 export type AutoProgress={index:number;offset:number;speed:number;remaining:number;status:'driving'|'arrived'|'blocked'};
 export const startAutoDrive=(plan:AutoPlan):AutoProgress=>({index:0,offset:0,speed:0,remaining:plan.distance,status:plan.segments.length?'driving':'arrived'});
-export function stepAutoDrive(car:VehicleState,plan:AutoPlan,state:AutoProgress,dt:number,obstacles:readonly Rect[]=[]):{car:VehicleState;state:AutoProgress}{
+export function stepAutoDrive(car:VehicleState,plan:AutoPlan,state:AutoProgress,dt:number,obstacles:readonly Rect[]=[],extraRoads:readonly Rect[]=[]):{car:VehicleState;state:AutoProgress}{
  if(state.status!=='driving'||!Number.isFinite(dt)||dt<=0||dt>.1)return{car,state};
  let {index,offset,speed,remaining}=state;const current=plan.segments[index];if(!current)return{car:{...car,speed:0,steer:0},state:{...state,speed:0,status:'arrived'}};
  const expected=advance(current.start,current.direction*offset,current.curvature);
- if(dist(expected,car)>.15||Math.abs(wrap(expected.yaw-car.yaw))>.1||!valid(car,obstacles))return{car:{...car,speed:0,steer:0},state:{...state,speed:0,status:'blocked'}};
+ if(dist(expected,car)>.15||Math.abs(wrap(expected.yaw-car.yaw))>.1||!valid(car,obstacles,extraRoads))return{car:{...car,speed:0,steer:0},state:{...state,speed:0,status:'blocked'}};
  // Brake before sharp bends, gear changes, and destination. Speed is metres/sec.
  let untilChange=current.length-offset;
  for(let i=index+1;i<plan.segments.length&&plan.segments[i].direction===current.direction;i++){if(Math.abs(plan.segments[i].curvature)>.14)break;untilChange+=plan.segments[i].length;}
- const cap=current.direction<0?1.7:Math.abs(current.curvature)>.14?2.5:5.5;
+ const onExtraRoad=extraRoads.some(r=>
+  car.x>=r.minX&&car.x<=r.maxX&&
+  car.z>=r.minZ&&car.z<=r.maxZ
+ );
+ const normalCap=current.direction<0?1.7:Math.abs(current.curvature)>.14?2.5:5.5;
+ const cap=onExtraRoad?Math.min(normalCap,2.2352):normalCap;
  const target=Math.min(cap,Math.max(.4,Math.sqrt(2*3*Math.min(untilChange,remaining))));
  speed=clamp(target,speed-3.8*dt,speed+2.3*dt);
  let delta=Math.min(speed*dt,current.length-offset),pose=advance(current.start,current.direction*(offset+delta),current.curvature);
- if(!segment(expected,delta,current.direction,current.curvature,obstacles))return{car:{...car,speed:0,steer:0},state:{...state,speed:0,status:'blocked'}};
+ if(!segment(expected,delta,current.direction,current.curvature,obstacles,extraRoads))return{car:{...car,speed:0,steer:0},state:{...state,speed:0,status:'blocked'}};
  remaining=Math.max(0,remaining-delta);offset+=delta;
  if(offset>=current.length-1e-7){index++;offset=0;if(plan.segments[index]?.direction!==current.direction)speed=0;}
  const arrived=index>=plan.segments.length;
