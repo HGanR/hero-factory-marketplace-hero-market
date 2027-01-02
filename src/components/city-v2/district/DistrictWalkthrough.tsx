@@ -10,6 +10,7 @@ import {
  createSecurityEscort,
  beginSecurityEscort,
  dismissSecurityEscort,
+ stepSecurityEscort,
  type SecurityEscort
 } from '../../../lib/troo-world/verse-security-escort';
 import {
@@ -940,6 +941,57 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    });
   };
 
+  const updateSecurityEscort=(dt:number)=>{
+   if(!securityScene||!securityEscort||
+      securityEscort.phase==='standby'||
+      !Number.isFinite(dt)||dt<=0)return;
+
+   try{
+    const previous=securityEscort;
+    const solids=walkSolids();
+
+    securityEscort=stepSecurityEscort(
+     previous,
+     securityVisitor(),
+     dt,
+     p=>canWalkVerse(p,solids)
+    );
+
+    securityScene.pose(
+     securityEscort,
+     p=>verseWalkingHeight(p,layout),
+     dt
+    );
+
+    if(
+     securityEscort.phase!==previous.phase||
+     securityEscort.ace.x!==previous.ace.x||
+     securityEscort.ace.z!==previous.ace.z||
+     securityEscort.brent.x!==previous.brent.x||
+     securityEscort.brent.z!==previous.brent.z||
+     securityEscort.ace.motion!==previous.ace.motion||
+     securityEscort.brent.motion!==previous.brent.motion||
+     securityEscort.ace.motion!=='idle'||
+     securityEscort.brent.motion!=='idle'
+    )dirty=true;
+
+   }catch(error){
+    console.warn(
+     'TROO Security movement stopped safely:',error
+    );
+
+    securityRequest++;
+    securityPending=false;
+
+    securityScene.dispose();
+    securityScene=undefined;
+    securityEscort=null;
+
+    hologram?.setSecurityAction('hidden');
+    dirty=true;
+   }
+  };
+
   const openDashboardFromWatch=()=>{
    if(!watchActiveRef.current||watchClosing||
       watchProgress<1||!canUseWatch())return;
@@ -1831,6 +1883,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
        return;
      }
     }}}
+   updateSecurityEscort(dt);
    syncAvatar(!inFlight&&!inVehicle&&!entering&&modeRef.current==='third',dt,avatarBefore);
 
    if(watchActiveRef.current&&avatar){
