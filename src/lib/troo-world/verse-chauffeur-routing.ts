@@ -1,3 +1,4 @@
+import {planChauffeurPickupWalk} from './verse-chauffeur-pickup-walk';
 import {
  planChauffeurWalking,type ChauffeurWalkingPlan
 } from './verse-chauffeur-walking';
@@ -94,6 +95,7 @@ export type ChauffeurPickupPlan={
  stop:Point;
  boarding:Point;
  walkingDistance:number;
+ walkingPath?:Point[];
 };
 
 const distance=(a:Point,b:Point)=>
@@ -127,6 +129,26 @@ export function planChauffeurPickup(
  requireService=false
 ):ChauffeurPickupPlan|null{
 
+ const preferred=findChauffeurPickup(
+  car,visitor,layout,obstacles,requireService,false
+ );
+
+ if(preferred||!requireService)return preferred;
+
+ return findChauffeurPickup(
+  car,visitor,layout,obstacles,true,true
+ );
+}
+
+function findChauffeurPickup(
+ car:VehicleState,
+ visitor:Point,
+ layout:VerseLayout,
+ obstacles:readonly Rect[],
+ requireService:boolean,
+ expanded:boolean
+):ChauffeurPickupPlan|null{
+
  if(![visitor.x,visitor.z,...Object.values(car)]
     .every(Number.isFinite)||
     Math.abs(car.speed)>.01||
@@ -149,10 +171,19 @@ export function planChauffeurPickup(
   }
  ];
 
+ // Preserve the original non-service routing profile.
+ const pickupRadius=expanded?55:20;
+ const walkingLimit=expanded?75:25;
+ const attemptLimit=expanded?28:8;
+
  const candidates:Point[]=[visitor];
 
  for(const street of streetAxes()){
-  for(const offset of [0,-5,5,-10,10]){
+  for(const offset of (
+   expanded
+    ?[0,-5,5,-10,10,-16,16,-24,24,-36,36,-48,48]
+    :[0,-5,5,-10,10]
+  )){
    const coordinate=street.axis==='x'?visitor.x:visitor.z;
    const t=Math.max(
     street.min+3.1,
@@ -163,7 +194,7 @@ export function planChauffeurPickup(
     ?{x:t,z:street.fixed}
     :{x:street.fixed,z:t};
 
-   if(distance(visitor,point)<=20)
+   if(distance(visitor,point)<=pickupRadius)
     candidates.push(point);
   }
  }
@@ -177,7 +208,7 @@ export function planChauffeurPickup(
 
  for(const pin of candidates){
   const route=routeToPin(car,pin,layout);
-  if(!route||distance(route.stop,visitor)>20)
+  if(!route||distance(route.stop,visitor)>pickupRadius)
    continue;
 
   const key=route.stop.x.toFixed(2)+','+
@@ -186,7 +217,7 @@ export function planChauffeurPickup(
   if(seen.has(key))continue;
   seen.add(key);
 
-  if(++attempts>8)break;
+  if(++attempts>attemptLimit)break;
 
   const plan=planAutoDrive(
    car,route,layout,drivingObstacles
@@ -208,15 +239,29 @@ export function planChauffeurPickup(
      !memberCarReachable(boarding,stopped,solids))
    continue;
 
-  const walkingDistance=distance(visitor,boarding);
+  const walkingSolids=[
+   ...solids,vehicleFootprint(stopped)
+  ];
 
-  if(walkingDistance>25)continue;
+  const directDistance=distance(visitor,boarding);
 
-  if(!clearWalkingPath(
-   visitor,boarding,[
-    ...solids,vehicleFootprint(stopped)
-   ]
-  ))continue;
+  if(directDistance>walkingLimit)continue;
+
+  const walking=expanded?
+   planChauffeurPickupWalk(
+    visitor,boarding,
+    p=>canWalkVerse(p,walkingSolids),
+    walkingLimit
+   ):clearWalkingPath(
+    visitor,boarding,walkingSolids
+   )?{
+    points:[visitor,boarding],
+    distance:directDistance
+   }:null;
+
+  if(!walking)continue;
+
+  const walkingDistance=walking.distance;
 
   const service=requireService?
    planChauffeurWalking(
@@ -230,6 +275,7 @@ export function planChauffeurPickup(
    stop:{x:end.x,z:end.z},
    boarding,
    walkingDistance,
+   walkingPath:walking.points,
    service:service??undefined
   };
  }

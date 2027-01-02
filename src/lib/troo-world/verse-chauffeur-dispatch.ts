@@ -1,3 +1,4 @@
+import {planChauffeurPickupWalk} from './verse-chauffeur-pickup-walk';
 import type {
  ChauffeurWalkingPlan
 } from './verse-chauffeur-walking';
@@ -49,6 +50,7 @@ export type ChauffeurDispatch={
  boarding:Point;
  visitor:Point;
  walkingDistance:number;
+ walkingPath?:Point[];
 };
 
 function protectedVisitor(visitor:Point):Rect{
@@ -127,6 +129,7 @@ export function beginChauffeurPickup(
   boarding:pickup.boarding,
   service:pickup.service,
   visitor:{...request.visitor},
+  walkingPath:pickup.walkingPath,
   walkingDistance:pickup.walkingDistance
  };
 }
@@ -292,6 +295,13 @@ export function beginChauffeurDestination(
 
   if(!clearPassengerApproach(
    alternate.service.passengerBoarding,stopped
+  )&&!planChauffeurPickupWalk(
+   alternate.service.passengerBoarding,
+   route.arrival,
+   p=>canWalkVerse(p,[
+    ...solids,vehicleFootprint(stopped)
+   ]),
+   85
   ))return null;
 
   plan=alternate.plan;
@@ -426,6 +436,25 @@ export function beginChauffeurSafeExit(
  }
 
  return null;
+}
+
+export function planChauffeurRequestedExit(
+ dispatch:ChauffeurDispatch,
+ layout:VerseLayout,
+ obstacles:readonly Rect[]=[]
+):ChauffeurDispatch|null{
+
+ if(!dispatch.lifecycle.passengerOnboard)
+  return null;
+
+ const candidate=
+  dispatch.lifecycle.phase==='driving-destination'
+   ?stopChauffeurDispatch(dispatch)
+   :dispatch;
+
+ return beginChauffeurSafeExit(
+  candidate,layout,obstacles
+ );
 }
 
 export function stopChauffeurDispatch(

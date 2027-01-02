@@ -17,7 +17,7 @@ import {verseSolids} from '../../../lib/troo-world/verse-navigation';
 import {
  beginChauffeurPickup,
  beginChauffeurDestination,
- beginChauffeurSafeExit,
+ planChauffeurRequestedExit,
  stepChauffeurDispatch,
  stopChauffeurDispatch,
  type ChauffeurDispatch
@@ -113,6 +113,15 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
  const [chauffeurDestinationReady,setChauffeurDestinationReady]=useState(false);
  const [chauffeurDestinationBusy,setChauffeurDestinationBusy]=useState(false);
  const [chauffeurExitReady,setChauffeurExitReady]=useState(false);
+
+ const [chauffeurStopAvailable,setChauffeurStopAvailable]=useState(false);
+ const [chauffeurStopPending,setChauffeurStopPending]=useState(false);
+
+ const [chauffeurPickupGuide,setChauffeurPickupGuide]=useState<{
+  point:{x:number;z:number};
+  distance:number;
+  direction:string;
+ }|null>(null);
  const watchToggle=useRef<()=>void>(()=>{});
  const watchReset=useRef<()=>void>(()=>{});
  const [interiorBuilding,setInteriorBuilding]=
@@ -445,6 +454,12 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   let chauffeurService:ChauffeurDoorService|null=null;
   let passengerOccupied=false;
   let chauffeurPending=false,chauffeurRequest=0;
+  let chauffeurStopRequested=false,lastStopProbe=-Infinity;
+  let chauffeurGuideIndex=0;
+
+  setChauffeurStopAvailable(false);
+  setChauffeurStopPending(false);
+  setChauffeurPickupGuide(null);
   setChauffeurNotice('');
 
   const chauffeurBusy=()=>chauffeurPending||chauffeurDispatch!==null;
@@ -655,6 +670,9 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   }
 
   function cancelChauffeur(reason:string){
+   chauffeurStopRequested=false;
+   setChauffeurStopPending(false);
+   setChauffeurPickupGuide(null);
    chauffeurRequest++;
    chauffeurPending=false;
 
@@ -759,6 +777,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
 
     chauffeurDispatch=dispatch;
     chauffeurService=null;
+    chauffeurGuideIndex=0;
     lastAccessCheck=performance.now();
     retractWatch();
 
@@ -888,7 +907,134 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    );
   };
 
+  const canRequestChauffeurExit=()=>Boolean(
+   !disposed&&canDrive&&inVehicle&&passengerOccupied&&
+   memberCarId==='imperial'&&!entering&&!chauffeurPending&&
+   chauffeurDispatch?.lifecycle.passengerOnboard&&
+   [
+    'driving-destination',
+    'awaiting-destination',
+    'blocked'
+   ].includes(chauffeurDispatch.lifecycle.phase)&&
+   imperialFleet?.chauffeur?.isSeated()&&
+   imperialFleet?.imperialDoors?.allClosed()&&
+   (
+    !chauffeurService||
+    chauffeurService.phase()==='done'||
+    chauffeurService.phase()==='blocked'
+   )
+  );
+
+  function prepareChauffeurRequestedExit(){
+   if(!canRequestChauffeurExit()||!chauffeurDispatch)
+    return false;
+
+   const actor=imperialFleet?.chauffeur;
+   const doors=imperialFleet?.imperialDoors;
+
+   if(!actor?.isSeated()||!doors?.allClosed())
+    return false;
+
+   const planned=planChauffeurRequestedExit(
+    chauffeurDispatch,layout,chauffeurObstacles()
+   );
+
+   if(!planned?.service)return false;
+
+   const service=createChauffeurDoorService(
+    planned.lifecycle,planned.service,actor,doors
+   );
+
+   if(!service)return false;
+
+   chauffeurStopRequested=false;
+   setChauffeurStopPending(false);
+
+   chauffeurDispatch=planned;
+   chauffeurService=service;
+
+   applyChauffeurVehicle(planned,0);
+
+   setChauffeurDestinationReady(false);
+   setChauffeurDestinationBusy(false);
+   setChauffeurRecoveryReady(false);
+   setChauffeurServicePaused(false);
+   setChauffeurExitReady(false);
+
+   gpsRef.current='';
+   pinRef.current=undefined;
+   currentRoute=null;
+
+   setGpsId('');
+   setPin(undefined);
+   setGps(null);
+   fleet?.navigation(null);
+
+   keys.clear();
+
+   setChauffeurNotice(
+    'Camille has stopped and is preparing your rear passenger door.'
+   );
+
+   dirty=true;
+   return true;
+  }
+
+  function updateChauffeurPickupGuide(){
+   const service=chauffeurDispatch;
+
+   if(inVehicle||inFlight||!service||
+      ![
+       'driving-pickup','parked-pickup',
+       'walking-to-door','opening-door',
+       'awaiting-passenger'
+      ].includes(service.lifecycle.phase)){
+    setChauffeurPickupGuide(null);
+    return;
+   }
+
+   const boarding=chauffeurService?.plan.passengerBoarding
+    ??service.boarding;
+
+   const points=[
+    ...(service.walkingPath??[]).slice(1,-1),
+    boarding
+   ];
+
+   chauffeurGuideIndex=Math.min(
+    chauffeurGuideIndex,points.length-1
+   );
+
+   for(let i=chauffeurGuideIndex;i<points.length-1;i++){
+    const p=points[i];
+
+    if(Math.hypot(p.x-position.x,p.z-position.z)<1.8)
+     chauffeurGuideIndex=i+1;
+   }
+
+   const point=points[chauffeurGuideIndex];
+   const dx=point.x-position.x;
+   const dz=point.z-position.z;
+
+   const directions=[
+    'N','NE','E','SE','S','SW','W','NW'
+   ];
+
+   const index=(
+    Math.round(Math.atan2(dx,-dz)/(Math.PI/4))+8
+   )%8;
+
+   setChauffeurPickupGuide({
+    point:{...point},
+    distance:Math.ceil(Math.hypot(dx,dz)),
+    direction:directions[index]
+   });
+  }
+
   const updateUI=()=>{
+   setChauffeurStopAvailable(canRequestChauffeurExit());
+   updateChauffeurPickupGuide();
+
    setChauffeurBoardable(canBoardChauffeur());
    setChauffeurDestinationReady(
     canChooseChauffeurDestination()
@@ -1188,6 +1334,15 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
      patrol=null;
     }
    }
+   if(chauffeurStopRequested&&dt>0&&
+      chauffeurDispatch?.lifecycle.phase==='driving-destination'&&
+      time-lastStopProbe>=250){
+
+    lastStopProbe=time;
+
+    prepareChauffeurRequestedExit();
+   }
+
    if(chauffeurDispatch&&dt>0&&(
     chauffeurDispatch.lifecycle.phase==='driving-pickup'||
     chauffeurDispatch.lifecycle.phase==='driving-destination'
@@ -1234,6 +1389,11 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
 
      const dropoff=
       chauffeurDispatch.lifecycle.phase==='parked-destination';
+
+     if(dropoff){
+      chauffeurStopRequested=false;
+      setChauffeurStopPending(false);
+     }
 
      const actor=imperialFleet?.chauffeur;
      const doors=imperialFleet?.imperialDoors;
@@ -1628,60 +1788,31 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   };
 
   requestChauffeurSafeExit.current=()=>{
-   if(!canChooseChauffeurDestination()||
-      chauffeurDispatch?.lifecycle.phase!=='blocked')
+   if(!canRequestChauffeurExit()||!chauffeurDispatch||
+      chauffeurStopRequested)
     return;
 
-   const actor=imperialFleet?.chauffeur;
-   const doors=imperialFleet?.imperialDoors;
-
-   if(!actor?.isSeated()||!doors?.allClosed())return;
-
-   const planned=beginChauffeurSafeExit(
-    chauffeurDispatch,layout,chauffeurObstacles()
-   );
-
-   if(!planned?.service){
-    setChauffeurNotice(
-     'There is not enough clearance to open your door here. Please wait or try another destination.'
-    );
-
-    dirty=true;
+   if(prepareChauffeurRequestedExit()){
+    updateUI();
     return;
    }
 
-   const service=createChauffeurDoorService(
-    planned.lifecycle,planned.service,actor,doors
-   );
+   if(chauffeurDispatch.lifecycle.phase==='driving-destination'){
+    chauffeurStopRequested=true;
+    lastStopProbe=-Infinity;
 
-   if(!service){
+    setChauffeurStopPending(true);
     setChauffeurNotice(
-     'Camille cannot prepare a safe exit yet.'
+     'Camille is looking for a safe place to stop.'
     );
 
     dirty=true;
+    updateUI();
     return;
    }
-
-   chauffeurDispatch=planned;
-   chauffeurService=service;
-
-   setChauffeurDestinationReady(false);
-   setChauffeurRecoveryReady(false);
-
-   gpsRef.current='';
-   pinRef.current=undefined;
-   currentRoute=null;
-
-   setGpsId('');
-   setPin(undefined);
-   setGps(null);
-   fleet?.navigation(null);
-
-   keys.clear();
 
    setChauffeurNotice(
-    'Camille is preparing your rear passenger door.'
+    'There is not enough clearance to exit here. Choose another destination or retry when clear.'
    );
 
    dirty=true;
@@ -1888,9 +2019,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
     if(canExitChauffeur())
      exitChauffeur.current();
     else
-     setChauffeurNotice(
-      'Camille will open your door at your destination.'
-     );
+     requestChauffeurSafeExit.current();
     return;
    }if(autoPlan||autoPreparing){disengage();return;}const spot=garageScene&&garageContains(vehicle)?garageExitPoint(vehicle,p=>canWalkVerse(p,walkSolids())):vehicleExit(vehicle,layout,memberRoadObstacles());if(!spot){setVehicleNotice(garageScene&&garageContains(vehicle)?'Stop fully within a marked garage parking bay before exiting.':'Stop the vehicle before exiting to a clear sidewalk.');return;}fleet?.door(false);fleet?.exit();
    cockpitRef.current=false;setCockpit(false);
@@ -1974,6 +2103,11 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    exitChauffeur.current=()=>{};
    requestChauffeurSafeExit.current=()=>{};
    resumeChauffeurDoorService.current=()=>{};
+
+   chauffeurStopRequested=false;
+   setChauffeurStopPending(false);
+   setChauffeurStopAvailable(false);
+   setChauffeurPickupGuide(null);
 
    setChauffeurServicePaused(false);
    setChauffeurRecoveryReady(false);
@@ -2126,9 +2260,16 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
     <div className="sticky top-0 z-10 mb-2 flex items-center justify-between rounded-lg bg-[#102338] p-2"><strong>{avatarOpen?'Your Agency character':travelOpen?'Travel & vehicles':'Graphics settings'}</strong><button className={btn} onClick={closePanels}>Close</button></div>
     {avatarOpen?avatarPanel:travelOpen?travelPanel:<><VerseGraphicsPanel value={graphics} onChange={setQuality} brightness={brightness} fogDensity={fogDensity} onBrightness={v=>{setBrightness(v);visual.current.brightness=v;invalidate.current();}} onFog={v=>{setFogDensity(v);visual.current.fogDensity=v;invalidate.current();}} notice={graphicsNotice}/><div className="mt-2 flex flex-wrap gap-2 rounded-xl border border-cyan-900/70 bg-[#102338] p-2"><button className={btn} onClick={()=>{const v=!freeLook;setFreeLook(v);visual.current.freeLook=v;centerLook.current();}} aria-pressed={freeLook}>Free look {freeLook?'ON':'OFF'}</button>{(driving||flying)&&<button className={btn} onClick={()=>centerLook.current()}>Center view</button>}</div></>}
    </aside>}
-   {!entryPending&&!loading&&<VerseNavHud showMini={running} garage={garageMap} layout={layout} names={names} position={view} heading={view.heading} open={navOpen} onOpen={openNavigation} onClose={closeNavigation} driving={driving&&!chauffeuredPassenger} canEdit={canEdit} storageKey={layoutStorageKey} gps={gps} destination={driving?gpsId:selected} pin={pin} onDestination={id=>{if(chauffeuredPassenger)return;if(driving)selectDestination(id);else{chooseBuilding(id);if(findPlacement(layout,id)?.enabled){setHudTarget(id);setDismissed(null);}}}} onPin={point=>{if(!chauffeuredPassenger)selectPin(point);}} onClear={()=>{if(!chauffeuredPassenger)selectDestination('');}} onStart={()=>autoStart.current()} onStop={()=>autoStop.current()} autoActive={autoActive} autoPending={autoPending} notice={autoNotice} speed={car.speed}/>}
+   {!entryPending&&!loading&&<VerseNavHud showMini={running} garage={garageMap} layout={layout} names={names} position={view} heading={view.heading} open={navOpen} onOpen={openNavigation} onClose={closeNavigation} driving={driving&&!chauffeuredPassenger} canEdit={canEdit} storageKey={layoutStorageKey} gps={gps} destination={driving?gpsId:selected} pin={chauffeurPickupGuide?.point??pin} onDestination={id=>{if(chauffeuredPassenger)return;if(driving)selectDestination(id);else{chooseBuilding(id);if(findPlacement(layout,id)?.enabled){setHudTarget(id);setDismissed(null);}}}} onPin={point=>{if(!chauffeuredPassenger)selectPin(point);}} onClear={()=>{if(!chauffeuredPassenger)selectDestination('');}} onStart={()=>autoStart.current()} onStop={()=>autoStop.current()} autoActive={autoActive} autoPending={autoPending} notice={autoNotice} speed={car.speed}/>}
   {chauffeurNotice&&running&&!loading&&(!driving||(chauffeuredPassenger&&Math.abs(car.speed)<.01))&&!flying&&!interiorOpen&&
-    <div role="status" className="pointer-events-none absolute left-1/2 top-16 z-20 max-w-[75%] -translate-x-1/2 rounded-lg border border-cyan-400/50 bg-slate-950/85 px-3 py-2 text-center text-xs text-cyan-100 shadow-lg backdrop-blur-md">{chauffeurNotice}</div>}
+    <div role="status" className="pointer-events-none absolute left-1/2 top-16 z-20 max-w-[75%] -translate-x-1/2 rounded-lg border border-cyan-400/50 bg-slate-950/85 px-3 py-2 text-center text-xs text-cyan-100 shadow-lg backdrop-blur-md">{chauffeurNotice}
+      {chauffeurPickupGuide&&
+       <div className="mt-1 font-semibold text-cyan-300">
+        {chauffeurPickupGuide.distance<=2
+         ?'Pickup point reached'
+         :`Pickup waypoint · ${chauffeurPickupGuide.distance} m ${chauffeurPickupGuide.direction}`}
+       </div>}
+     </div>}
     {chauffeuredPassenger&&running&&!loading&&
      (chauffeurDestinationReady||chauffeurDestinationBusy)&&
      !travelOpen&&!settingsOpen&&!navOpen&&
@@ -2157,9 +2298,9 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
        </select>
       </label>
 
-      {chauffeurRecoveryReady&&
+      {chauffeurStopAvailable&&
        <button type="button"
-        disabled={chauffeurDestinationBusy}
+        disabled={chauffeurDestinationBusy||chauffeurStopPending}
         className="mt-3 w-full rounded-lg border border-cyan-400/60 bg-slate-950/70 px-3 py-2 text-sm font-semibold text-cyan-100 disabled:opacity-40"
         onClick={()=>requestChauffeurSafeExit.current()}>
         Request safe exit
@@ -2183,6 +2324,20 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
        Resume Camille
       </button>
      </div>}
+
+    {chauffeuredPassenger&&running&&!loading&&
+     chauffeurStopAvailable&&
+     !chauffeurDestinationReady&&!chauffeurDestinationBusy&&
+     !chauffeurExitReady&&!travelOpen&&!settingsOpen&&!navOpen&&
+     <button
+      type="button"
+      disabled={chauffeurStopPending}
+      className="absolute bottom-5 left-1/2 z-30 -translate-x-1/2 rounded-xl border border-cyan-400/60 bg-[#0b172b]/90 px-4 py-3 text-sm font-semibold text-cyan-100 shadow-lg backdrop-blur-xl disabled:opacity-60"
+      onClick={()=>requestChauffeurSafeExit.current()}>
+      {chauffeurStopPending
+       ?'Finding a safe stop…'
+       :'Request stop & exit'}
+     </button>}
 
     {chauffeurExitReady&&chauffeuredPassenger&&
      running&&!loading&&!travelOpen&&!settingsOpen&&!navOpen&&
