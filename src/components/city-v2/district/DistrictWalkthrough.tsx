@@ -6,20 +6,7 @@ import {attachTrooGarage,canPlaceTrooGarage,type GarageScene} from './troo-garag
 import {GARAGE_BAYS,GARAGE_BOUNDS,GARAGE_STREET_APPROACH,garageVisitPoint,GARAGE_ROADS,GARAGE_WALLS,TROO_GARAGE_SITE,garageContains,garageExitPoint} from '../../../lib/troo-world/troo-garage-geometry';
 import {loadPlayerAvatar} from './verse-player-avatar';
 import {attachSecurityScene} from './verse-security-scene';
-import {
- createSecurityEscort,
- beginSecurityEscort,
- dismissSecurityEscort,
- stepSecurityEscort,
- type SecurityEscort
-} from '../../../lib/troo-world/verse-security-escort';
-import {
- garageWorldPoint as securityGaragePoint
-} from '../../../lib/troo-world/troo-garage-geometry';
-import {
- onRoad as securityOnRoad
-} from '../../../lib/troo-world/verse-navigation';
-
+import {createSecurityDispatch,summonSecurity,dismissSecurity,recallSecurity,stepSecurityDispatch,securityActive,securityOccupied,type SecurityDispatch} from '../../../lib/troo-world/verse-security-dispatch';
 import {createWatchHologram} from './verse-watch-hologram';
 import {initialChauffeurState} from '../../../lib/troo-world/verse-chauffeur';
 import {
@@ -116,6 +103,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
  const watchActiveRef=useRef(false);
  const [watchOpen,setWatchOpen]=useState(false);
  const [chauffeurNotice,setChauffeurNotice]=useState('');
+ const [securityNotice,setSecurityNotice]=useState('');
  const [chauffeuredPassenger,setChauffeuredPassenger]=useState(false);
  const [chauffeurBoardable,setChauffeurBoardable]=useState(false);
  const boardChauffeur=useRef<()=>void>(()=>{});
@@ -476,6 +464,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   setChauffeurStopPending(false);
   setChauffeurPickupGuide(null);
   setChauffeurNotice('');
+  setSecurityNotice('');
 
   const chauffeurBusy=()=>chauffeurPending||chauffeurDispatch!==null;
   let patrol:ReturnType<typeof createPatrolController>=null;
@@ -483,7 +472,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   let securityScene:Awaited<
    ReturnType<typeof attachSecurityScene>
   >|undefined;
-  let securityEscort:SecurityEscort|null=null;
+  let securityEscort:SecurityDispatch|null=null;
   let securityPending=false;
   let securityRequest=0;
 
@@ -541,8 +530,11 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    if(!securityScene||!securityEscort)return [];
 
    return [
-    actorRect(securityEscort.ace),
-    actorRect(securityEscort.brent)
+    vehicleFootprint(securityEscort.car),
+    ...(!securityOccupied(securityEscort)?[
+     actorRect(securityEscort.escort.ace),
+     actorRect(securityEscort.escort.brent)
+    ]:[])
    ];
   };
 
@@ -581,37 +573,17 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    ...walkingSolidsWithVehicle(vehicle,layout),
    ...memberRoadObstacles(includeSecurity)
   ];
-  const securityPostPair=()=>{
-   if(!garageScene)return null;
-
-   const solids=[
-    ...walkSolids(),
-    actorRect(position)
-   ];
-
-   for(const depth of [11.5,13,15,17]){
-    for(const side of [7,8.5,10,12]){
-     const ace=securityGaragePoint({x:side,z:depth});
-     const brent=securityGaragePoint({x:-side,z:depth});
-
-     if(securityOnRoad(ace)||securityOnRoad(brent))
-      continue;
-
-     if(!canWalkVerse(ace,solids)||
-        !canWalkVerse(brent,solids))
-      continue;
-
-     return createSecurityEscort(
-      {...ace,yaw:TROO_GARAGE_SITE.yaw,motion:'idle'},
-      {...brent,yaw:TROO_GARAGE_SITE.yaw,motion:'idle'}
-     );
-    }
-   }
-
-   return null;
-  };
+  const securityObstacles=()=>[
+   ...memberRoadObstacles(false),
+   vehicleFootprint(vehicle),
+   ...chauffeurActorSolids()
+  ];
+  const securityPostPair=()=>garageScene?createSecurityDispatch(layout,[
+   ...securityObstacles(),actorRect(position)
+  ]):null;
 
   const reachableMemberCar=(id:MemberCarId,car:VehicleState)=>memberCarReachable(position,car,[
+   ...securityActorSolids(),
    ...(garageScene?GARAGE_WALLS:[]),...helicopterGroundSolid(helicopter),...patrolSolids(),
    ...Object.entries({...parkedMemberCars,[memberCarId]:vehicle}).filter(([other])=>other!==id).map(([,p])=>vehicleFootprint(p))
   ]);
@@ -866,7 +838,8 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    z:position.z,
    yaw:yaw+Math.PI,
    grounded:!pedestrianAirborne&&
-    !walkingRoof&&!inVehicle&&!inFlight&&!entering
+    !walkingRoof&&!inVehicle&&!inFlight&&!entering&&
+    !interiorOpenRef.current&&modeRef.current!=='orbit'
   });
 
   const securityWatchAvailable=()=>Boolean(
@@ -881,8 +854,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    if(securityEscort.phase==='standby')
     return 'summon' as const;
 
-   if(securityEscort.phase==='approaching'||
-      securityEscort.phase==='escorting')
+   if(securityActive(securityEscort))
     return 'dismiss' as const;
 
    return 'hidden' as const;
@@ -929,14 +901,15 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
     const previous=securityEscort;
 
     securityEscort=action==='summon'
-     ?beginSecurityEscort(
+     ?summonSecurity(
        previous,auth,securityVisitor()
       )
-     :dismissSecurityEscort(
+     :dismissSecurity(
        previous,auth,session
       );
 
     if(securityEscort!==previous){
+     setSecurityNotice(action==='summon'?'Ace and Brent are boarding the Sentinel.':'Security dismissal confirmed.');
      lastAccessCheck=performance.now();
      retractWatch();
     }
@@ -959,35 +932,22 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
       !Number.isFinite(dt)||dt<=0)return;
 
    try{
-    const previous=securityEscort;
-
-    // Guard separation is handled by the escort controller.
-    const solids=walkSolids(false);
-
-    securityEscort=stepSecurityEscort(
-     previous,
-     securityVisitor(),
-     dt,
-     p=>canWalkVerse(p,solids)
+    const before=securityEscort;
+    securityEscort=stepSecurityDispatch(
+     before,securityVisitor(),dt,layout,securityObstacles()
     );
-
-    securityScene.pose(
-     securityEscort,
-     p=>verseWalkingHeight(p,layout),
-     dt
-    );
-
-    if(
-     securityEscort.phase!==previous.phase||
-     securityEscort.ace.x!==previous.ace.x||
-     securityEscort.ace.z!==previous.ace.z||
-     securityEscort.brent.x!==previous.brent.x||
-     securityEscort.brent.z!==previous.brent.z||
-     securityEscort.ace.motion!==previous.ace.motion||
-     securityEscort.brent.motion!==previous.brent.motion||
-     securityEscort.ace.motion!=='idle'||
-     securityEscort.brent.motion!=='idle'
-    )dirty=true;
+    if(before.phase!==securityEscort.phase||Boolean(before.retry)!==Boolean(securityEscort.retry)){
+     const messages:Record<SecurityDispatch['phase'],string>={
+      standby:'',boarding:'Ace and Brent are boarding the Sentinel.',
+      entering:'Security is boarding the Sentinel.',outbound:'Sentinel en route to you.',
+      exiting:'Sentinel arrived. Ace and Brent are exiting.',
+      escorting:'Ace and Brent are escorting you.',recall:'Security is returning to the Sentinel.',
+      returning:'Sentinel returning to headquarters.',unloading:'Sentinel is back at headquarters.'
+     };
+     setSecurityNotice(securityEscort.retry?'Sentinel waiting for a clear route…':messages[securityEscort.phase]);
+    }
+    securityScene.pose(securityEscort,p=>verseWalkingHeight(p,layout),dt);
+    dirty=true;
 
    }catch(error){
     console.warn(
@@ -1000,6 +960,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
     securityScene.dispose();
     securityScene=undefined;
     securityEscort=null;
+    setSecurityNotice('Security unavailable.');
 
     hologram?.setSecurityAction('hidden');
     dirty=true;
@@ -1544,10 +1505,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    if((inVehicle||inFlight||Boolean(
     chauffeurDispatch&&chauffeurDispatch.lifecycle.phase!=='blocked'
    )||Boolean(
-    securityEscort&&(
-     securityEscort.phase==='approaching'||
-     securityEscort.phase==='escorting'
-    )
+    securityEscort&&securityActive(securityEscort)
    ))&&!checkingAccess&&time-lastAccessCheck>=30000){
     const checkedChauffeur=chauffeurDispatch?.lifecycle.request;
     const checkedSecurity=securityEscort?.requestId;
@@ -1557,20 +1515,15 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
 
      if(securityEscort&&
         securityEscort.requestId===checkedSecurity&&
-        (securityEscort.phase==='approaching'||
-         securityEscort.phase==='escorting')){
+        securityActive(securityEscort)){
       securityRequest++;
       securityPending=false;
-
-      securityEscort={
-       ...securityEscort,
-       phase:'returning'
-      };
+      securityEscort=recallSecurity(securityEscort);
 
       dirty=true;
 
       console.warn(
-       'TROO Security: membership verification failed. Returning to posts.'
+       'TROO Security: membership verification failed. Returning to headquarters.'
       );
      }
 
@@ -2552,6 +2505,8 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
     {avatarOpen?avatarPanel:travelOpen?travelPanel:<><VerseGraphicsPanel value={graphics} onChange={setQuality} brightness={brightness} fogDensity={fogDensity} onBrightness={v=>{setBrightness(v);visual.current.brightness=v;invalidate.current();}} onFog={v=>{setFogDensity(v);visual.current.fogDensity=v;invalidate.current();}} notice={graphicsNotice}/><div className="mt-2 flex flex-wrap gap-2 rounded-xl border border-cyan-900/70 bg-[#102338] p-2"><button className={btn} onClick={()=>{const v=!freeLook;setFreeLook(v);visual.current.freeLook=v;centerLook.current();}} aria-pressed={freeLook}>Free look {freeLook?'ON':'OFF'}</button>{(driving||flying)&&<button className={btn} onClick={()=>centerLook.current()}>Center view</button>}</div></>}
    </aside>}
    {!entryPending&&!loading&&<VerseNavHud showMini={running} garage={garageMap} layout={layout} names={names} position={view} heading={view.heading} open={navOpen} onOpen={openNavigation} onClose={closeNavigation} driving={driving&&!chauffeuredPassenger} canEdit={canEdit} storageKey={layoutStorageKey} gps={gps} destination={driving?gpsId:selected} pin={chauffeurPickupGuide?.point??pin} onDestination={id=>{if(chauffeuredPassenger)return;if(driving)selectDestination(id);else{chooseBuilding(id);if(findPlacement(layout,id)?.enabled){setHudTarget(id);setDismissed(null);}}}} onPin={point=>{if(!chauffeuredPassenger)selectPin(point);}} onClear={()=>{if(!chauffeuredPassenger)selectDestination('');}} onStart={()=>autoStart.current()} onStop={()=>autoStop.current()} autoActive={autoActive} autoPending={autoPending} notice={autoNotice} speed={car.speed}/>}
+  {securityNotice&&running&&!loading&&!interiorOpen&&
+   <div role="status" className="pointer-events-none absolute left-1/2 top-28 z-20 max-w-[75%] -translate-x-1/2 rounded-lg border border-violet-400/50 bg-slate-950/85 px-3 py-2 text-center text-xs text-violet-100 shadow-lg backdrop-blur-md">{securityNotice}</div>}
   {chauffeurNotice&&running&&!loading&&(!driving||(chauffeuredPassenger&&Math.abs(car.speed)<.01))&&!flying&&!interiorOpen&&
     <div role="status" className="pointer-events-none absolute left-1/2 top-16 z-20 max-w-[75%] -translate-x-1/2 rounded-lg border border-cyan-400/50 bg-slate-950/85 px-3 py-2 text-center text-xs text-cyan-100 shadow-lg backdrop-blur-md">{chauffeurNotice}
       {chauffeurPickupGuide&&

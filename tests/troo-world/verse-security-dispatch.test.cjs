@@ -1,0 +1,63 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const {registerHooks}=require('node:module');
+const hook=registerHooks({resolve(spec,ctx,next){try{return next(spec,ctx)}catch(e){if(spec.startsWith('.')&&!/\.[a-z]+$/.test(spec))return next(spec+'.ts',ctx);throw e}}});
+const d=require('../../src/lib/troo-world/verse-security-dispatch.ts');
+const {defaultVerseLayout}=require('../../src/lib/troo-world/verse-layout.ts');
+const g=require('../../src/lib/troo-world/troo-garage-geometry.ts');
+const {SPAWN}=require('../../src/lib/troo-world/district-layout.ts');
+const {vehicleFootprint,DRIVE_START,canDriveAt}=require('../../src/lib/troo-world/verse-vehicle.ts');
+hook.deregister();
+const layout=defaultVerseLayout(),solids=[...g.GARAGE_WALLS,vehicleFootprint(g.GARAGE_BAYS[7].pose),vehicleFootprint(DRIVE_START)];
+const auth={source:'watch',approvedMember:true,assetsReady:true,onFoot:true};
+const visitor={x:34,z:58,yaw:0,grounded:true};
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+test('approved watch authorization, independent Sentinel reserved garage bay',()=>{
+ const s=d.createSecurityDispatch(layout,solids);assert(s);
+ assert.notEqual(g.parkedGarageBay(s.car).id,'TG-08');
+ assert.equal(d.summonSecurity(s,{...auth,approvedMember:false},visitor),s);
+ assert.equal(d.summonSecurity(s,auth,{...visitor,grounded:false}),s);
+ const next=d.summonSecurity(s,auth,visitor);
+ assert.equal(next.phase,'boarding');assert.equal(d.dismissSecurity(next,auth,999),next);
+});
+test('board, drive, exit, continuously escort, dismiss, reboard and return to garage',()=>{
+ let s=d.createSecurityDispatch(layout,solids);const home=s.home;
+ s=d.summonSecurity(s,auth,visitor);
+ const phases=new Set();let dismissed=false,escortFrames=0,driven=0;
+ for(let i=0;i<2800;i++){
+  const before=s;
+  s=d.stepSecurityDispatch(s,visitor,.1,layout,solids);
+  phases.add(s.phase);
+  const travel=dist(before.car,s.car);driven+=travel;
+  assert(travel<=.56,'vehicle never teleports');
+  if(travel>.001){assert(d.securityOccupied(before)||d.securityOccupied(s));assert(canDriveAt(s.car,[],solids,g.GARAGE_ROADS));}
+  if(s.phase==='escorting'&&s.escort.phase==='escorting'){
+   escortFrames++;
+   if(escortFrames===30){s=d.dismissSecurity(s,auth,s.requestId);dismissed=true;}
+  }
+  if(s.phase==='standby')break;
+ }
+ assert(dismissed);assert(driven>30);
+ for(const phase of ['boarding','entering','outbound','exiting','escorting','recall','returning','unloading','standby'])assert(phases.has(phase),phase);
+ assert.equal(s.phase,'standby');assert.equal(g.parkedGarageBay(s.car).id,g.parkedGarageBay(home).id);
+});
+
+test('normal world spawn and membership revocation safely return the team',()=>{
+ let s=d.createSecurityDispatch(layout,solids);const home=s.home,v={...SPAWN,grounded:true};
+ s=d.summonSecurity(s,auth,v);
+ let revoked=false;
+ for(let i=0;i<2800;i++){
+  s=d.stepSecurityDispatch(s,v,.1,layout,solids);
+  if(s.phase==='escorting'&&s.escort.phase==='escorting'&&!revoked){
+   s=d.recallSecurity(s);revoked=true;
+  }
+  if(s.phase==='standby')break;
+ }
+ assert(revoked);assert.equal(s.phase,'standby');
+ assert.equal(g.parkedGarageBay(s.car).id,g.parkedGarageBay(home).id);
+});
+test('blocked exit never releases guards into an occupied door area',()=>{
+ const s=d.createSecurityDispatch(layout,solids);
+ const occupied={...s,phase:'entering',elapsed:.65};
+ const blocked=[...solids,{minX:s.car.x-5,maxX:s.car.x+5,minZ:s.car.z-5,maxZ:s.car.z+5}];
+ assert.equal(d.stepSecurityDispatch(occupied,visitor,.1,layout,blocked),occupied);
+});

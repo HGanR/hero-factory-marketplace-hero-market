@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {securityOccupied,type SecurityDispatch} from '../../../lib/troo-world/verse-security-dispatch';
 import type {
- SecurityEscort,
  SecurityGuardId,
  SecurityGuardPose,
  GuardMotion
@@ -45,7 +45,7 @@ function disposeModel(root:THREE.Object3D){
 }
 
 async function loadAsset(name:string,signal:AbortSignal){
- const response=await fetch(ASSET_ROOT+name+'.glb',{
+ const response=await fetch(name.startsWith('/')?name:ASSET_ROOT+name+'.glb',{
   signal,
   credentials:'same-origin'
  });
@@ -183,7 +183,22 @@ async function loadGuard(
    run:mixer.clipAction(clips[1])
   };
 
-  let motion:GuardMotion='idle';
+  const boneMap=new Map<string,THREE.Bone>();
+  model.traverse(o=>{if(o instanceof THREE.Bone)boneMap.set(o.name.toLowerCase().replace(/[^a-z0-9]/g,'').replace(/^mixamorig[0-9]*/,''),o);});
+  const bind=[...boneMap.values()].map(b=>({b,p:b.position.clone(),q:b.quaternion.clone(),s:b.scale.clone()}));
+  function restore(){for(const {b,p,q,s} of bind){b.position.copy(p);b.quaternion.copy(q);b.scale.copy(s);}}
+  function aim(name:string,childName:string,direction:THREE.Vector3){
+   const bone=boneMap.get(name),child=boneMap.get(childName);
+   if(!bone||!child||!bone.parent)return;
+   root.updateWorldMatrix(true,true);
+   const current=child.getWorldPosition(new THREE.Vector3()).sub(bone.getWorldPosition(new THREE.Vector3())).normalize();
+   const target=direction.normalize().applyQuaternion(root.getWorldQuaternion(new THREE.Quaternion()));
+   const delta=new THREE.Quaternion().setFromUnitVectors(current,target);
+   const parent=bone.parent.getWorldQuaternion(new THREE.Quaternion());
+   bone.quaternion.copy(parent.clone().invert().multiply(delta).multiply(parent).multiply(bone.quaternion));
+  }
+  let seated=false;
+  let motion:GuardMotion|undefined;
   let active:THREE.AnimationAction|undefined;
 
   root.visible=false;
@@ -202,13 +217,19 @@ async function loadGuard(
      return;
 
     root.visible=true;
+    if(seated){restore();seated=false;motion=undefined;}
     root.position.set(state.x,elevation,state.z);
     root.rotation.y=state.yaw+Math.PI;
 
     if(state.motion!==motion){
      if(state.motion==='idle'){
-      active?.stop();
+      mixer?.stopAllAction();
       active=undefined;
+      restore();
+      for(const side of ['left','right']){
+       aim(side+'arm',side+'forearm',new THREE.Vector3(side==='left'?.12:-.12,-1,0));
+       aim(side+'forearm',side+'hand',new THREE.Vector3(0,-1,-.07));
+      }
      }else{
       const next=actions[state.motion];
 
@@ -232,6 +253,24 @@ async function loadGuard(
      mixer?.update(Math.min(dt,.1));
    },
 
+   sit(x:number,z:number,yaw:number,hipY:number){
+    root.visible=true;
+    root.position.set(x,0,z);
+    root.rotation.y=yaw+Math.PI;
+    if(!seated){
+     mixer?.stopAllAction();active=undefined;restore();
+     for(const side of ['left','right']){
+      aim(side+'upleg',side+'leg',new THREE.Vector3(0,-.08,-1));
+      aim(side+'leg',side+'foot',new THREE.Vector3(0,-1,.15));
+      aim(side+'arm',side+'forearm',new THREE.Vector3(side==='left'?.18:-.18,-.6,-.75));
+      aim(side+'forearm',side+'hand',new THREE.Vector3(0,id==='ace'?.1:-.6,-1));
+     }
+     seated=true;
+    }
+    root.updateWorldMatrix(true,true);
+    const hips=boneMap.get('hips');
+    if(hips)root.position.y+=hipY-hips.getWorldPosition(new THREE.Vector3()).y;
+   },
    dispose
   };
  }catch(error){
@@ -240,39 +279,46 @@ async function loadGuard(
  }
 }
 
-export async function attachSecurityScene(
- scene:THREE.Scene,
- signal:AbortSignal
-){
+export async function attachSecurityScene(scene:THREE.Scene,signal:AbortSignal){
  const ace=await loadGuard('ace',signal);
-
+ let brent:Awaited<ReturnType<typeof loadGuard>>|undefined;
+ const vehicle=new THREE.Group();
+ vehicle.name='TROO Sentinel security SUV';
  try{
-  const brent=await loadGuard('brent',signal);
-
-  if(signal.aborted){
-   brent.dispose();
-   throw Error('Security scene loading cancelled.');
-  }
-
-  scene.add(ace.root,brent.root);
-
+  brent=await loadGuard('brent',signal);
+  const car=await loadAsset('/troo-verse/vehicles/troo-sentinel-wheel-rig.glb',signal);
+  vehicle.add(car.scene);
+  const wheelNames=['FL','FR','RL','RR'];
+  const wheels=wheelNames.map(id=>car.scene.getObjectByName('Wheel_'+id));
+  const pivots=wheelNames.map(id=>car.scene.getObjectByName('Steer_'+id));
+  if(wheels.some(w=>!w)||pivots.some(w=>!w)||
+    !car.scene.getObjectByName('Seat_FL')||!car.scene.getObjectByName('Seat_FR'))
+   throw Error('Sentinel wheel or seat rig incomplete.');
+  if(signal.aborted)throw Error('Security scene loading cancelled.');
+  scene.add(ace.root,brent.root,vehicle);
+  const passenger=brent;
+  let spin=0;
   return {
-   pose(
-    state:SecurityEscort,
-    elevation:(p:{x:number;z:number})=>number,
-    dt:number
-   ){
-    ace.pose(state.ace,elevation(state.ace),dt);
-    brent.pose(state.brent,elevation(state.brent),dt);
+   pose(state:SecurityDispatch,elevation:(p:{x:number;z:number})=>number,dt:number){
+    const {car,escort}=state;
+    vehicle.position.set(car.x,.015,car.z);
+    vehicle.rotation.y=car.yaw;
+    spin+=car.speed*dt/.518;
+    wheels.forEach(w=>{if(w)w.rotation.x=spin;});
+    pivots.forEach((w,i)=>{if(w)w.rotation.y=i<2?car.steer:0;});
+    const fraction=securityOccupied(state)?1:state.phase==='entering'?Math.min(1,state.elapsed/.7):
+      state.phase==='exiting'||state.phase==='unloading'?Math.max(0,1-state.elapsed/.7):0;
+    for(const [id,guard,side] of [['ace',ace,1],['brent',passenger,-1]] as const){
+     if(fraction<=0){guard.pose(escort[id],elevation(escort[id]),dt);continue;}
+     // Seat_FL is the steering side of the original model. Seat_FR is Brent's.
+     const x=side*.47,z=.15,c=Math.cos(car.yaw),s=Math.sin(car.yaw);
+     const seat={x:car.x+x*c+z*s,z:car.z-x*s+z*c};
+     const from=state.phase==='entering'?escort[id]:state.doors[id];
+     guard.sit(THREE.MathUtils.lerp(from.x,seat.x,fraction),THREE.MathUtils.lerp(from.z,seat.z,fraction),
+       car.yaw,THREE.MathUtils.lerp(elevation(from)+.95,.91,fraction));
+    }
    },
-
-   dispose(){
-    ace.dispose();
-    brent.dispose();
-   }
+   dispose(){ace.dispose();passenger.dispose();disposeModel(vehicle);}
   };
- }catch(error){
-  ace.dispose();
-  throw error;
- }
+ }catch(error){ace.dispose();brent?.dispose();disposeModel(vehicle);throw error;}
 }
