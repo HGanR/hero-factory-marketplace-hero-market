@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 
-export type WatchAction='dashboard'|'close'|'summon-imperial';
+export type WatchAction='dashboard'|'close'|'summon-imperial'
+  |'summon-security'|'dismiss-security';
+
+export type WatchSecurityAction='hidden'|'summon'|'dismiss';
 
 function hologramLabel(
   text:string,
@@ -112,6 +115,20 @@ export function createWatchHologram(){
   summon.mesh.visible=false;
   root.add(summon.mesh);
 
+  const securitySummon=hologramLabel(
+    'Summon Security',1.22,.16,'#a78bfa'
+  );
+  securitySummon.mesh.name='Watch Summon Security action';
+  securitySummon.mesh.visible=false;
+  root.add(securitySummon.mesh);
+
+  const securityDismiss=hologramLabel(
+    'Dismiss Security',1.22,.16,'#fbbf24'
+  );
+  securityDismiss.mesh.name='Watch Dismiss Security action';
+  securityDismiss.mesh.visible=false;
+  root.add(securityDismiss.mesh);
+
   const close=hologramLabel(
     'Close',.48,.18,'#67e8f9'
   );
@@ -149,18 +166,58 @@ export function createWatchHologram(){
 
   let ready=false;
   let summonAvailable=false;
+  let securityAction:WatchSecurityAction='hidden';
+
+  function layoutActions(){
+    const securityVisible=securityAction!=='hidden';
+
+    securitySummon.mesh.visible=securityAction==='summon';
+    securityDismiss.mesh.visible=securityAction==='dismiss';
+
+    if(securityVisible){
+      title.mesh.position.y=.315;
+      title.mesh.scale.y=.65;
+
+      dashboard.mesh.position.y=.13;
+      dashboard.mesh.scale.y=.45;
+
+      summon.mesh.position.y=-.045;
+      summon.mesh.scale.y=.85;
+
+      const securityY=summonAvailable?-.215:-.045;
+      securitySummon.mesh.position.set(0,securityY,.035);
+      securityDismiss.mesh.position.set(0,securityY,.035);
+
+      close.mesh.position.y=-.355;
+      close.mesh.scale.y=.55;
+    }else{
+      title.mesh.position.y=.255;
+      title.mesh.scale.y=1;
+
+      dashboard.mesh.position.y=summonAvailable?.055:-.015;
+      dashboard.mesh.scale.y=summonAvailable?.58:1;
+
+      summon.mesh.position.y=-.145;
+      summon.mesh.scale.y=1;
+
+      close.mesh.position.y=summonAvailable?-.325:-.275;
+      close.mesh.scale.y=summonAvailable?.78:1;
+    }
+
+    root.updateMatrixWorld(true);
+  }
+
+  function setSecurityAction(action:WatchSecurityAction){
+    if(securityAction===action)return;
+    securityAction=action;
+    layoutActions();
+  }
 
   function setSummonAvailable(enabled:boolean){
     summonAvailable=enabled;
     summon.mesh.visible=enabled;
 
-    dashboard.mesh.position.y=enabled?.055:-.015;
-    dashboard.mesh.scale.y=enabled?.58:1;
-
-    close.mesh.position.y=enabled?-.325:-.275;
-    close.mesh.scale.y=enabled?.78:1;
-
-    root.updateMatrixWorld(true);
+    layoutActions();
   }
 
   function hide(){
@@ -212,7 +269,7 @@ export function createWatchHologram(){
     edgeMaterial.opacity=.95*reveal;
     beamMaterial.opacity=.8*reveal;
 
-    for(const label of [title,dashboard,summon,close]){
+    for(const label of [title,dashboard,summon,securitySummon,securityDismiss,close]){
       label.material.opacity=reveal;
     }
 
@@ -233,15 +290,27 @@ export function createWatchHologram(){
     if(!root.visible||!ready)return null;
 
     const result=raycaster.intersectObjects(
-      summonAvailable
-       ?[dashboard.mesh,summon.mesh,close.mesh]
-       :[dashboard.mesh,close.mesh],
+      [
+        dashboard.mesh,
+        ...(summonAvailable?[summon.mesh]:[]),
+        ...(securityAction==='summon'?[securitySummon.mesh]:[]),
+        ...(securityAction==='dismiss'?[securityDismiss.mesh]:[]),
+        close.mesh
+      ],
       false
     )[0];
 
     if(result?.object===dashboard.mesh)return 'dashboard';
     if(summonAvailable&&result?.object===summon.mesh)
       return 'summon-imperial';
+
+    if(securityAction==='summon'&&
+       result?.object===securitySummon.mesh)
+      return 'summon-security';
+
+    if(securityAction==='dismiss'&&
+       result?.object===securityDismiss.mesh)
+      return 'dismiss-security';
 
     if(result?.object===close.mesh)return 'close';
 
@@ -260,7 +329,7 @@ export function createWatchHologram(){
     beamGeometry.dispose();
     beamMaterial.dispose();
 
-    for(const label of [title,dashboard,summon,close]){
+    for(const label of [title,dashboard,summon,securitySummon,securityDismiss,close]){
       label.mesh.geometry.dispose();
       label.material.dispose();
       label.texture.dispose();
@@ -273,6 +342,7 @@ export function createWatchHologram(){
   return {
     root,
     setSummonAvailable,
+    setSecurityAction,
     update,
     hit,
     hide,
