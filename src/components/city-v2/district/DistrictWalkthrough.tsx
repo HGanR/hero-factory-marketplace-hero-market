@@ -5,6 +5,18 @@ import * as THREE from 'three';
 import {attachTrooGarage,canPlaceTrooGarage,type GarageScene} from './troo-garage-scene';
 import {GARAGE_BAYS,GARAGE_BOUNDS,GARAGE_STREET_APPROACH,garageVisitPoint,GARAGE_ROADS,GARAGE_WALLS,TROO_GARAGE_SITE,garageContains,garageExitPoint} from '../../../lib/troo-world/troo-garage-geometry';
 import {loadPlayerAvatar} from './verse-player-avatar';
+import {attachSecurityScene} from './verse-security-scene';
+import {
+ createSecurityEscort,
+ type SecurityEscort
+} from '../../../lib/troo-world/verse-security-escort';
+import {
+ garageWorldPoint as securityGaragePoint
+} from '../../../lib/troo-world/troo-garage-geometry';
+import {
+ onRoad as securityOnRoad
+} from '../../../lib/troo-world/verse-navigation';
+
 import {createWatchHologram} from './verse-watch-hologram';
 import {initialChauffeurState} from '../../../lib/troo-world/verse-chauffeur';
 import {
@@ -465,6 +477,11 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   const chauffeurBusy=()=>chauffeurPending||chauffeurDispatch!==null;
   let patrol:ReturnType<typeof createPatrolController>=null;
   let patrolScene:PatrolScene|undefined;
+  let securityScene:Awaited<
+   ReturnType<typeof attachSecurityScene>
+  >|undefined;
+  let securityEscort:SecurityEscort|null=null;
+
   let garageScene:GarageScene|null=null;
   let autoPlan:AutoPlan|null=null,autoProgress:AutoProgress|null=null,autoRequest=0,autoPreparing=false,currentRoute:GPSRoute|null=null;
   let helicopter={...HELICOPTER_START},inFlight=false,flightDoorUntil=0,lastGPS=0,walkingRoof:RoofSurface|undefined;
@@ -547,6 +564,36 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    ...walkingSolidsWithVehicle(vehicle,layout),
    ...memberRoadObstacles()
   ];
+  const securityPostPair=()=>{
+   if(!garageScene)return null;
+
+   const solids=[
+    ...walkSolids(),
+    actorRect(position)
+   ];
+
+   for(const depth of [11.5,13,15,17]){
+    for(const side of [7,8.5,10,12]){
+     const ace=securityGaragePoint({x:side,z:depth});
+     const brent=securityGaragePoint({x:-side,z:depth});
+
+     if(securityOnRoad(ace)||securityOnRoad(brent))
+      continue;
+
+     if(!canWalkVerse(ace,solids)||
+        !canWalkVerse(brent,solids))
+      continue;
+
+     return createSecurityEscort(
+      {...ace,yaw:TROO_GARAGE_SITE.yaw,motion:'idle'},
+      {...brent,yaw:TROO_GARAGE_SITE.yaw,motion:'idle'}
+     );
+    }
+   }
+
+   return null;
+  };
+
   const reachableMemberCar=(id:MemberCarId,car:VehicleState)=>memberCarReachable(position,car,[
    ...(garageScene?GARAGE_WALLS:[]),...helicopterGroundSolid(helicopter),...patrolSolids(),
    ...Object.entries({...parkedMemberCars,[memberCarId]:vehicle}).filter(([other])=>other!==id).map(([,p])=>vehicleFootprint(p))
@@ -1146,6 +1193,46 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
 
     console.warn('TROO PD patrol unavailable:',error);
    }
+   setProgress('Preparing TROO Security detail…');
+
+   try{
+    const posts=securityPostPair();
+
+    if(posts){
+     const detail=await attachSecurityScene(
+      scene,abort.signal
+     );
+
+     if(disposed){
+      detail.dispose();
+      return;
+     }
+
+     securityScene=detail;
+     securityEscort=posts;
+
+     detail.pose(
+      posts,
+      p=>verseWalkingHeight(p,layout),
+      0
+     );
+
+     dirty=true;
+    }else{
+     console.warn(
+      'TROO Security: no clear garage posts available.'
+     );
+    }
+   }catch(error){
+    securityScene?.dispose();
+    securityScene=undefined;
+    securityEscort=null;
+
+    if(disposed)return;
+
+    console.warn('TROO Security unavailable:',error);
+   }
+
    renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,powerPreference:'low-power',failIfMajorPerformanceCaveat:true,preserveDrawingBuffer:false,stencil:false});
    renderer.setPixelRatio(1);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;renderer.shadowMap.enabled=false;
    engine=createVerseGraphics(renderer,scene,camera,message=>{if(!disposed)setGraphicsNotice(message);});
@@ -2091,7 +2178,11 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   cleanupInput=()=>{window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',blur);document.removeEventListener('visibilitychange',blur);canvas.removeEventListener('pointerdown',pointerDown);canvas.removeEventListener('pointermove',pointerMove);canvas.removeEventListener('pointerup',pointerUp);canvas.removeEventListener('pointercancel',pointerUp);canvas.removeEventListener('lostpointercapture',pointerUp);canvas.removeEventListener('webglcontextlost',contextLost);canvas.removeEventListener('wheel',wheel);};
   }
   void start().catch(()=>fail('Could not initialize the city graphics. Use the city map or try Mobile mode.',true));
-  return()=>{closeWatchImmediately();hologram?.dispose();watchToggle.current=()=>{};watchReset.current=()=>{};disposed=true;abort.abort();avatarAbort?.abort();avatar?.dispose();keys.clear();
+  return()=>{closeWatchImmediately();hologram?.dispose();watchToggle.current=()=>{};watchReset.current=()=>{};disposed=true;abort.abort();
+   securityScene?.dispose();
+   securityScene=undefined;
+   securityEscort=null;
+   avatarAbort?.abort();avatar?.dispose();keys.clear();
    interiorOpenRef.current=false;
    interiorBuildingRef.current=null;
    setInteriorBuilding(null);
