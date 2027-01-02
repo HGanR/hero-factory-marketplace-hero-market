@@ -18,3 +18,29 @@ export function followPose(position:Point,yaw:number,pitch:number, stand:(p:Poin
  return {x:position.x+Math.sin(yaw)*distance,y:ground+EYE_HEIGHT+Math.min(1.5,distance*.31),z:position.z+Math.cos(yaw)*distance,targetX:position.x-Math.sin(yaw)*2,targetY:ground+EYE_HEIGHT+Math.tan(bounded(pitch,-.8,.8))*2,targetZ:position.z-Math.cos(yaw)*2,distance};
 }
 export function districtCameraBounds(){return {width:DISTRICT_LIMIT.maxX-DISTRICT_LIMIT.minX,length:DISTRICT_LIMIT.maxZ-DISTRICT_LIMIT.minZ};}
+
+
+export type ReverseView={held:boolean;seconds:number;cameraYaw:number|null;front:boolean};
+export const freshReverseView=():ReverseView=>({held:false,seconds:0,cameraYaw:null,front:false});
+const wrapHeading=(angle:number)=>Math.atan2(Math.sin(angle),Math.cos(angle));
+/** A tap reverses the character independently of the third-person camera.
+ * Holding continues in that direction while the camera catches up. */
+export function stepReverseView(state:ReverseView,yaw:number,down:boolean,otherMovement:boolean,dt:number){
+ const next={...state};
+ const elapsed=Number.isFinite(dt)?Math.max(0,Math.min(.1,dt)):0;
+ if(down&&!state.held){
+  next.cameraYaw=state.cameraYaw??yaw;
+  yaw=wrapHeading(next.cameraYaw+Math.PI);
+  next.seconds=0;next.front=true;
+ }
+ next.held=down;
+ next.seconds=down?next.seconds+elapsed:0;
+ if(next.seconds>=.42||otherMovement)next.front=false;
+ if(!next.front&&next.cameraYaw!==null){
+  const delta=wrapHeading(yaw-next.cameraYaw);
+  if(Math.abs(delta)<.025)next.cameraYaw=null;
+  else next.cameraYaw=wrapHeading(next.cameraYaw+bounded(delta,-2.8*elapsed,2.8*elapsed));
+ }
+ return {state:next,yaw,forward:down&&next.seconds>=.18?1:0,
+  faceOnly:next.front&&!otherMovement&&(!down||next.seconds<.18)};
+}

@@ -1,4 +1,4 @@
-import {SENTINEL_HINGE,SENTINEL_DOOR_ANGLE} from './verse-sentinel-door-mesh';
+import {SENTINEL_HINGE,SENTINEL_REAR_HINGE,SENTINEL_DOOR_ANGLE} from './verse-sentinel-door-mesh';
 import {SENTINEL_TRANSFER_SECONDS,sentinelTransfer} from './verse-sentinel-transfer';
 import type {Point,Rect} from './district-layout';
 import type {VerseLayout} from './verse-layout';
@@ -7,16 +7,17 @@ import {canDriveAt,canEnterVehicle,walkingSolidsWithVehicle,type VehicleState} f
 import {canWalkVerse} from './verse-navigation';
 import {planChauffeurGarageDeparture,planChauffeurPickup} from './verse-chauffeur-routing';
 import {planAutoDrive,planPreciseManeuver,startAutoDrive,stepAutoDrive,type AutoPlan,type AutoProgress} from './verse-autopilot';
-import {routeToPin} from './verse-gps';
-import {GARAGE_BAYS,GARAGE_ROADS,GARAGE_STREET_APPROACH,GARAGE_WALLS,parkedGarageBay} from './troo-garage-geometry';
+import {routeToPin,routeToBuilding} from './verse-gps';
+import {GARAGE_BAYS,GARAGE_ROADS,GARAGE_STREET_APPROACH,GARAGE_WALLS,TROO_GARAGE_SITE,parkedGarageBay} from './troo-garage-geometry';
 
-type Phase='standby'|'boarding'|'entering'|'outbound'|'exiting'|'escorting'|'recall'|'returning'|'unloading';
+type Phase='standby'|'boarding'|'entering'|'outbound'|'exiting'|'escorting'|'recall'|'returning'|'unloading'|'convoy'|'ride-board'|'ride-ready'|'ride-driving'|'ride-exit';
 type Leg={plan:AutoPlan;garage:boolean};
 type Pair=SecurityEscort['posts'];
 export type SecurityDispatch={
  phase:Phase;requestId:number;car:VehicleState;home:VehicleState;
  escort:SecurityEscort;doors:Pair;posts:Pair;legs:Leg[];index:number;
  progress:AutoProgress|null;elapsed:number;retry:number;cancelled:boolean;
+ ride?:{point:Point;destination?:Point|string;exitRequested?:boolean};
 };
 const dist=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z);
 const rect=(p:Point,r=.65):Rect=>({minX:p.x-r,maxX:p.x+r,minZ:p.z-r,maxZ:p.z+r});
@@ -28,8 +29,8 @@ const clear=(a:Point,b:Point,solids:readonly Rect[])=>{
  return true;
 };
 const validAuth=(a:SecurityWatchRequest)=>a.source==='watch'&&a.approvedMember&&a.assetsReady&&a.onFoot;
-export const securityOccupied=(s:SecurityDispatch)=>['outbound','returning'].includes(s.phase);
-export const securityActive=(s:SecurityDispatch)=>!s.cancelled&&['boarding','entering','outbound','exiting','escorting'].includes(s.phase);
+export const securityOccupied=(s:SecurityDispatch)=>['outbound','returning','convoy','ride-board','ride-ready','ride-driving','ride-exit'].includes(s.phase);
+export const securityActive=(s:SecurityDispatch)=>!s.cancelled&&['boarding','entering','outbound','exiting','escorting','convoy','ride-board','ride-ready','ride-driving','ride-exit'].includes(s.phase);
 export function securityDoors(car:VehicleState,solids:readonly Rect[],layout:VerseLayout):Pair|null{
  if(Math.abs(car.speed)>.01)return null;
  const environment=[...walkingSolidsWithVehicle(car,layout).slice(0,-1),...solids];
@@ -52,6 +53,10 @@ export function securityDoors(car:VehicleState,solids:readonly Rect[],layout:Ver
 }
 // Other actors and traffic see the moving panels in addition to the vehicle.
 export function securityDoorSolids(state:SecurityDispatch):Rect[]{
+ if(state.phase==='ride-board'||state.phase==='ride-exit'){
+  const angle=SENTINEL_DOOR_ANGLE*sentinelTransfer(state.elapsed,state.phase==='ride-board').door;
+  return angle<.001?[]:[.35,.7,1.05,1.22].map(length=>rect(local(state.car,-SENTINEL_REAR_HINGE.x-Math.sin(angle)*length,SENTINEL_REAR_HINGE.z-Math.cos(angle)*length),.16));
+ }
  if(state.phase!=='entering'&&state.phase!=='exiting'&&state.phase!=='unloading')return [];
  const angle=SENTINEL_DOOR_ANGLE*sentinelTransfer(state.elapsed,state.phase==='entering').door;
  if(angle<.001)return [];
@@ -67,7 +72,7 @@ export function createSecurityDispatch(layout:VerseLayout,solids:readonly Rect[]
   const walk=[...walkingSolidsWithVehicle(car,layout),...solids];
   const posts={ace:local(car,2.45,3.6),brent:local(car,-2.45,3.6)};
   if(!clear(posts.ace,doors.ace,walk)||!clear(posts.brent,doors.brent,walk))continue;
-  const escort=createSecurityEscort({...posts.ace,yaw:car.yaw,motion:'idle'},{...posts.brent,yaw:car.yaw,motion:'idle'});
+  const escort=createSecurityEscort({...posts.ace,yaw:TROO_GARAGE_SITE.yaw,motion:'idle'},{...posts.brent,yaw:TROO_GARAGE_SITE.yaw,motion:'idle'});
   return {phase:'standby',requestId:0,car,home:car,escort,doors,posts,legs:[],index:0,progress:null,retry:0,elapsed:0,cancelled:false};
  }
  return null;
@@ -78,8 +83,9 @@ export function summonSecurity(s:SecurityDispatch,auth:SecurityWatchRequest,v:Se
 }
 export function recallSecurity(s:SecurityDispatch):SecurityDispatch{
  if(!securityActive(s))return s;
- const phase=s.phase==='outbound'?'returning':s.phase==='escorting'?'recall':s.phase;
- return {...s,phase,cancelled:true,car:stopped(s.car),legs:[],index:0,progress:null,retry:0};
+ const phase=s.phase==='outbound'||s.phase==='convoy'?'returning':s.phase==='escorting'?'recall':s.phase;
+ if(s.ride&&['ride-board','ride-ready','ride-driving','ride-exit'].includes(s.phase))return {...s,cancelled:true,ride:{...s.ride,exitRequested:true}};
+ return {...s,phase,cancelled:true,car:stopped(s.car),legs:[],index:0,progress:null,retry:0,ride:undefined};
 }
 export function dismissSecurity(s:SecurityDispatch,auth:SecurityWatchRequest,requestId:number){
  return validAuth(auth)&&requestId===s.requestId?recallSecurity(s):s;
@@ -97,6 +103,76 @@ function routeOut(s:SecurityDispatch,v:SecurityVisitor,layout:VerseLayout,solids
  const parked=end(car,pickup.plan),doors=securityDoors(parked,[...solids,rect(v)],layout);
  if(!doors)return null;
  legs.push({plan:pickup.plan,garage:false});return legs;
+}
+/** Rear right seat opens only into a checked, nearby standing area. */
+export function sentinelRearBoardingPoint(car:VehicleState,layout:VerseLayout,solids:readonly Rect[]):Point|null{
+ if(Math.abs(car.speed)>.01)return null;
+ const environment=[...walkingSolidsWithVehicle(car,layout).slice(0,-1),...solids];
+ for(let i=0;i<=6;i++)for(const length of [.3,.6,.9,1.22,1.35]){
+  const angle=SENTINEL_DOOR_ANGLE*i/6;
+  if(!canWalkVerse(local(car,-SENTINEL_REAR_HINGE.x-Math.sin(angle)*length,SENTINEL_REAR_HINGE.z-Math.cos(angle)*length),environment))return null;
+ }
+ const walk=[...walkingSolidsWithVehicle(car,layout),...solids];
+ for(const radius of [2.2,2.5,2.8]){
+  const point=local(car,-radius,-1.65);
+  if(canEnterVehicle(point,car,true)&&canWalkVerse(point,walk))return point;
+ }
+ return null;
+}
+export function canBoardSentinel(s:SecurityDispatch,v:SecurityVisitor,layout:VerseLayout,solids:readonly Rect[]){
+ if(!v.grounded||s.cancelled||!['standby','escorting'].includes(s.phase)||!Number.isFinite(v.x)||!Number.isFinite(v.z))return false;
+ const spot=sentinelRearBoardingPoint(s.car,layout,solids);
+ return !!spot&&dist(v,spot)<=2&&!!securityDoors(s.car,[...solids,rect(v)],layout)&&clear(v,spot,[...walkingSolidsWithVehicle(s.car,layout),...solids]);
+}
+export function requestSentinelRide(s:SecurityDispatch,approved:boolean,v:SecurityVisitor,layout:VerseLayout,solids:readonly Rect[]):SecurityDispatch{
+ if(!approved||!canBoardSentinel(s,v,layout,solids))return s;
+ const point=sentinelRearBoardingPoint(s.car,layout,solids)!;
+ return {...s,phase:'boarding',requestId:s.requestId+(s.phase==='standby'?1:0),ride:{point},cancelled:false,retry:0,elapsed:0,legs:[],index:0,progress:null};
+}
+function routeToTarget(car:VehicleState,target:Point|string,layout:VerseLayout,solids:readonly Rect[]):Leg[]|null{
+ const legs:Leg[]=[];
+ if(!canDriveAt(car,[],solids)){
+  const plan=planChauffeurGarageDeparture(car,layout,solids);
+  if(!plan)return null;
+  legs.push({plan,garage:true});car=end(car,plan);
+ }
+ const route=typeof target==='string'?routeToBuilding(car,target,layout):routeToPin(car,target,layout);
+ const plan=route&&planAutoDrive(car,route,layout,solids);
+ if(!plan)return null;
+ if(plan.segments.length)legs.push({plan,garage:false});
+ return legs;
+}
+export function chooseSentinelDestination(s:SecurityDispatch,target:Point|string,layout:VerseLayout,solids:readonly Rect[]):SecurityDispatch{
+ if(s.phase!=='ride-ready'||!s.ride||s.cancelled||(typeof target==='string'?!target:![target.x,target.z].every(Number.isFinite)))return s;
+ const legs=routeToTarget(s.car,target,layout,solids);
+ if(!legs?.length)return s;
+ const parked=end(s.car,legs.at(-1)!.plan);
+ const rear=sentinelRearBoardingPoint(parked,layout,solids);
+ if(!rear||!securityDoors(parked,[...solids,rect(rear)],layout))return s;
+ return {...s,phase:'ride-driving',legs,index:0,progress:startAutoDrive(legs[0].plan),ride:{...s.ride,destination:target,exitRequested:false}};
+}
+export function requestSentinelExit(s:SecurityDispatch,layout:VerseLayout,solids:readonly Rect[]):SecurityDispatch{
+ if(!s.ride)return s;
+ if(s.phase==='ride-driving')return {...s,ride:{...s.ride,exitRequested:true}};
+ if(s.phase!=='ride-ready')return s;
+ const point=sentinelRearBoardingPoint(s.car,layout,solids);
+ const doors=securityDoors(s.car,[...solids,...(point?[rect(point)]:[])],layout);
+ if(!point||!doors)return s;
+ return {...s,phase:'ride-exit',doors,elapsed:0,ride:{...s.ride,point,exitRequested:true}};
+}
+function convoyPlan(s:SecurityDispatch,lead:VehicleState,layout:VerseLayout,solids:readonly Rect[]):Leg[]|null{
+ // Target the road behind the lead vehicle; the real lead footprint remains a dynamic obstacle.
+ for(const gap of [12,18,24]){
+  const goal=local(lead,0,-gap);
+  if(dist(s.car,goal)<2)return [];
+  if(dist(s.car,goal)<26&&canDriveAt({...goal,yaw:lead.yaw,speed:0,steer:0},[],solids,GARAGE_ROADS)){
+   const plan=planPreciseManeuver(s.car,{...goal,yaw:lead.yaw},layout,solids,GARAGE_ROADS);
+   if(plan?.segments.length)return [{plan,garage:true}];
+  }
+  const legs=routeToTarget(s.car,goal,layout,solids);
+  if(legs?.length)return legs;
+ }
+ return null;
 }
 function routeHome(s:SecurityDispatch,layout:VerseLayout,solids:readonly Rect[]):Leg[]|null{
  let car=s.car;const legs:Leg[]=[];
@@ -128,10 +204,10 @@ function seatedExit(s:SecurityDispatch,doors:Pair,phase:Phase):SecurityDispatch{
 }
 /** Service uses exactly the same continuous car primitives as Imperial and patrol.
  * No instantaneous car repositioning. A blocked plan is retried from its actual pose. */
-export function stepSecurityDispatch(s:SecurityDispatch,v:SecurityVisitor,dt:number,layout:VerseLayout,solids:readonly Rect[]):SecurityDispatch{
+export function stepSecurityDispatch(s:SecurityDispatch,v:SecurityVisitor,dt:number,layout:VerseLayout,solids:readonly Rect[],lead:VehicleState|null=null):SecurityDispatch{
  if(!Number.isFinite(dt)||dt<=0||s.phase==='standby')return s;
  dt=Math.min(dt,.1);
- const drivingSolids=[...solids,rect(v)];
+ const drivingSolids=[...solids,...(s.ride&&['ride-ready','ride-driving','ride-exit'].includes(s.phase)?[]:[rect(v)])];
  if(s.phase==='boarding'||s.phase==='recall'){
   const doors=securityDoors(s.car,[...solids,rect(v)],layout);if(!doors)return s;
   const next=foot({...s,doors},v,dt,layout,solids,doors);
@@ -142,8 +218,68 @@ export function stepSecurityDispatch(s:SecurityDispatch,v:SecurityVisitor,dt:num
   const doors=securityDoors(s.car,drivingSolids,layout);
   if(!doors||dist(doors.ace,s.doors.ace)>.01||dist(doors.brent,s.doors.brent)>.01)return s;
   if(s.elapsed+dt<SENTINEL_TRANSFER_SECONDS)return {...s,elapsed:s.elapsed+dt};
-  return {...s,phase:s.cancelled?'returning':'outbound',elapsed:0,legs:[],index:0,progress:null,retry:0};
+  return {...s,phase:s.cancelled?'returning':s.ride?'ride-board':lead?'convoy':'outbound',elapsed:0,legs:[],index:0,progress:null,retry:0};
  }
+ if(s.phase==='ride-board'||s.phase==='ride-exit'){
+  if(!s.ride)return s;
+  const point=sentinelRearBoardingPoint(s.car,layout,solids);
+  if(!point||dist(point,s.ride.point)>.01)return s;
+  if(s.elapsed+dt<SENTINEL_TRANSFER_SECONDS)return {...s,elapsed:s.elapsed+dt};
+  if(s.phase==='ride-board')return {...s,phase:'ride-ready',elapsed:0};
+  // Release the passenger first; the guards will then leave their front seats.
+  const doors=securityDoors(s.car,[...solids,rect(s.ride.point)],layout);
+  if(!doors)return s;
+  return seatedExit({...s,ride:undefined},doors,'exiting');
+ }
+ if(s.phase==='ride-ready'){
+  return s.ride?.exitRequested?requestSentinelExit(s,layout,solids):s;
+ }
+ if(s.phase==='ride-driving'){
+  if(!s.ride||!s.progress)return {...s,phase:'ride-ready',car:stopped(s.car),progress:null};
+  const leg=s.legs[s.index];
+  const candidate=stopped(s.car);
+  const rear=s.ride.exitRequested?sentinelRearBoardingPoint(candidate,layout,solids):null;
+  const braking=!!rear&&!!securityDoors(candidate,[...solids,rect(rear)],layout);
+  const result=stepAutoDrive(s.car,leg.plan,s.progress,dt,solids,leg.garage?GARAGE_ROADS:[],braking?0:Infinity);
+  const next={...s,car:result.car,progress:result.state};
+  if(braking&&Math.abs(result.car.speed)<.01){
+   const ready:SecurityDispatch={...next,phase:'ride-ready',progress:null,legs:[]};
+   const exit=requestSentinelExit(ready,layout,solids);
+   if(exit!==ready)return exit;
+  }
+  if(result.state.status==='blocked')return {...next,phase:'ride-ready',progress:null,legs:[],retry:0};
+  if(result.state.status!=='arrived')return next;
+  const index=s.index+1;
+  if(index<s.legs.length)return {...next,index,progress:startAutoDrive(s.legs[index].plan)};
+  return {...next,phase:'ride-ready',progress:null,legs:[],retry:0};
+ }
+ if(s.phase==='convoy'){
+  if(!lead){
+   if(!v.grounded)return {...s,car:stopped(s.car),progress:null,legs:[]};
+   const car=stopped(s.car),doors=dist(car,v)<16?securityDoors(car,drivingSolids,layout):null;
+   if(doors)return seatedExit({...s,car,progress:null,legs:[]},doors,'exiting');
+   return {...s,phase:'outbound',car,progress:null,legs:[],index:0,retry:0};
+  }
+  let next=s;
+  if(dist(s.car,lead)<9)return {...s,car:stopped(s.car),progress:null,legs:[],retry:.5};
+  if(!s.progress){
+   if(s.retry>0)return {...s,retry:Math.max(0,s.retry-dt)};
+   if(dist(s.car,lead)<13&&Math.abs(lead.speed)<.1)return {...s,retry:.5};
+   const legs=convoyPlan(s,lead,layout,solids);
+   if(!legs?.length)return {...s,retry:1.5};
+   next={...s,legs,index:0,progress:startAutoDrive(legs[0].plan)};
+  }
+  const leg=next.legs[next.index];
+  const result=stepAutoDrive(next.car,leg.plan,next.progress!,dt,solids,leg.garage?GARAGE_ROADS:[]);
+  next={...next,car:result.car,progress:result.state};
+  if(result.state.status==='blocked')return {...next,legs:[],progress:null,retry:1};
+  if(result.state.status!=='arrived')return next;
+  const index=next.index+1;
+  if(index<next.legs.length)return {...next,index,progress:startAutoDrive(next.legs[index].plan)};
+  return {...next,legs:[],progress:null,retry:.5};
+ }
+ if(s.phase==='outbound'&&lead&&!s.cancelled)
+  return {...s,phase:'convoy',car:stopped(s.car),legs:[],progress:null,index:0,retry:0};
  if(s.phase==='outbound'||s.phase==='returning'){
   let next=s;
   if(!s.progress){
@@ -172,6 +308,7 @@ export function stepSecurityDispatch(s:SecurityDispatch,v:SecurityVisitor,dt:num
   if(!doors||dist(doors.ace,s.doors.ace)>.01||dist(doors.brent,s.doors.brent)>.01)return s;
   if(s.elapsed+dt<SENTINEL_TRANSFER_SECONDS)return {...s,elapsed:s.elapsed+dt};
   if(s.phase==='exiting'&&!s.cancelled){
+   if(lead)return {...s,phase:'boarding',elapsed:0};
    if(!v.grounded)return s;
    const escort=beginSecurityEscort({...s.escort,phase:'standby'}, {source:'watch',approvedMember:true,assetsReady:true,onFoot:true},v);
    return {...s,phase:'escorting',escort,elapsed:0};
@@ -179,10 +316,11 @@ export function stepSecurityDispatch(s:SecurityDispatch,v:SecurityVisitor,dt:num
   if(s.phase==='exiting')return {...s,phase:'recall',elapsed:0};
   const next=foot(s,v,dt,layout,solids,s.posts);
   if(dist(next.escort.ace,s.posts.ace)<.48&&dist(next.escort.brent,s.posts.brent)<.48)
-   return {...next,phase:'standby',cancelled:false,legs:[],progress:null,elapsed:0};
+   return {...next,phase:'standby',cancelled:false,legs:[],progress:null,elapsed:0,ride:undefined,escort:{...next.escort,ace:{...next.escort.ace,yaw:TROO_GARAGE_SITE.yaw},brent:{...next.escort.brent,yaw:TROO_GARAGE_SITE.yaw}}};
   return {...next,elapsed:SENTINEL_TRANSFER_SECONDS};
  }
  if(s.phase==='escorting'){
+  if(lead&&!s.cancelled)return {...s,phase:'boarding',elapsed:0,progress:null,legs:[],retry:0};
   return {...s,escort:stepSecurityEscort(s.escort,v,dt,p=>canWalkVerse(p,[...walkingSolidsWithVehicle(s.car,layout),...solids]))};
  }
  return s;

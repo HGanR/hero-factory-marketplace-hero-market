@@ -3,7 +3,7 @@ export type SecurityPoint={x:number;z:number};
 export type SecurityGuardId='ace'|'brent';
 export type GuardMotion='idle'|'walk'|'run';
 export type SecurityGuardPose=SecurityPoint&{yaw:number;motion:GuardMotion};
-export type SecurityVisitor=SecurityPoint&{yaw:number;grounded:boolean};
+export type SecurityVisitor=SecurityPoint&{yaw:number;grounded:boolean;faceOnly?:boolean};
 export type SecurityEscort={
  requestId:number; phase:'standby'|'approaching'|'escorting'|'returning';
  ace:SecurityGuardPose;brent:SecurityGuardPose;
@@ -91,6 +91,7 @@ function advance(p:SecurityGuardPose,target:SecurityPoint|null,dt:number,canStan
 export function stepSecurityEscort(s:SecurityEscort,visitor:SecurityVisitor,elapsed:number,walkable:Stand):SecurityEscort{
  if(s.phase==='standby')return s;
  if(!finite(visitor)||!Number.isFinite(visitor.yaw)||!visitor.grounded||!Number.isFinite(elapsed)||elapsed<=0)return {...s,ace:idle(s.ace),brent:idle(s.brent)};
+ if(visitor.faceOnly&&s.phase==='escorting')return {...s,ace:{...idle(s.ace),yaw:visitor.yaw},brent:{...idle(s.brent),yaw:visitor.yaw}};
  const dt=Math.min(.1,elapsed),next={...s};
  const returning=s.phase==='returning';
  for(const id of ids){

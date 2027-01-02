@@ -20,7 +20,7 @@ test('original Sentinel front panels separate without losing the original textur
   const tri=[i,i+1,i+2].map(k=>{const j=idx(k)[0];return {position:p(j),normal:n(j),uv:uv(j)};});
   original+=area(...tri.map(v=>v.position));triangles.push(tri);
  }
- const parts=splitSentinelBody(triangles);let total=0;
+ const parts=splitSentinelBody(triangles,true);let total=0;
  for(const [name,m] of Object.entries(parts)){
   assert(m.position.length>900,name);
   assert.equal(m.normal.length,m.position.length);assert.equal(m.uv.length,m.position.length*2/3);
@@ -28,6 +28,8 @@ test('original Sentinel front panels separate without losing the original textur
   for(let i=0;i<m.position.length;i+=9)total+=area(m.position.slice(i,i+3),m.position.slice(i+3,i+6),m.position.slice(i+6,i+9));
  }
  assert(Math.abs(total-original)<1e-4,'clipping preserves triangle surface area when doors are shut');
+ assert(parts.rear.position.length>900);
+ assert(parts.rear.position.filter((_,i)=>i%3===0).every(x=>x<=-.64+1e-6));
  for(const [panel,side] of [[parts.left,1],[parts.right,-1]]){
   assert(panel.position.filter((_,i)=>i%3===0).every(x=>x*side>=.64-1e-6));
   const rearZ=Math.min(...panel.position.filter((_,i)=>i%3===2));

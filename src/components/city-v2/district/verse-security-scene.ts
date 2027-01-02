@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
-import {splitSentinelBody,SENTINEL_HINGE,SENTINEL_DOOR_ANGLE,type DoorVertex,type DoorMeshPart} from '../../../lib/troo-world/verse-sentinel-door-mesh';
+import {splitSentinelBody,SENTINEL_HINGE,SENTINEL_REAR_HINGE,SENTINEL_DOOR_ANGLE,type DoorVertex,type DoorMeshPart} from '../../../lib/troo-world/verse-sentinel-door-mesh';
 import {sentinelTransfer} from '../../../lib/troo-world/verse-sentinel-transfer';
 import {securityOccupied,type SecurityDispatch} from '../../../lib/troo-world/verse-security-dispatch';
 import type {
@@ -321,8 +321,8 @@ function articulateSentinelFrontDoors(car:THREE.Object3D){
  const vertex=(i:number):DoorVertex=>({position:[p.getX(i),p.getY(i),p.getZ(i)],normal:[n.getX(i),n.getY(i),n.getZ(i)],uv:[uv.getX(i),uv.getY(i)]});
  const triangles:DoorVertex[][]=[];
  for(let i=0;i<idx.count;i+=3)triangles.push([vertex(idx.getX(i)),vertex(idx.getX(i+1)),vertex(idx.getX(i+2))]);
- const {body,left,right}=splitSentinelBody(triangles);
- if(left.position.length<900||right.position.length<900)throw Error('Sentinel door panel split incomplete');
+ const {body,left,right,rear}=splitSentinelBody(triangles,true);
+ if(!rear||left.position.length<900||right.position.length<900||rear.position.length<900)throw Error('Sentinel door panel split incomplete');
  function geometry(part:DoorMeshPart){
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.Float32BufferAttribute(part.position,3));
@@ -330,11 +330,12 @@ function articulateSentinelFrontDoors(car:THREE.Object3D){
   g.setAttribute('uv',new THREE.Float32BufferAttribute(part.uv,2));
   g.computeBoundingSphere();return g;
  }
- const doors=[left,right].map((part,i)=>{
+ const doors=[left,right,rear].map((part,i)=>{
   const side=i===0?1:-1;
+  const pivot=i===2?SENTINEL_REAR_HINGE:SENTINEL_HINGE;
   const hinge=new THREE.Group();
-  hinge.name=i===0?'Sentinel_DriverDoorHinge':'Sentinel_PassengerDoorHinge';
-  hinge.position.set(side*SENTINEL_HINGE.x,SENTINEL_HINGE.y,SENTINEL_HINGE.z);
+  hinge.name=i===0?'Sentinel_DriverDoorHinge':i===1?'Sentinel_PassengerDoorHinge':'Sentinel_RearPassengerDoorHinge';
+  hinge.position.set(side*pivot.x,pivot.y,pivot.z);
   const panel=geometry(part);
   panel.translate(-hinge.position.x,-hinge.position.y,-hinge.position.z);
   const door=new THREE.Mesh(panel,mesh.material);door.name=hinge.name+'_panel';
@@ -359,7 +360,7 @@ export async function attachSecurityScene(scene:THREE.Scene,signal:AbortSignal){
   const wheels=wheelNames.map(id=>car.scene.getObjectByName('Wheel_'+id));
   const pivots=wheelNames.map(id=>car.scene.getObjectByName('Steer_'+id));
   if(wheels.some(w=>!w)||pivots.some(w=>!w)||
-    !car.scene.getObjectByName('Seat_FL')||!car.scene.getObjectByName('Seat_FR'))
+    !car.scene.getObjectByName('Seat_FL')||!car.scene.getObjectByName('Seat_FR')||!car.scene.getObjectByName('Seat_RR'))
    throw Error('Sentinel wheel or seat rig incomplete.');
   if(signal.aborted)throw Error('Security scene loading cancelled.');
   scene.add(ace.root,brent.root,vehicle);
@@ -375,7 +376,9 @@ export async function attachSecurityScene(scene:THREE.Scene,signal:AbortSignal){
     pivots.forEach((w,i)=>{if(w)w.rotation.y=i<2?car.steer:0;});
     const entering=state.phase==='entering',exiting=state.phase==='exiting'||state.phase==='unloading';
     const transfer=entering||exiting?sentinelTransfer(state.elapsed,entering):null;
-    doors.forEach((hinge,i)=>{hinge.rotation.y=(i===0?-1:1)*SENTINEL_DOOR_ANGLE*(transfer?.door??0);});
+    doors.slice(0,2).forEach((hinge,i)=>{hinge.rotation.y=(i===0?-1:1)*SENTINEL_DOOR_ANGLE*(transfer?.door??0);});
+    const rearTransfer=state.phase==='ride-board'||state.phase==='ride-exit'?sentinelTransfer(state.elapsed,state.phase==='ride-board'):null;
+    doors[2].rotation.y=SENTINEL_DOOR_ANGLE*(rearTransfer?.door??0);
     for(const [id,guard,side] of [['ace',ace,1],['brent',passenger,-1]] as const){
      const x=side*.47,z=.15,c=Math.cos(car.yaw),s=Math.sin(car.yaw);
      const seat={x:car.x+x*c+z*s,z:car.z-x*s+z*c};

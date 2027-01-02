@@ -9,6 +9,8 @@ const EPS=1e-7;
 // and central cabin shell in the stationary body.
 const convex=[[-.13,.61],[1.02,.61],[1.14,1.46],[.43,1.995],[-.09,1.995]] as const;
 export const SENTINEL_HINGE={x:.94,y:0,z:1.10} as const;
+export const SENTINEL_REAR_HINGE={x:.94,y:0,z:-.13} as const;
+const rearConvex=[[-1.48,.61],[-.13,.61],[-.09,1.995],[-1.12,1.93],[-1.48,1.46]] as const;
 export const SENTINEL_DOOR_ANGLE=1.13;
 const part=():DoorMeshPart=>({position:[],normal:[],uv:[]});
 function interpolate(a:DoorVertex,b:DoorVertex,t:number):DoorVertex{
@@ -28,10 +30,10 @@ function split(polygon:DoorVertex[],plane:Plane):[DoorVertex[],DoorVertex[]]{
  }
  return [inside,outside];
 }
-function planes(side:number):Plane[]{
+function planes(side:number,outline:readonly (readonly [number,number])[]=convex):Plane[]{
  const p:Plane[]=[v=>side*v.position[0]-.64];
- for(let i=0;i<convex.length;i++){
-  const a=convex[i],b=convex[(i+1)%convex.length];
+ for(let i=0;i<outline.length;i++){
+  const a=outline[i],b=outline[(i+1)%outline.length];
   // CCW outline in (z,y) coordinates.
   p.push(v=>(b[0]-a[0])*(v.position[1]-a[1])-(b[1]-a[1])*(v.position[2]-a[0]));
  }
@@ -81,8 +83,8 @@ function mirrorComponents(triangles:DoorVertex[][]){
  }
  return triangles.map((_,i)=>mirrors.get(find(i))??0);
 }
-export function splitSentinelBody(triangles:DoorVertex[][]){
- const body=part(),left=part(),right=part(),lp=planes(1),rp=planes(-1);
+export function splitSentinelBody(triangles:DoorVertex[][],includeRear=false){
+ const body=part(),left=part(),right=part(),rear=part(),lp=planes(1),rp=planes(-1),rearPlanes=planes(-1,rearConvex);
  const mirrors=mirrorComponents(triangles);
  for(let i=0;i<triangles.length;i++){
   const triangle=triangles[i];
@@ -90,8 +92,12 @@ export function splitSentinelBody(triangles:DoorVertex[][]){
   const [l,out]=isolate(triangle,lp);emit(left,l);
   for(const poly of out){
    const [r,remaining]=isolate(poly,rp);emit(right,r);
-   for(const piece of remaining)emit(body,piece);
+   for(const piece of remaining){
+    if(!includeRear){emit(body,piece);continue;}
+    const [rearPanel,rest]=isolate(piece,rearPlanes);emit(rear,rearPanel);
+    for(const rem of rest)emit(body,rem);
+   }
   }
  }
- return {body,left,right};
+ return includeRear?{body,left,right,rear}:{body,left,right};
 }

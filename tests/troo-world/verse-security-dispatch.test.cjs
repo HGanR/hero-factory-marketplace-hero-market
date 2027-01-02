@@ -72,3 +72,60 @@ test('outward door sweep is blocked even if outside boarding positions remain cl
  assert(d.securityDoorSolids(base).length>0);
  assert.equal(d.securityDoorSolids({...base,phase:'outbound'}).length,0);
 });
+
+test('standby security faces garage street rather than the parked SUV heading',()=>{
+ const s=d.createSecurityDispatch(layout,solids);
+ assert.equal(s.escort.ace.yaw,g.TROO_GARAGE_SITE.yaw);
+ assert.equal(s.escort.brent.yaw,g.TROO_GARAGE_SITE.yaw);
+ assert.notEqual(s.car.yaw,s.escort.ace.yaw);
+});
+
+test('active escort reboards and follows an Imperial, then resumes foot escort',()=>{
+ let s=d.summonSecurity(d.createSecurityDispatch(layout,solids),auth,visitor);
+ for(let i=0;i<1600&&s.escort.phase!=='escorting';i++)s=d.stepSecurityDispatch(s,visitor,.1,layout,solids);
+ assert.equal(s.phase,'escorting');
+ const request=s.requestId,lead={x:42,z:75,yaw:0,speed:0,steer:0};
+ let phases=new Set(),moved=0;
+ for(let i=0;i<1500;i++){
+  const before=s;
+  if(i>100&&i<240){lead.z+=.12;lead.speed=1.2;}else lead.speed=0;
+  const obs=[...solids,vehicleFootprint(lead)];
+  s=d.stepSecurityDispatch(s,{...lead,grounded:false},.1,layout,obs,lead);
+  phases.add(s.phase);moved+=dist(before.car,s.car);
+  assert(dist(before.car,s.car)<=.56);
+  assert.equal(s.requestId,request);
+  if(s.phase==='convoy'&&i>240&&dist(s.car,lead)<14&&Math.abs(s.car.speed)<.01)break;
+ }
+ assert(phases.has('boarding')&&phases.has('entering')&&phases.has('convoy'));
+ assert(moved>15);assert(dist(s.car,lead)<16);
+ const pedestrian={x:34,z:lead.z,yaw:0,grounded:true};
+ for(let i=0;i<1600;i++){
+  s=d.stepSecurityDispatch(s,pedestrian,.1,layout,[...solids,vehicleFootprint(lead)]);
+  if(s.phase==='escorting'&&s.escort.phase==='escorting')break;
+ }
+ assert.equal(s.phase,'escorting');assert.equal(s.escort.phase,'escorting');assert.equal(s.requestId,request);
+});
+
+test('approved member enters actual rear door, Ace drives, early exit brakes, foot escort resumes',()=>{
+ let s=d.createSecurityDispatch(layout,solids);
+ let v={...d.sentinelRearBoardingPoint(s.car,layout,solids),yaw:0,grounded:true};
+ assert(d.canBoardSentinel(s,v,layout,solids));
+ assert.equal(d.requestSentinelRide(s,false,v,layout,solids),s);
+ s=d.requestSentinelRide(s,true,v,layout,solids);
+ const session=s.requestId;
+ const phases=new Set();
+ for(let i=0;i<500;i++){s=d.stepSecurityDispatch(s,v,.1,layout,solids);phases.add(s.phase);if(s.phase==='ride-ready')break;}
+ assert(phases.has('entering')&&phases.has('ride-board'));assert.equal(s.phase,'ride-ready');assert(d.securityOccupied(s));
+ const target={x:42,z:90};s=d.chooseSentinelDestination(s,target,layout,solids);assert.equal(s.phase,'ride-driving');
+ let traveled=0,requested=false;
+ for(let i=0;i<1500;i++){
+  const old=s;
+  s=d.stepSecurityDispatch(s,v,.1,layout,solids);
+  traveled+=dist(old.car,s.car);assert(dist(old.car,s.car)<=.56);
+  if(!requested&&traveled>32){s=d.requestSentinelExit(s,layout,solids);requested=true;}
+  if(old.phase==='ride-exit'&&s.phase==='exiting')v={...old.ride.point,yaw:0,grounded:true};
+  if(s.phase==='escorting'&&s.escort.phase==='escorting')break;
+ }
+ assert(requested);assert.equal(s.phase,'escorting');assert.equal(s.escort.phase,'escorting');
+ assert.equal(s.requestId,session);assert.equal(s.ride,undefined);assert(traveled>32);
+});

@@ -139,7 +139,7 @@ export function planPreciseManeuver(
 
 export type AutoProgress={index:number;offset:number;speed:number;remaining:number;status:'driving'|'arrived'|'blocked'};
 export const startAutoDrive=(plan:AutoPlan):AutoProgress=>({index:0,offset:0,speed:0,remaining:plan.distance,status:plan.segments.length?'driving':'arrived'});
-export function stepAutoDrive(car:VehicleState,plan:AutoPlan,state:AutoProgress,dt:number,obstacles:readonly Rect[]=[],extraRoads:readonly Rect[]=[]):{car:VehicleState;state:AutoProgress}{
+export function stepAutoDrive(car:VehicleState,plan:AutoPlan,state:AutoProgress,dt:number,obstacles:readonly Rect[]=[],extraRoads:readonly Rect[]=[],speedLimit=Infinity):{car:VehicleState;state:AutoProgress}{
  if(state.status!=='driving'||!Number.isFinite(dt)||dt<=0||dt>.1)return{car,state};
  let {index,offset,speed,remaining}=state;const current=plan.segments[index];if(!current)return{car:{...car,speed:0,steer:0},state:{...state,speed:0,status:'arrived'}};
  const expected=advance(current.start,current.direction*offset,current.curvature);
@@ -153,7 +153,7 @@ export function stepAutoDrive(car:VehicleState,plan:AutoPlan,state:AutoProgress,
  );
  const normalCap=current.direction<0?1.7:Math.abs(current.curvature)>.14?2.5:5.5;
  const cap=onExtraRoad?Math.min(normalCap,2.2352):normalCap;
- const target=Math.min(cap,Math.max(.4,Math.sqrt(2*3*Math.min(untilChange,remaining))));
+ const target=Math.min(cap,Math.max(0,speedLimit),Math.max(.4,Math.sqrt(2*3*Math.min(untilChange,remaining))));
  speed=clamp(target,speed-3.8*dt,speed+2.3*dt);
  let delta=Math.min(speed*dt,current.length-offset),pose=advance(current.start,current.direction*(offset+delta),current.curvature);
  if(!segment(expected,delta,current.direction,current.curvature,obstacles,extraRoads))return{car:{...car,speed:0,steer:0},state:{...state,speed:0,status:'blocked'}};
