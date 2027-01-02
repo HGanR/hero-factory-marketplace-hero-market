@@ -8,6 +8,8 @@ import {loadPlayerAvatar} from './verse-player-avatar';
 import {attachSecurityScene} from './verse-security-scene';
 import {
  createSecurityEscort,
+ beginSecurityEscort,
+ dismissSecurityEscort,
  type SecurityEscort
 } from '../../../lib/troo-world/verse-security-escort';
 import {
@@ -481,6 +483,9 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    ReturnType<typeof attachSecurityScene>
   >|undefined;
   let securityEscort:SecurityEscort|null=null;
+  let securityPending=false;
+  let securityRequest=0;
+
 
   let garageScene:GarageScene|null=null;
   let autoPlan:AutoPlan|null=null,autoProgress:AutoProgress|null=null,autoRequest=0,autoPreparing=false,currentRoute:GPSRoute|null=null;
@@ -639,6 +644,9 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   let watchProgress=0,watchClosing=false;
 
   const closeWatchImmediately=()=>{
+   securityRequest++;
+   securityPending=false;
+
    if(!watchActiveRef.current)return;
 
    watchActiveRef.current=false;
@@ -656,6 +664,9 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   watchReset.current=closeWatchImmediately;
 
   const retractWatch=()=>{
+   securityRequest++;
+   securityPending=false;
+
    if(!watchActiveRef.current)return;
    watchClosing=true;
    keys.clear();
@@ -834,6 +845,98 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
     if(!disposed&&request===chauffeurRequest){
      cancelChauffeur('Chauffeur request could not be completed.');
     }
+   });
+  };
+
+  const securityVisitor=()=>({
+   x:position.x,
+   z:position.z,
+   yaw:yaw+Math.PI,
+   grounded:!pedestrianAirborne&&
+    !walkingRoof&&!inVehicle&&!inFlight&&!entering
+  });
+
+  const securityWatchAvailable=()=>Boolean(
+   canDrive&&securityScene&&securityEscort&&
+   canUseWatch()&&!walkingRoof&&!securityPending
+  );
+
+  const securityWatchAction=()=>{
+   if(!securityWatchAvailable()||!securityEscort)
+    return 'hidden' as const;
+
+   if(securityEscort.phase==='standby')
+    return 'summon' as const;
+
+   if(securityEscort.phase==='approaching'||
+      securityEscort.phase==='escorting')
+    return 'dismiss' as const;
+
+   return 'hidden' as const;
+  };
+
+  const securityFromWatch=(
+   action:'summon'|'dismiss'
+  )=>{
+   if(!watchActiveRef.current||
+      watchClosing||watchProgress<1||
+      securityWatchAction()!==action||
+      !securityEscort)return;
+
+   const request=++securityRequest;
+   const session=securityEscort.requestId;
+
+   securityPending=true;
+   keys.clear();
+   dirty=true;
+
+   void confirmOperation().then(approved=>{
+    if(disposed||request!==securityRequest)return;
+
+    securityPending=false;
+    dirty=true;
+
+    if(!approved||
+       !watchActiveRef.current||
+       watchClosing||watchProgress<1||
+       !securityWatchAvailable()||
+       !securityEscort||
+       securityEscort.requestId!==session)
+     return;
+
+    if(securityWatchAction()!==action)return;
+
+    const auth={
+     source:'watch' as const,
+     approvedMember:true,
+     assetsReady:Boolean(securityScene),
+     onFoot:securityVisitor().grounded
+    };
+
+    const previous=securityEscort;
+
+    securityEscort=action==='summon'
+     ?beginSecurityEscort(
+       previous,auth,securityVisitor()
+      )
+     :dismissSecurityEscort(
+       previous,auth,session
+      );
+
+    if(securityEscort!==previous){
+     lastAccessCheck=performance.now();
+     retractWatch();
+    }
+
+   }).catch(error=>{
+    if(disposed||request!==securityRequest)return;
+
+    securityPending=false;
+    dirty=true;
+
+    console.warn(
+     'TROO Security authorization failed:',error
+    );
    });
   };
 
@@ -1127,6 +1230,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    else {camera.position.set(position.x,EYE_HEIGHT+walkingElevation(position),position.z);camera.rotation.set(pitch,yaw,0,'YXZ');}
    if(watchActiveRef.current&&avatar&&hologram){
     hologram.setSummonAvailable(canSummonImperial());
+    hologram.setSecurityAction(securityWatchAction());
     hologram.update(
      avatar.watchOrigin(),
      camera,
@@ -1337,6 +1441,10 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
      const action=hologram?.hit(ray);
 
      if(action==='summon-imperial')summonImperialFromWatch();
+     else if(action==='summon-security')
+      securityFromWatch('summon');
+     else if(action==='dismiss-security')
+      securityFromWatch('dismiss');
      else if(action==='dashboard')openDashboardFromWatch();
      else if(action==='close')retractWatch();
     }
