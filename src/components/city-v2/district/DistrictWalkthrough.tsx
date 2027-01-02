@@ -537,7 +537,17 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    ];
   };
 
-  const memberRoadObstacles=()=>[
+  const securityActorSolids=()=>{
+   if(!securityScene||!securityEscort)return [];
+
+   return [
+    actorRect(securityEscort.ace),
+    actorRect(securityEscort.brent)
+   ];
+  };
+
+  const memberRoadObstacles=(includeSecurity=true)=>[
+   ...(includeSecurity?securityActorSolids():[]),
    ...(garageScene?GARAGE_WALLS:[]),
    ...helicopterGroundSolid(helicopter),
    ...patrolSolids(),
@@ -545,6 +555,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   ];
 
   const patrolObstacles=()=>[
+   ...securityActorSolids(),
    ...chauffeurActorSolids(),
    ...(garageScene?[GARAGE_BOUNDS]:[]),
    vehicleFootprint(vehicle),
@@ -565,10 +576,10 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
     })]:[];
   };
 
-  const walkSolids=()=>[
+  const walkSolids=(includeSecurity=true)=>[
    ...chauffeurActorSolids(),
    ...walkingSolidsWithVehicle(vehicle,layout),
-   ...memberRoadObstacles()
+   ...memberRoadObstacles(includeSecurity)
   ];
   const securityPostPair=()=>{
    if(!garageScene)return null;
@@ -687,6 +698,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    ?vehicle:parkedMemberCars.imperial;
 
   const chauffeurObstacles=()=>[
+   ...securityActorSolids(),
    ...(garageScene?GARAGE_WALLS:[]),
    ...helicopterGroundSolid(helicopter),
    ...patrolSolids(),
@@ -948,7 +960,9 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
 
    try{
     const previous=securityEscort;
-    const solids=walkSolids();
+
+    // Guard separation is handled by the escort controller.
+    const solids=walkSolids(false);
 
     securityEscort=stepSecurityEscort(
      previous,
@@ -1529,11 +1543,36 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    if(document.hidden){lastRender=time;return;}
    if((inVehicle||inFlight||Boolean(
     chauffeurDispatch&&chauffeurDispatch.lifecycle.phase!=='blocked'
+   )||Boolean(
+    securityEscort&&(
+     securityEscort.phase==='approaching'||
+     securityEscort.phase==='escorting'
+    )
    ))&&!checkingAccess&&time-lastAccessCheck>=30000){
     const checkedChauffeur=chauffeurDispatch?.lifecycle.request;
+    const checkedSecurity=securityEscort?.requestId;
     checkingAccess=true;lastAccessCheck=time;
     void confirmOperation().then(ok=>{
      if(disposed||ok)return;
+
+     if(securityEscort&&
+        securityEscort.requestId===checkedSecurity&&
+        (securityEscort.phase==='approaching'||
+         securityEscort.phase==='escorting')){
+      securityRequest++;
+      securityPending=false;
+
+      securityEscort={
+       ...securityEscort,
+       phase:'returning'
+      };
+
+      dirty=true;
+
+      console.warn(
+       'TROO Security: membership verification failed. Returning to posts.'
+      );
+     }
 
      if(chauffeurDispatch&&
         chauffeurDispatch.lifecycle.request===checkedChauffeur){
