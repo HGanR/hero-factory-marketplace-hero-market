@@ -50,7 +50,117 @@ function hologramLabel(
   return {mesh,texture,material};
 }
 
-export function createWatchHologram(){
+type WatchOverlayOptions={
+  host:HTMLElement;
+  onAction:(action:WatchAction)=>void;
+};
+
+/** Native-resolution interface, independent of the world framebuffer.
+ * Its anchor follows the actual wrist projection in screen space. */
+function createWatchOverlay({host,onAction}:WatchOverlayOptions){
+  const panel=document.createElement('div');
+  panel.className='troo-watch-projection';
+  panel.setAttribute('role','group');
+  panel.setAttribute('aria-label','TROO-VERSE smartwatch');
+  panel.hidden=true;
+  const style=document.createElement('style');
+  style.textContent=`
+    .troo-watch-projection{position:absolute;z-index:15;box-sizing:border-box;
+      width:min(352px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;
+      padding:14px;transform:translate(-50%,-50%);border:1px solid #67e8f9;
+      border-radius:14px;color:#f0fdff;background:linear-gradient(145deg,#10283cf5,#071321fa 72%);
+      box-shadow:0 0 0 1px #22d3ee44,0 0 24px #22d3ee55,inset 0 0 18px #22d3ee16;
+      font:600 16px/1.3 system-ui,sans-serif;isolation:isolate;touch-action:manipulation}
+    .troo-watch-projection[hidden],.troo-watch-projection button[hidden]{display:none!important}
+    .troo-watch-projection .troo-watch-heading{display:flex;align-items:center;justify-content:space-between;
+      margin:0 0 12px;font-size:16px;letter-spacing:.12em;font-weight:800;color:#a5f3fc;
+      text-shadow:0 0 10px #22d3ee88}
+    .troo-watch-projection .troo-watch-actions{display:grid;gap:8px}
+    .troo-watch-projection button{appearance:none;display:block;width:100%;min-height:44px;
+      border:1px solid var(--watch-accent);border-radius:8px;background:linear-gradient(110deg,#122c43,#0b1528);
+      color:#f0fdff;font:700 16px/1.25 system-ui,sans-serif;letter-spacing:.015em;
+      padding:10px 12px;text-align:center;cursor:pointer;box-shadow:inset 0 0 10px #22d3ee12;
+      transition:background .15s ease,box-shadow .15s ease}
+    .troo-watch-projection button:hover,.troo-watch-projection button:focus-visible{
+      background:#173c50;box-shadow:0 0 12px var(--watch-accent);outline:2px solid #d9faff;outline-offset:2px}
+    .troo-watch-projection button:disabled{cursor:default;opacity:.7}
+    .troo-watch-projection button[data-watch-action="close"]{min-height:36px;font-size:14px;
+      background:#0b1929;color:#c7dbe9;border-color:#52778e}
+    @media(max-width:480px){.troo-watch-projection{padding:12px}.troo-watch-projection button{font-size:15px}}
+    @media(prefers-reduced-motion:reduce){.troo-watch-projection button{transition:none}}
+  `;
+  panel.appendChild(style);
+  const title=document.createElement('div');
+  title.className='troo-watch-heading';
+  title.textContent='TROO-VERSE';
+  panel.appendChild(title);
+  const actions=document.createElement('div');
+  actions.className='troo-watch-actions';
+  panel.appendChild(actions);
+  const definitions:[WatchAction,string,string][]=[
+    ['dashboard','Dashboard','#67e8f9'],
+    ['summon-imperial','Summon Imperial','#22d3ee'],
+    ['summon-security','Summon Security','#c4b5fd'],
+    ['dismiss-security','Dismiss Security','#fbbf24'],
+    ['close','Close','#67e8f9']
+  ];
+  const buttons=new Map<WatchAction,HTMLButtonElement>();
+  let active=false,ready=false;
+  let imperial=false,security:WatchSecurityAction='hidden';
+  for(const [action,label,accent] of definitions){
+    const button=document.createElement('button');
+    button.type='button';
+    button.dataset.watchAction=action;
+    button.textContent=label;
+    button.style.setProperty('--watch-accent',accent);
+    button.addEventListener('click',()=>{
+      if(!active||!ready||button.hidden||button.disabled)return;
+      onAction(action);
+    });
+    actions.appendChild(button);
+    buttons.set(action,button);
+  }
+  host.appendChild(panel);
+  const projected=new THREE.Vector3();
+  function sync(){
+    for(const [action,button] of buttons){
+      button.hidden=action==='summon-imperial'?!imperial:
+        action==='summon-security'?security!=='summon':
+        action==='dismiss-security'?security!=='dismiss':false;
+      button.disabled=!ready;
+    }
+  }
+  sync();
+  return {
+    availability(nextImperial:boolean,nextSecurity:WatchSecurityAction){
+      if(imperial===nextImperial&&security===nextSecurity)return;
+      imperial=nextImperial;security=nextSecurity;sync();
+    },
+    update(anchor:THREE.Vector3,camera:THREE.Camera,reveal:number,canSelect:boolean){
+      camera.updateMatrixWorld(true);
+      projected.copy(anchor).project(camera);
+      const w=host.clientWidth,h=host.clientHeight;
+      if(w<=0||h<=0||![projected.x,projected.y,projected.z].every(Number.isFinite)||
+         projected.z < -1||projected.z > 1){
+        this.hide();return;
+      }
+      active=true;panel.hidden=false;
+      if(ready!==canSelect){ready=canSelect;sync();}
+      panel.style.opacity=String(reveal);
+      const halfW=panel.offsetWidth/2,halfH=panel.offsetHeight/2;
+      const clamp=(v:number,half:number,extent:number)=>
+        half+12>=extent/2?extent/2:Math.max(half+12,Math.min(extent-half-12,v));
+      panel.style.left=clamp((projected.x*.5+.5)*w,halfW,w)+'px';
+      panel.style.top=clamp((-.5*projected.y+.5)*h,halfH,h)+'px';
+    },
+    hide(){
+      active=false;ready=false;panel.hidden=true;sync();
+    },
+    dispose(){active=false;ready=false;panel.remove();}
+  };
+}
+
+export function createWatchHologram(options?:WatchOverlayOptions){
   const root=new THREE.Group();
   root.name='TROO-VERSE wrist hologram';
   root.visible=false;
@@ -167,6 +277,14 @@ export function createWatchHologram(){
   let ready=false;
   let summonAvailable=false;
   let securityAction:WatchSecurityAction='hidden';
+  const overlay=options?createWatchOverlay(options):undefined;
+  // Keep the physical wrist beam; the readable display is a native DOM layer.
+  if(overlay){
+    glassMaterial.visible=false;
+    edgeMaterial.visible=false;
+    for(const label of [title,dashboard,summon,securitySummon,securityDismiss,close])
+      label.material.visible=false;
+  }
 
   function layoutActions(){
     const securityVisible=securityAction!=='hidden';
@@ -204,6 +322,7 @@ export function createWatchHologram(){
       close.mesh.scale.y=summonAvailable?.78:1;
     }
 
+    overlay?.availability(summonAvailable,securityAction);
     root.updateMatrixWorld(true);
   }
 
@@ -223,6 +342,7 @@ export function createWatchHologram(){
   function hide(){
     ready=false;
     root.visible=false;
+    overlay?.hide();
   }
 
   function update(
@@ -284,10 +404,11 @@ export function createWatchHologram(){
 
     beamPoints.setXYZ(1,0,-.425,0);
     beamPoints.needsUpdate=true;
+    overlay?.update(root.position,camera,reveal,ready);
   }
 
   function hit(raycaster:THREE.Raycaster):WatchAction|null{
-    if(!root.visible||!ready)return null;
+    if(overlay||!root.visible||!ready)return null;
 
     const result=raycaster.intersectObjects(
       [
@@ -319,6 +440,7 @@ export function createWatchHologram(){
 
   function dispose(){
     hide();
+    overlay?.dispose();
 
     glass.geometry.dispose();
     glassMaterial.dispose();
@@ -349,3 +471,4 @@ export function createWatchHologram(){
     dispose
   };
 }
+

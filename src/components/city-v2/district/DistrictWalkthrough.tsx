@@ -1256,6 +1256,9 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    }else if(modeRef.current==='orbit'){const horiz=orbit.radius*Math.cos(orbit.elevation);camera.position.set(orbit.x+Math.sin(orbit.yaw)*horiz,orbit.radius*Math.sin(orbit.elevation),orbit.z+Math.cos(orbit.yaw)*horiz);camera.lookAt(orbit.x,4,orbit.z);}
    else if(modeRef.current==='third'){const p=followPose(position,yaw,pitch,canWalk,p=>walkingElevation(p)+pedestrian.height);camera.position.set(p.x,p.y,p.z);camera.lookAt(p.targetX,p.targetY,p.targetZ);}
    else {camera.position.set(position.x,EYE_HEIGHT+walkingElevation(position),position.z);camera.rotation.set(pitch,yaw,0,'YXZ');}
+   if(visual.current.freeLook&&(inFlight||inVehicle)){camera.rotateY(lookYaw);camera.rotateX(lookPitch);}
+   // Slightly wider cockpit framing keeps the steering rim and GPS in view without moving the driver eye.
+   const desiredFov=inVehicle&&cockpitRef.current?(camera.aspect<1?80:72):(camera.aspect<1?75:64);if(camera.fov!==desiredFov){camera.fov=desiredFov;camera.updateProjectionMatrix();}
    if(watchActiveRef.current&&avatar&&hologram){
     hologram.setSummonAvailable(canSummonImperial());
     hologram.setSecurityAction(securityWatchAction());
@@ -1265,9 +1268,6 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
      Math.max(0,(watchProgress-.55)/.45)
     );
    }
-   if(visual.current.freeLook&&(inFlight||inVehicle)){camera.rotateY(lookYaw);camera.rotateX(lookPitch);}
-   // Slightly wider cockpit framing keeps the steering rim and GPS in view without moving the driver eye.
-   const desiredFov=inVehicle&&cockpitRef.current?(camera.aspect<1?80:72):(camera.aspect<1?75:64);if(camera.fov!==desiredFov){camera.fov=desiredFov;camera.updateProjectionMatrix();}
    renderer.toneMappingExposure=(1.06+.16*(1-daylight))*visual.current.brightness/100;
    const lightingTransition=expansion?.updateView(inFlight?helicopter.x:inVehicle?vehicle.x:position.x,inFlight?helicopter.z:inVehicle?vehicle.z:position.z,inFlight&&helicopter.altitude>=CRUISE_CLEARANCE||!inFlight&&!inVehicle&&modeRef.current==='orbit');if(horizon&&scene.fog){scene.fog.color.copy(horizon);if(scene.fog instanceof THREE.Fog){const wide=inFlight&&helicopter.altitude>=CRUISE_CLEARANCE||!inFlight&&!inVehicle&&modeRef.current==='orbit',f=visual.current.fogDensity;scene.fog.near=f===0?950:Math.max(24,(wide?260:118)+(35-f)*2);scene.fog.far=f===0?1000:Math.max(scene.fog.near+40,(wide?700:220)+(35-f)*4);}}
    const anchor=inFlight?helicopter:inVehicle?vehicle:position,overview=inFlight&&helicopter.altitude>=CRUISE_CLEARANCE||!inFlight&&!inVehicle&&modeRef.current==='orbit';
@@ -1370,6 +1370,16 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    engine=createVerseGraphics(renderer,scene,camera,message=>{if(!disposed)setGraphicsNotice(message);});
    renderer.domElement.style.cssText='display:block;width:100%;height:100%;touch-action:none;outline:none';renderer.domElement.tabIndex=0;renderer.domElement.setAttribute('aria-label','Troo-Verse city camera view');host.appendChild(renderer.domElement);
   }catch(e){fail(e instanceof Error?'Could not load the city: '+e.message:'Could not load the city safely.',true);return;}
+  const dispatchWatchAction=(action:import('./verse-watch-hologram').WatchAction|null)=>{
+   if(disposed||!watchActiveRef.current||watchClosing||watchProgress<1||!canUseWatch())return;
+     if(action==='summon-imperial')summonImperialFromWatch();
+     else if(action==='summon-security')
+      securityFromWatch('summon');
+     else if(action==='dismiss-security')
+      securityFromWatch('dismiss');
+     else if(action==='dashboard')openDashboardFromWatch();
+     else if(action==='close')retractWatch();
+  };
   const canvas=renderer!.domElement;wake.current=()=>{dirty=true;drag=false;pointerId=-1;canvas.focus({preventScroll:true});};
   watchToggle.current=()=>{
    if(chauffeurPending){
@@ -1384,7 +1394,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
 
    try{
     if(!hologram){
-     hologram=createWatchHologram();
+     hologram=createWatchHologram({host,onAction:dispatchWatchAction});
      scene.add(hologram.root);
     }
    }catch{
@@ -1468,13 +1478,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
     if(!watchClosing&&watchProgress>=1){
      const action=hologram?.hit(ray);
 
-     if(action==='summon-imperial')summonImperialFromWatch();
-     else if(action==='summon-security')
-      securityFromWatch('summon');
-     else if(action==='dismiss-security')
-      securityFromWatch('dismiss');
-     else if(action==='dashboard')openDashboardFromWatch();
-     else if(action==='close')retractWatch();
+     dispatchWatchAction(action??null);
     }
 
     return;
@@ -2467,7 +2471,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   {!running&&!autoEnter&&<VerseGraphicsPanel value={graphics} onChange={setQuality} brightness={brightness} fogDensity={fogDensity} onBrightness={v=>{setBrightness(v);visual.current.brightness=v;invalidate.current();}} onFog={v=>{setFogDensity(v);visual.current.fogDensity=v;invalidate.current();}} notice={graphicsNotice}/>}
   {!running&&!autoEnter&&<button className={btn} onClick={openNavigation}>Open city / world map</button>}
   <div className={(running&&expanded?"fixed inset-0 z-[90]":"relative rounded-2xl border border-cyan-900/80")+" overflow-hidden bg-[#0e1c26] shadow-2xl"}>
-   <div ref={viewport} className={running?(expanded?'h-[100dvh] w-full':'h-[72svh] min-h-[340px] sm:h-[min(82vh,900px)] w-full'):'hidden'}/>
+   <div ref={viewport} className={running?(expanded?'relative h-[100dvh] w-full':'relative h-[72svh] min-h-[340px] sm:h-[min(82vh,900px)] w-full'):'hidden'}/>
    {entryPending&&!running&&<div role="status" className="flex min-h-[72svh] flex-col items-center justify-center gap-3 p-6 text-center"><span className="h-9 w-9 animate-spin rounded-full border-2 border-cyan-900 border-t-cyan-300"/><strong className="text-lg text-cyan-100">Entering TROO-VERSE…</strong></div>}
     {autoEnter&&!entryPending&&!running&&<div className="flex min-h-[60svh] flex-col items-center justify-center gap-4 p-6 text-center">
      <h2 className="text-xl font-semibold text-cyan-100">TROO-VERSE</h2>

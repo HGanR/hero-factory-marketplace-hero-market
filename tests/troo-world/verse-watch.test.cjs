@@ -256,3 +256,62 @@ test('hologram projection follows moving wrist',()=>{
   assert.ok(h.root.position.y>before.y+.29);
  });
 });
+
+
+test('native wrist panel preserves action visibility, readiness and viewport bounds',()=>{
+ const previous=global.document;
+ const clicked=[];
+ function element(tag){
+  return {tag,children:[],style:{setProperty(){}},dataset:{},hidden:false,disabled:false,
+   offsetWidth:320,offsetHeight:260,clientWidth:360,clientHeight:420,
+   setAttribute(){},appendChild(child){child.parent=this;this.children.push(child);},
+   addEventListener(event,callback){this[event]=callback;},
+   remove(){this.parent.children=this.parent.children.filter(x=>x!==this);},
+   getContext(){return {clearRect(){},fillRect(){},strokeRect(){},fillText(){}};}
+  };
+ }
+ global.document={createElement:element};
+ const host=element('host');
+ let h;
+ try{
+  h=createWatchHologram({host,onAction:action=>clicked.push(action)});
+  const panel=host.children[0];
+  const actions=panel.children[2].children;
+  const button=action=>actions.find(b=>b.dataset.watchAction===action);
+  const c=camera();
+  assert.equal(panel.hidden,true);
+  h.setSummonAvailable(true);
+  h.setSecurityAction('summon');
+  h.update(new THREE.Vector3(0,1.2,0),c,.5);
+  assert.equal(panel.hidden,false);
+  button('summon-security').click();
+  assert.deepEqual(clicked,[]);
+  h.update(new THREE.Vector3(0,1.2,0),c,1);
+  assert.equal(button('summon-imperial').hidden,false);
+  assert.equal(button('summon-security').hidden,false);
+  assert.equal(button('dismiss-security').hidden,true);
+  button('summon-security').click();
+  button('dismiss-security').click();
+  assert.deepEqual(clicked,['summon-security']);
+  h.setSecurityAction('dismiss');
+  button('dismiss-security').click();
+  button('summon-security').click();
+  assert.deepEqual(clicked,['summon-security','dismiss-security']);
+  assert.ok(parseFloat(panel.style.left)>=172);
+  assert.ok(parseFloat(panel.style.left)<=188);
+  assert.ok(parseFloat(panel.style.top)>=142);
+  assert.ok(parseFloat(panel.style.top)<=278);
+  assert.equal(h.hit(rayTo(c,h.root.getObjectByName('Watch Dashboard action'))),null);
+  h.setSummonAvailable(false);
+  assert.equal(button('summon-imperial').hidden,true);
+  h.hide();
+  button('dismiss-security').click();
+  assert.deepEqual(clicked,['summon-security','dismiss-security']);
+  assert.equal(panel.hidden,true);
+ }finally{
+  h?.dispose();
+  if(previous===undefined)delete global.document;
+  else global.document=previous;
+ }
+ assert.equal(host.children.length,0);
+});
