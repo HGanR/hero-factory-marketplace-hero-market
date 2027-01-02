@@ -82,7 +82,8 @@ import {followPose,freshReverseView,stepReverseView,type CameraMode} from '../..
 import {attachPopulatedExpansion,type PreviewSession} from './expansion-scene';
 import {attachVehicleFleet,type Fleet} from './vehicle-fleet';
 import {attachTrooImperial} from './troo-imperial-scene';
-import {MEMBER_CAR_NAMES,selectMemberCar,inactiveMemberFootprints,nearestMemberCar,memberCarReachable,memberGarageCamera,type MemberCarId,type ParkedMemberCars} from '../../../lib/troo-world/verse-member-fleet';
+import {convoyCameraPose,smoothConvoyCamera,type ConvoyCamera} from '../../../lib/troo-world/verse-convoy-camera';
+import {personalSuvGarageSpawn,MEMBER_CAR_NAMES,selectMemberCar,inactiveMemberFootprints,nearestMemberCar,memberCarReachable,memberGarageCamera,type MemberCarId,type ParkedMemberCars} from '../../../lib/troo-world/verse-member-fleet';
 import {attachPatrolScene,type PatrolScene} from './troo-pd-scene';
 import {createPatrolController,stepPatrolController} from '../../../lib/troo-world/troo-pd-controller';
 import {DRIVE_START,IMPERIAL_DRIVER_EYE,imperialPassengerCameraPose,driverCameraPose,canDriveAt,canEnterVehicle,stepVehicle,vehicleBoardingPoint,vehicleExit,walkingSolidsWithVehicle,vehicleFootprint,type VehicleState} from '../../../lib/troo-world/verse-vehicle';
@@ -104,6 +105,8 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
  const [watchOpen,setWatchOpen]=useState(false);
  const [chauffeurNotice,setChauffeurNotice]=useState('');
  const [securityNotice,setSecurityNotice]=useState('');
+ const [convoyView,setConvoyView]=useState(false);
+ const convoyViewRef=useRef(false);
  const [sentinelNear,setSentinelNear]=useState(false);
  const [sentinelRidingUI,setSentinelRidingUI]=useState(false);
  const [sentinelReadyUI,setSentinelReadyUI]=useState(false);
@@ -483,6 +486,11 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    ReturnType<typeof attachSecurityScene>
   >|undefined;
   let securityEscort:SecurityDispatch|null=null;
+  let supportScene:typeof securityScene;
+  let supportEscort:SecurityDispatch|null=null;
+  let convoyCamera:ConvoyCamera|null=null;
+  let convoyDt=.016;
+  convoyViewRef.current=false;setConvoyView(false);
   let sentinelRiding=false,sentinelBoarding=false;
   let reverseView=freshReverseView(),reverseFaceOnly=false;
   let securityPending=false;
@@ -538,18 +546,11 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    ];
   };
 
-  const securityActorSolids=()=>{
-   if(!securityScene||!securityEscort)return [];
-
-   return [
-    vehicleFootprint(securityEscort.car),
-    ...securityDoorSolids(securityEscort),
-    ...(!securityOccupied(securityEscort)?[
-     actorRect(securityEscort.escort.ace),
-     actorRect(securityEscort.escort.brent)
-    ]:[])
-   ];
-  };
+  const detailSolids=(detail:SecurityDispatch|null)=>detail?[
+   vehicleFootprint(detail.car),...securityDoorSolids(detail),
+   ...(!securityOccupied(detail)?[actorRect(detail.escort.ace),actorRect(detail.escort.brent)]:[])
+  ]:[];
+  const securityActorSolids=()=>[...detailSolids(securityEscort),...detailSolids(supportEscort)];
 
   const memberRoadObstacles=(includeSecurity=true)=>[
    ...(includeSecurity?securityActorSolids():[]),
@@ -586,7 +587,8 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    ...walkingSolidsWithVehicle(vehicle,layout),
    ...memberRoadObstacles(includeSecurity)
   ];
-  const securityObstacles=()=>[
+  const securityObstacles=(team:"primary"|"support"="primary")=>[
+   ...detailSolids(team==="primary"?supportEscort:securityEscort),
    ...memberRoadObstacles(false),
    vehicleFootprint(vehicle),
    ...chauffeurActorSolids()
@@ -847,9 +849,9 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   };
 
   const securityVisitor=()=>({
-   x:inVehicle&&!sentinelRiding?vehicle.x:position.x,
-   z:inVehicle&&!sentinelRiding?vehicle.z:position.z,
-   yaw:inVehicle&&!sentinelRiding?vehicle.yaw:yaw+Math.PI,
+   x:inVehicle?(sentinelRiding&&securityEscort?securityEscort.car.x:vehicle.x):position.x,
+   z:inVehicle?(sentinelRiding&&securityEscort?securityEscort.car.z:vehicle.z):position.z,
+   yaw:inVehicle?(sentinelRiding&&securityEscort?securityEscort.car.yaw:vehicle.yaw):yaw+Math.PI,
    faceOnly:reverseFaceOnly,
    grounded:!pedestrianAirborne&&
     !walkingRoof&&!inVehicle&&!inFlight&&!entering&&
@@ -865,10 +867,10 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    if(!securityWatchAvailable()||!securityEscort)
     return 'hidden' as const;
 
-   if(securityEscort.phase==='standby')
+   if(securityEscort.phase==='standby'&&(!supportEscort||supportEscort.phase==='standby'))
     return 'summon' as const;
 
-   if(securityActive(securityEscort))
+   if(securityActive(securityEscort)||(supportEscort&&securityActive(supportEscort)))
     return 'dismiss' as const;
 
    return 'hidden' as const;
@@ -884,6 +886,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
 
    const request=++securityRequest;
    const session=securityEscort.requestId;
+   const supportSession=supportEscort?.requestId;
 
    securityPending=true;
    keys.clear();
@@ -900,7 +903,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
        watchClosing||watchProgress<1||
        !securityWatchAvailable()||
        !securityEscort||
-       securityEscort.requestId!==session)
+       securityEscort.requestId!==session||supportEscort?.requestId!==supportSession)
      return;
 
     if(securityWatchAction()!==action)return;
@@ -922,8 +925,13 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
        previous,auth,session
       );
 
-    if(securityEscort!==previous){
-     setSecurityNotice(action==='summon'?'Ace and Brent are boarding the Sentinel.':'Security dismissal confirmed.');
+    const supportBefore=supportEscort;
+    if(supportEscort&&supportScene){
+     const supportAuth={...auth,assetsReady:true};
+     supportEscort=action==='summon'?summonSecurity(supportEscort,supportAuth,securityVisitor()):dismissSecurity(supportEscort,supportAuth,supportSession!);
+    }
+    if(securityEscort!==previous||supportEscort!==supportBefore){
+     setSecurityNotice(action==='summon'?(supportEscort?'Both Sentinel security teams are dispatching.':'Ace and Brent are boarding the Sentinel.'):'Security dismissal confirmed.');
      lastAccessCheck=performance.now();
      retractWatch();
     }
@@ -954,9 +962,12 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
     if(!ok||!securityEscort||securityEscort.requestId!==session||!canEnterSentinel()){
      setVehicleBusy(false);return;
     }
-    const next=requestSentinelRide(securityEscort,true,securityVisitor(),layout,securityObstacles());
+    const visitor=securityVisitor();
+    const next=requestSentinelRide(securityEscort,true,visitor,layout,securityObstacles());
     if(next===securityEscort){setVehicleBusy(false);return;}
-    securityEscort=next;sentinelBoarding=true;entering=true;
+    securityEscort=next;
+    if(supportEscort&&supportScene&&supportEscort.phase==='standby')supportEscort=summonSecurity(supportEscort,{source:'watch',approvedMember:true,assetsReady:true,onFoot:visitor.grounded},visitor);
+    sentinelBoarding=true;entering=true;
     setSentinelBoardingUI(true);setSentinelCancelUI(true);setSentinelNear(false);
     setSecurityNotice('Ace and Brent are preparing your rear seat.');
     lastAccessCheck=performance.now();clearPedestrian();keys.clear();dirty=true;
@@ -964,7 +975,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   };
   cancelSentinelBoard.current=()=>{
    if(!sentinelBoarding||!securityEscort||securityEscort.phase!=='boarding')return;
-   securityEscort=recallSecurity(securityEscort);sentinelBoarding=false;entering=false;
+   securityEscort=recallSecurity(securityEscort);if(supportEscort)supportEscort=recallSecurity(supportEscort);sentinelBoarding=false;entering=false;
    setSentinelBoardingUI(false);setSentinelCancelUI(false);setVehicleBusy(false);dirty=true;
   };
   sentinelDestination.current=id=>{
@@ -1045,11 +1056,23 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
     securityScene.dispose();
     securityScene=undefined;
     securityEscort=null;
+    if(supportEscort)supportEscort=recallSecurity(supportEscort);
     setSecurityNotice('Security unavailable.');
 
     hologram?.setSecurityAction('hidden');
     dirty=true;
    }
+  };
+
+  const updateSupportEscort=(dt:number)=>{
+   if(!supportScene||!supportEscort||supportEscort.phase==='standby'||dt<=0)return;
+   try{
+    const lead=inVehicle&&!inFlight?(sentinelRiding?securityEscort?.car??null:vehicle):null;
+    // Let primary clear the shared garage aisle before the support vehicle departs.
+    if(!supportEscort.cancelled&&supportEscort.phase==='boarding'&&garageContains(supportEscort.car)&&securityEscort&&securityActive(securityEscort)&&garageContains(securityEscort.car)&&!sentinelRiding)return;
+    supportEscort=stepSecurityDispatch(supportEscort,securityVisitor(),dt,layout,securityObstacles('support'),lead);
+    supportScene.pose(supportEscort,p=>verseWalkingHeight(p,layout),dt);dirty=true;
+   }catch(error){console.warn('Support security unavailable:',error);supportScene.dispose();supportScene=undefined;supportEscort=null;setSecurityNotice('Support security unavailable. Primary security remains active.');}
   };
 
   const openDashboardFromWatch=()=>{
@@ -1320,10 +1343,18 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   const render=()=>{if(disposed||!renderer||interiorOpenRef.current)return;
    if(inFlight){
     if(flightCockpitRef.current){const p=helicopterCameraPose(helicopter);camera.position.set(p.x,p.y,p.z);camera.lookAt(p.targetX,p.targetY,p.targetZ);}else{const dx=Math.sin(helicopter.yaw),dz=Math.cos(helicopter.yaw);camera.position.set(helicopter.x-dx*18,helicopter.altitude+10,helicopter.z-dz*18);camera.lookAt(helicopter.x+dx*6,helicopter.altitude-2,helicopter.z+dz*6);}
+   }else if(inVehicle&&passengerOccupied&&convoyViewRef.current){
+    const lead=sentinelRiding&&securityEscort?securityEscort.car:vehicle;
+    const followers=[...(securityEscort&&!sentinelRiding&&securityActive(securityEscort)?[securityEscort.car]:[]),...(supportEscort&&securityActive(supportEscort)?[supportEscort.car]:[])];
+    fleet?.cockpit?.(false);
+    convoyCamera=smoothConvoyCamera(convoyCamera,convoyCameraPose(lead,followers),convoyDt);
+    const {eye,target}=convoyCamera;camera.position.set(eye.x,eye.y,eye.z);camera.lookAt(target.x,target.y,target.z);
    }else if(sentinelRiding&&securityEscort){
+    convoyCamera=null;
     const p=driverCameraPose(securityEscort.car,{x:-.46,y:1.49,z:-.70,pitch:0});
     camera.position.set(p.x,p.y,p.z);camera.lookAt(p.targetX+.24*Math.cos(securityEscort.car.yaw),p.targetY,p.targetZ-.24*Math.sin(securityEscort.car.yaw));
    }else if(inVehicle){
+    convoyCamera=null;
     if(passengerOccupied){
      fleet?.cockpit?.(true);
     }else{
@@ -1345,9 +1376,9 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    }else if(modeRef.current==='orbit'){const horiz=orbit.radius*Math.cos(orbit.elevation);camera.position.set(orbit.x+Math.sin(orbit.yaw)*horiz,orbit.radius*Math.sin(orbit.elevation),orbit.z+Math.cos(orbit.yaw)*horiz);camera.lookAt(orbit.x,4,orbit.z);}
    else if(modeRef.current==='third'){const p=followPose(position,reverseView.cameraYaw??yaw,pitch,canWalk,p=>walkingElevation(p)+pedestrian.height);camera.position.set(p.x,p.y,p.z);camera.lookAt(p.targetX,p.targetY,p.targetZ);}
    else {camera.position.set(position.x,EYE_HEIGHT+walkingElevation(position),position.z);camera.rotation.set(pitch,yaw,0,'YXZ');}
-   if(visual.current.freeLook&&(inFlight||inVehicle)){camera.rotateY(lookYaw);camera.rotateX(lookPitch);}
+   if(visual.current.freeLook&&(inFlight||inVehicle)&&!(passengerOccupied&&convoyViewRef.current)){camera.rotateY(lookYaw);camera.rotateX(lookPitch);}
    // Slightly wider cockpit framing keeps the steering rim and GPS in view without moving the driver eye.
-   const desiredFov=inVehicle&&cockpitRef.current?(camera.aspect<1?80:72):(camera.aspect<1?75:64);if(camera.fov!==desiredFov){camera.fov=desiredFov;camera.updateProjectionMatrix();}
+   const desiredFov=inVehicle&&passengerOccupied&&convoyViewRef.current?(camera.aspect<1?82:72):inVehicle&&cockpitRef.current?(camera.aspect<1?80:72):(camera.aspect<1?75:64);if(camera.fov!==desiredFov){camera.fov=desiredFov;camera.updateProjectionMatrix();}
    if(watchActiveRef.current&&avatar&&hologram){
     hologram.setSummonAvailable(canSummonImperial());
     hologram.setSecurityAction(securityWatchAction());
@@ -1379,6 +1410,8 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    setProgress('Loading the original luxury SUV fleet…');
    const cars=await attachVehicleFleet(scene,abort.signal);if(disposed){cars.dispose();return;}fleet=cars;suvFleet=cars;
    if(garageScene){
+    const suvSpawn=personalSuvGarageSpawn([...memberRoadObstacles(),actorRect(position)]);
+    if(suvSpawn){vehicle=suvSpawn;cars.pose(vehicle,0);setCar({...vehicle});refreshTerrain();}
     setProgress('Preparing the TROO Imperial…');
     try{const spawn={...GARAGE_BAYS[7].pose};
      if(!canDriveAt(spawn,[],[...memberRoadObstacles(),vehicleFootprint(vehicle)],GARAGE_ROADS))throw Error('Imperial parking bay obstructed.');
@@ -1453,6 +1486,16 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
     if(disposed)return;
 
     console.warn('TROO Security unavailable:',error);
+   }
+
+   if(securityEscort){
+    try{
+     const posts=createSecurityDispatch(layout,[...securityObstacles('support'),actorRect(position)],'support');
+     if(!posts)throw Error('No clear secondary garage bay.');
+     const detail=await attachSecurityScene(scene,abort.signal,'support');
+     if(disposed){detail.dispose();return;}
+     supportScene=detail;supportEscort=posts;detail.pose(posts,p=>verseWalkingHeight(p,layout),0);dirty=true;
+    }catch(error){supportScene?.dispose();supportScene=undefined;supportEscort=null;if(disposed)return;console.warn('Support security unavailable:',error);}
    }
 
    renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,powerPreference:'low-power',failIfMajorPerformanceCaveat:true,preserveDrawingBuffer:false,stencil:false});
@@ -1600,10 +1643,11 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
    if((inVehicle||inFlight||Boolean(
     chauffeurDispatch&&chauffeurDispatch.lifecycle.phase!=='blocked'
    )||Boolean(
-    securityEscort&&securityActive(securityEscort)
+    (securityEscort&&securityActive(securityEscort))||(supportEscort&&securityActive(supportEscort))
    ))&&!checkingAccess&&time-lastAccessCheck>=30000){
     const checkedChauffeur=chauffeurDispatch?.lifecycle.request;
     const checkedSecurity=securityEscort?.requestId;
+    const checkedSupport=supportEscort?.requestId;
     checkingAccess=true;lastAccessCheck=time;
     void confirmOperation().then(ok=>{
      if(disposed||ok)return;
@@ -1622,6 +1666,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
       );
      }
 
+     if(supportEscort&&supportEscort.requestId===checkedSupport&&securityActive(supportEscort)){supportEscort=recallSecurity(supportEscort);dirty=true;}
      if(chauffeurDispatch&&
         chauffeurDispatch.lifecycle.request===checkedChauffeur){
       cancelChauffeur('Chauffeur stopped: membership could not be verified.');
@@ -1978,6 +2023,10 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
      }
     }}}
    updateSecurityEscort(dt);
+   updateSupportEscort(dt);
+   convoyDt=dt;
+   if(inVehicle&&passengerOccupied&&convoyViewRef.current)dirty=true;
+   if(!passengerOccupied&&convoyViewRef.current){convoyViewRef.current=false;setConvoyView(false);convoyCamera=null;}
    syncAvatar(!inFlight&&!inVehicle&&!entering&&modeRef.current==='third',dt,avatarBefore);
 
    if(watchActiveRef.current&&avatar){
@@ -2436,8 +2485,10 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
   void start().catch(()=>fail('Could not initialize the city graphics. Use the city map or try Mobile mode.',true));
   return()=>{closeWatchImmediately();hologram?.dispose();watchToggle.current=()=>{};watchReset.current=()=>{};disposed=true;abort.abort();
    securityScene?.dispose();
+   supportScene?.dispose();supportScene=undefined;supportEscort=null;
    securityScene=undefined;
    securityEscort=null;
+   convoyViewRef.current=false;setConvoyView(false);
    avatarAbort?.abort();avatar?.dispose();keys.clear();
    interiorOpenRef.current=false;
    interiorBuildingRef.current=null;
@@ -2620,6 +2671,7 @@ export default function DistrictWalkthrough({storageKey,layoutStorageKey,publish
      <option value="">Where are we going?</option>{gpsDestinations(layout,names).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>}
      <button type="button" className={btn+' mt-3 w-full'} onClick={()=>sentinelExit.current()}>Request safe exit</button></>}
    </div>}
+  {running&&!loading&&chauffeuredPassenger&&driving&&!interiorOpen&&!travelOpen&&!settingsOpen&&!navOpen&&<button type="button" aria-pressed={convoyView} className={btn+' absolute right-3 top-16 z-30 border-cyan-300/70 bg-slate-950/90'} onClick={()=>{const next=!convoyView;convoyViewRef.current=next;setConvoyView(next);centerLook.current();invalidate.current();}}>{convoyView?'Cabin view':'Cinematic convoy view'}</button>}
   {securityNotice&&running&&!loading&&!interiorOpen&&
    <div role="status" className="pointer-events-none absolute left-1/2 top-28 z-20 max-w-[75%] -translate-x-1/2 rounded-lg border border-violet-400/50 bg-slate-950/85 px-3 py-2 text-center text-xs text-violet-100 shadow-lg backdrop-blur-md">{securityNotice}</div>}
   {chauffeurNotice&&running&&!loading&&(!driving||(chauffeuredPassenger&&Math.abs(car.speed)<.01))&&!flying&&!interiorOpen&&

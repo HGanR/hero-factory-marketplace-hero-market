@@ -17,6 +17,7 @@ export type SecurityDispatch={
  phase:Phase;requestId:number;car:VehicleState;home:VehicleState;
  escort:SecurityEscort;doors:Pair;posts:Pair;legs:Leg[];index:number;
  progress:AutoProgress|null;elapsed:number;retry:number;cancelled:boolean;
+ formationDepth?:number;convoyGap?:number;
  ride?:{point:Point;destination?:Point|string;exitRequested?:boolean};
 };
 const dist=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -63,9 +64,10 @@ export function securityDoorSolids(state:SecurityDispatch):Rect[]{
  return [1,-1].flatMap(side=>[.35,.7,1.05,1.22].map(length=>
   rect(local(state.car,side*(SENTINEL_HINGE.x+Math.sin(angle)*length),SENTINEL_HINGE.z-Math.cos(angle)*length),.16)));
 }
-export function createSecurityDispatch(layout:VerseLayout,solids:readonly Rect[]):SecurityDispatch|null{
- // Reserve a central garage bay, not Imperial's TG-08.
- for(const index of [3,4,2,5]){
+export function createSecurityDispatch(layout:VerseLayout,solids:readonly Rect[],team:'primary'|'support'='primary'):SecurityDispatch|null{
+ // Primary and support never claim the personal SUV's TG-07 or Imperial's TG-08.
+ const indices=team==='primary'?[3,4,2,5]:[0,1,2];
+ for(const index of indices){
   const car=stopped(GARAGE_BAYS[index].pose);
   if(!canDriveAt(car,[],solids,GARAGE_ROADS))continue;
   const doors=securityDoors(car,solids,layout);if(!doors)continue;
@@ -73,7 +75,7 @@ export function createSecurityDispatch(layout:VerseLayout,solids:readonly Rect[]
   const posts={ace:local(car,2.45,3.6),brent:local(car,-2.45,3.6)};
   if(!clear(posts.ace,doors.ace,walk)||!clear(posts.brent,doors.brent,walk))continue;
   const escort=createSecurityEscort({...posts.ace,yaw:TROO_GARAGE_SITE.yaw,motion:'idle'},{...posts.brent,yaw:TROO_GARAGE_SITE.yaw,motion:'idle'});
-  return {phase:'standby',requestId:0,car,home:car,escort,doors,posts,legs:[],index:0,progress:null,retry:0,elapsed:0,cancelled:false};
+  return {phase:'standby',requestId:0,car,home:car,escort,doors,posts,legs:[],index:0,progress:null,retry:0,elapsed:0,cancelled:false,...(team==='support'?{formationDepth:3,convoyGap:23}:{})};
  }
  return null;
 }
@@ -162,7 +164,8 @@ export function requestSentinelExit(s:SecurityDispatch,layout:VerseLayout,solids
 }
 function convoyPlan(s:SecurityDispatch,lead:VehicleState,layout:VerseLayout,solids:readonly Rect[]):Leg[]|null{
  // Target the road behind the lead vehicle; the real lead footprint remains a dynamic obstacle.
- for(const gap of [12,18,24]){
+ const base=s.convoyGap??12;
+ for(const gap of [base,base+6,base+12]){
   const goal=local(lead,0,-gap);
   if(dist(s.car,goal)<2)return [];
   if(dist(s.car,goal)<26&&canDriveAt({...goal,yaw:lead.yaw,speed:0,steer:0},[],solids,GARAGE_ROADS)){
@@ -261,10 +264,10 @@ export function stepSecurityDispatch(s:SecurityDispatch,v:SecurityVisitor,dt:num
    return {...s,phase:'outbound',car,progress:null,legs:[],index:0,retry:0};
   }
   let next=s;
-  if(dist(s.car,lead)<9)return {...s,car:stopped(s.car),progress:null,legs:[],retry:.5};
+  if(dist(s.car,lead)<(s.convoyGap??12)-3)return {...s,car:stopped(s.car),progress:null,legs:[],retry:.5};
   if(!s.progress){
    if(s.retry>0)return {...s,retry:Math.max(0,s.retry-dt)};
-   if(dist(s.car,lead)<13&&Math.abs(lead.speed)<.1)return {...s,retry:.5};
+   if(dist(s.car,lead)<(s.convoyGap??12)+1&&Math.abs(lead.speed)<.1)return {...s,retry:.5};
    const legs=convoyPlan(s,lead,layout,solids);
    if(!legs?.length)return {...s,retry:1.5};
    next={...s,legs,index:0,progress:startAutoDrive(legs[0].plan)};
@@ -321,7 +324,7 @@ export function stepSecurityDispatch(s:SecurityDispatch,v:SecurityVisitor,dt:num
  }
  if(s.phase==='escorting'){
   if(lead&&!s.cancelled)return {...s,phase:'boarding',elapsed:0,progress:null,legs:[],retry:0};
-  return {...s,escort:stepSecurityEscort(s.escort,v,dt,p=>canWalkVerse(p,[...walkingSolidsWithVehicle(s.car,layout),...solids]))};
+  return {...s,escort:stepSecurityEscort(s.escort,{...v,formationDepth:s.formationDepth},dt,p=>canWalkVerse(p,[...walkingSolidsWithVehicle(s.car,layout),...solids]))};
  }
  return s;
 }

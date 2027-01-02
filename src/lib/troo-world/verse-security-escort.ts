@@ -3,7 +3,7 @@ export type SecurityPoint={x:number;z:number};
 export type SecurityGuardId='ace'|'brent';
 export type GuardMotion='idle'|'walk'|'run';
 export type SecurityGuardPose=SecurityPoint&{yaw:number;motion:GuardMotion};
-export type SecurityVisitor=SecurityPoint&{yaw:number;grounded:boolean;faceOnly?:boolean};
+export type SecurityVisitor=SecurityPoint&{yaw:number;grounded:boolean;faceOnly?:boolean;formationDepth?:number};
 export type SecurityEscort={
  requestId:number; phase:'standby'|'approaching'|'escorting'|'returning';
  ace:SecurityGuardPose;brent:SecurityGuardPose;
@@ -44,8 +44,9 @@ function clearSegment(a:SecurityPoint,b:SecurityPoint,canStand:Stand){
 // Opposite sides first; single-file fallback keeps a narrow passage clear.
 function goalFor(id:SecurityGuardId,v:SecurityVisitor,canStand:Stand,other:SecurityPoint){
  const side=id==='ace'?1:-1;
+ const depth=Math.max(0,Math.min(5,v.formationDepth??0));
  const slots=[[side*1.65,-1.25],[side*1.35,-2.3],[side*.65,id==='ace'?-1.85:-3.1],[0,id==='ace'?-1.8:-3.1]];
- return slots.map(([x,z])=>offset(v,x,z)).find(p=>canStand(p)&&distance(p,v)>=MIN_VISITOR&&distance(p,other)>=MIN_TEAM)??null;
+ return slots.map(([x,z])=>offset(v,x,z-depth)).find(p=>canStand(p)&&distance(p,v)>=MIN_VISITOR&&distance(p,other)>=MIN_TEAM)??null;
 }
 // Bounded local A*: only when the direct segment is blocked. It never crosses an
 // obstacle between grid points, and is deliberately capped for frame-budget safety.
@@ -103,6 +104,6 @@ export function stepSecurityEscort(s:SecurityEscort,visitor:SecurityVisitor,elap
   if(!returning&&goal&&settled(next[id],goal)&&next[id].motion==='idle')next[id]={...next[id],yaw:visitor.yaw};
  }
  if(returning&&ids.every(id=>settled(next[id],s.posts[id])))return {...next,phase:'standby',ace:idle(next.ace),brent:idle(next.brent)};
- if(s.phase==='approaching'&&ids.every(id=>distance(next[id],visitor)<3.7))return {...next,phase:'escorting'};
+ if(s.phase==='approaching'&&ids.every(id=>distance(next[id],visitor)<3.7+Math.max(0,Math.min(5,visitor.formationDepth??0))))return {...next,phase:'escorting'};
  return next;
 }

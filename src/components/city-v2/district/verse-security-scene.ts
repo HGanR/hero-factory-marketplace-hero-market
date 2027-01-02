@@ -102,11 +102,11 @@ async function loadAsset(name:string,signal:AbortSignal){
 }
 
 async function loadGuard(
- id:SecurityGuardId,
+ id:SecurityGuardId|'carl'|'dom',
  signal:AbortSignal
 ){
  const root=new THREE.Group();
- root.name=id==='ace'?'Ace TROO Security':'Brent TROO Security';
+ root.name=id.charAt(0).toUpperCase()+id.slice(1)+' TROO Security';
 
  let mixer:THREE.AnimationMixer|undefined;
  let disposed=false;
@@ -157,10 +157,11 @@ async function loadGuard(
    ['walking','Walking'],
    ['running','Running']
   ]){
-   const asset=await loadAsset(id+'-'+suffix,signal);
+   const embedded=base.animations.find(a=>a.name===name);
+   const asset=embedded?null:await loadAsset(id+'-'+suffix,signal);
 
    try{
-    const clip=asset.animations.find(a=>a.name===name);
+    const clip=embedded??asset?.animations.find(a=>a.name===name);
 
     if(!clip||!Number.isFinite(clip.duration)||clip.duration<=0)
      throw Error('Missing security animation: '+name);
@@ -174,7 +175,7 @@ async function loadGuard(
 
     clips.push(clip.clone());
    }finally{
-    disposeModel(asset.scene);
+    if(asset)disposeModel(asset.scene);
    }
   }
 
@@ -346,13 +347,13 @@ function articulateSentinelFrontDoors(car:THREE.Object3D){
  return doors;
 }
 
-export async function attachSecurityScene(scene:THREE.Scene,signal:AbortSignal){
- const ace=await loadGuard('ace',signal);
+export async function attachSecurityScene(scene:THREE.Scene,signal:AbortSignal,team:'primary'|'support'='primary'){
+ const ace=await loadGuard(team==='primary'?'ace':'carl',signal);
  let brent:Awaited<ReturnType<typeof loadGuard>>|undefined;
  const vehicle=new THREE.Group();
- vehicle.name='TROO Sentinel security SUV';
+ vehicle.name=team==='primary'?'TROO Sentinel security SUV 01':'TROO Sentinel security SUV 02';
  try{
-  brent=await loadGuard('brent',signal);
+  brent=await loadGuard(team==='primary'?'brent':'dom',signal);
   const car=await loadAsset('/troo-verse/vehicles/troo-sentinel-wheel-rig.glb',signal);
   vehicle.add(car.scene);
   const doors=articulateSentinelFrontDoors(car.scene);

@@ -1,6 +1,6 @@
 import type {Point,Rect} from './district-layout';
-import {GARAGE_BOUNDS,garageContains} from './troo-garage-geometry';
-import {canEnterVehicle,vehicleFootprint,type VehicleState} from './verse-vehicle';
+import {GARAGE_BAYS,GARAGE_BOUNDS,GARAGE_ROADS,garageContains} from './troo-garage-geometry';
+import {canDriveAt,canEnterVehicle,vehicleFootprint,type VehicleState} from './verse-vehicle';
 export type MemberCarId='suv'|'imperial';
 export type ParkedMemberCars=Partial<Record<MemberCarId,VehicleState>>;
 export const MEMBER_CAR_NAMES:Record<MemberCarId,string>={suv:'Luxury SUV',imperial:'TROO Imperial'};
@@ -47,4 +47,10 @@ export function memberGarageCamera(car:VehicleState){
  const z=Math.max(GARAGE_BOUNDS.minZ+.9,Math.min(GARAGE_BOUNDS.maxZ-.9,car.z-dz*7));
  const distance=Math.hypot(x-car.x,z-car.z);
  return {x,z,y:distance<4?4.85:3.65,targetX:car.x+dx*.8,targetZ:car.z+dz*.8,targetY:1.1};
+}
+
+/** The personal SUV is assigned to TG-07; never force a spawn through an obstruction. */
+export function personalSuvGarageSpawn(obstacles:readonly Rect[]):VehicleState|null{
+ const car={...GARAGE_BAYS[6].pose};
+ return canDriveAt(car,[],obstacles,GARAGE_ROADS)?car:null;
 }

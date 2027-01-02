@@ -3,6 +3,8 @@ export const TROO_STUDIO_CHARACTERS=[
  {name:"Camille", aliases:["camille"],description:"TROO Imperial chauffeur",base:"chauffeur/camille-chauffeur.glb",motions:[]},
  {name:"Ace",aliases:["ace"],description:"Sentinel driver and security escort",base:"security/ace-bodyguard.glb",motions:["security/ace-walking.glb","security/ace-running.glb"]},
  {name:"Brent",aliases:["brent","brett"],description:"Sentinel passenger and security escort",base:"security/brent-bodyguard.glb",motions:["security/brent-walking.glb","security/brent-running.glb"]},
+ {name:"Carl",aliases:["carl"],description:"Second Sentinel driver and security escort",base:"security/carl-bodyguard.glb",motions:[]},
+ {name:"Dom",aliases:["dom"],description:"Second Sentinel passenger and security escort",base:"security/dom-bodyguard.glb",motions:[]},
  {name:"TROO PD Officer",aliases:["troo pd officer","troo-pd-officer"],description:"TROO PD patrol officer",base:"troo-pd/officers/officer-001.glb",motions:["troo-pd/officers/officer-001-walk.glb","troo-pd/officers/officer-001-run.glb"]},
 ] as const;
 export type TrooStudioCharacter=typeof TROO_STUDIO_CHARACTERS[number];
